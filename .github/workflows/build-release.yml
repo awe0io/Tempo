@@ -463,6 +463,12 @@ jobs:
         run: |
           swiftc ../apple/iOS/TempoPairingInvitation.swift ../apple/Tests/Pairing/main.swift -o "$RUNNER_TEMP/tempo-pairing-tests"
           "$RUNNER_TEMP/tempo-pairing-tests"
+      - name: Typecheck native tab symbol motion
+        run: |
+          xcrun swiftc -typecheck \
+            -target arm64-apple-ios17.0-simulator \
+            -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            ../apple/iOS/TempoTabBarMotion.swift
       - uses: actions/setup-node@v6
         with:
           node-version: 24

@@ -317,21 +317,22 @@ private struct TempoNativeTabBar: UIViewRepresentable {
       guard visibleTabs.indices.contains(item.tag) else { return }
       selection.wrappedValue = visibleTabs[item.tag]
       updateItemScale(in: tabBar, animated: true)
+      TempoTabBarMotion.animateSelection(in: tabBar, item: item)
     }
 
     func updateItemScale(in tabBar: UITabBar, animated: Bool) {
       guard let selectedIndex = visibleTabs.firstIndex(of: selection.wrappedValue) else { return }
-      let controls = tabBar.subviews
-        .compactMap { $0 as? UIControl }
-        .sorted { $0.frame.minX < $1.frame.minX }
+      let controls = TempoTabBarMotion.itemControls(in: tabBar)
       let changes = {
         for (index, control) in controls.enumerated() {
-          control.transform = index == selectedIndex
+          let transform = index == selectedIndex
             ? CGAffineTransform(scaleX: 1.06, y: 1.06)
             : .identity
+          // A snapshot refresh must not interrupt an in-flight selection spring.
+          if control.transform != transform { control.transform = transform }
         }
       }
-      if animated {
+      if animated && !UIAccessibility.isReduceMotionEnabled {
         UIView.animate(
           withDuration: 0.22,
           delay: 0,
