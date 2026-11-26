@@ -3,12 +3,36 @@ import UIKit
 /// Animates only the symbol inside UIKit's tab bar, never its glass background.
 @MainActor
 enum TempoTabBarMotion {
-  enum Icon: String {
+  enum Icon: String, CaseIterable {
     case inbox, today, tools, settings, pomodoro, rss
   }
 
   private static let layerName = "tempo.tab.vector"
-  private static let fadeKey = "tempo.tab.symbol.fade"
+  private static let visibilityKey = "tempo.tab.symbol.visibility"
+  private static let viewport = CGRect(x: 0, y: 0, width: 24, height: 24)
+  private static let motionDuration = 0.45
+  private static let handoffDuration = 0.065
+
+  // UIKit reserves and tints a normal tab image. Its selected artwork is
+  // rendered from the very same settled pose as the animated layer, so there
+  // is no second silhouette to crossfade to at the end.
+  private static let selectedImages: [Icon: UIImage] = {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 3
+    format.opaque = false
+    let renderer = UIGraphicsImageRenderer(size: viewport.size, format: format)
+    return Dictionary(uniqueKeysWithValues: Icon.allCases.map { icon in
+      let image = renderer.image { context in
+        let stage = CALayer()
+        stage.frame = viewport
+        Artwork(stage: stage, color: UIColor.black.cgColor, duration: 0, start: nil).draw(icon)
+        stage.render(in: context.cgContext)
+      }
+      return (icon, image.withRenderingMode(.alwaysTemplate))
+    })
+  }()
+
+  static func selectedImage(for icon: Icon) -> UIImage? { selectedImages[icon] }
 
   static func itemControls(in tabBar: UITabBar) -> [UIControl] {
     // UIKit may nest its item controls inside layout containers (including on
@@ -36,66 +60,98 @@ enum TempoTabBarMotion {
     DispatchQueue.main.async { [weak tabBar, weak item] in
       guard let tabBar, let item,
             tabBar.selectedItem === item,
-            let index = tabBar.items?.firstIndex(where: { $0 === item })
+            let index = tabBar.items?.firstIndex(where: { $0 === item }),
+            let restingImage = selectedImages[icon]
       else { return }
 
       stopAnimations(in: tabBar)
       guard !UIAccessibility.isReduceMotionEnabled, tabBar.window != nil else { return }
       tabBar.layoutIfNeeded()
       let images = imageViews(in: tabBar)
-      let symbols = images.filter { $0.image?.isSymbolImage == true }
       // Liquid Glass can draw the same icon twice, including inside its lens.
       // Both copies must use the same clock; leaving one static creates ghosts.
-      if let columns = columns(of: images, in: tabBar) ?? columns(of: symbols, in: tabBar),
+      let candidates = images.filter { $0.image?.isSymbolImage == true || matches($0.image, restingImage) }
+      if let columns = columns(of: images, in: tabBar, selectedIndex: index, restingImage: restingImage)
+        ?? columns(of: candidates, in: tabBar, selectedIndex: index, restingImage: restingImage),
          columns.indices.contains(index) {
         let start = CACurrentMediaTime()
+        // A second lens copy can still contain the unselected system symbol.
+        // Do not substitute our selected artwork into that copy.
         for image in columns[index] {
-          play(icon, over: image, tint: tabBar.tintColor, start: start)
+          guard matches(image.image, restingImage) else { continue }
+          play(icon, over: image, start: start)
         }
       }
     }
   }
 
   static func stopAnimations(in view: UIView) {
-    view.layer.removeAnimation(forKey: fadeKey)
+    view.layer.removeAnimation(forKey: visibilityKey)
     for layer in view.layer.sublayers ?? [] where layer.name == layerName {
       layer.removeFromSuperlayer()
     }
     for child in view.subviews { stopAnimations(in: child) }
   }
 
-  private static func play(_ icon: Icon, over image: UIImageView, tint: UIColor, start: CFTimeInterval) {
+  private static func matches(_ image: UIImage?, _ restingImage: UIImage) -> Bool {
+    guard let image else { return false }
+    if image === restingImage { return true }
+    if let bitmap = image.cgImage, bitmap === restingImage.cgImage { return true }
+    // Liquid Glass can return a tinted raster copy of our template. Limit that
+    // fallback to the expected size and the independently validated tab slot.
+    return !image.isSymbolImage && image.size == restingImage.size
+  }
+
+  private static func play(_ icon: Icon, over image: UIImageView, start: CFTimeInterval) {
     guard let host = image.superview, image.layer.superlayer === host.layer,
           let symbol = image.image else { return }
     let frame = image.convert(image.bounds, to: host)
-    let size = min(frame.width, frame.height, max(symbol.size.width, symbol.size.height))
-    guard size.isFinite, size >= 12, image.layer.opacity > 0 else { return }
+    let size: CGSize
+    switch image.contentMode {
+    case .scaleToFill, .redraw: size = frame.size
+    case .scaleAspectFit:
+      let edge = min(frame.width, frame.height)
+      size = CGSize(width: edge, height: edge)
+    case .scaleAspectFill:
+      let edge = max(frame.width, frame.height)
+      size = CGSize(width: edge, height: edge)
+    case .center: size = symbol.size
+    default: return
+    }
+    guard size.width.isFinite, size.height.isFinite,
+          min(size.width, size.height) >= 12, image.layer.opacity > 0 else { return }
 
-    let duration = 0.52
     let stage = CALayer()
     stage.name = layerName
-    stage.bounds = CGRect(x: 0, y: 0, width: 24, height: 24)
+    stage.bounds = viewport
     stage.position = CGPoint(x: frame.midX, y: frame.midY)
-    stage.setAffineTransform(CGAffineTransform(scaleX: size / 24, y: size / 24))
+    stage.setAffineTransform(CGAffineTransform(scaleX: size.width / viewport.width, y: size.height / viewport.height))
     stage.opacity = 0
-    let color = tint.resolvedColor(with: image.traitCollection).cgColor
+    let color = image.tintColor.resolvedColor(with: image.traitCollection).cgColor
 
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     CATransaction.setCompletionBlock { [weak stage] in stage?.removeFromSuperlayer() }
     host.layer.insertSublayer(stage, above: image.layer)
-    let pose = Artwork(stage: stage, color: color, duration: duration, start: start)
-    switch icon {
-    case .inbox: pose.inbox()
-    case .today: pose.calendar()
-    case .tools: pose.tools()
-    case .settings: pose.gear()
-    case .pomodoro: pose.timer()
-    case .rss: pose.radio()
+    Artwork(stage: stage, color: color, duration: motionDuration, start: start).draw(icon)
+
+    // Cover the original renderer only for the duration of playback. The
+    // vector layer's model values already hold the final pose, so the extra
+    // settle interval stays perfectly still before UIKit takes over.
+    // Both temporary visibility animations expire on the same render tick.
+    // Cleanup only removes an already invisible layer, even if the callback
+    // is delayed by an unrelated update on the main thread.
+    func visibility(_ layer: CALayer, _ opacity: Float) {
+      let animation = CABasicAnimation(keyPath: "opacity")
+      animation.fromValue = opacity
+      animation.toValue = opacity
+      animation.beginTime = layer.convertTime(start, from: nil)
+      animation.duration = motionDuration + handoffDuration
+      animation.fillMode = .backwards
+      layer.add(animation, forKey: visibilityKey)
     }
-    let opacity = image.layer.opacity
-    pose.keyframes(stage, "opacity", [0, 1, 1, 0], [0, 0.15, 0.79, 1])
-    pose.keyframes(image.layer, "opacity", [opacity, 0, 0, opacity], [0, 0.15, 0.79, 1], key: fadeKey)
+    visibility(stage, image.layer.opacity)
+    visibility(image.layer, 0)
     CATransaction.commit()
   }
 
@@ -107,7 +163,9 @@ enum TempoTabBarMotion {
     }
   }
 
-  private static func columns(of images: [UIImageView], in tabBar: UITabBar) -> [[UIImageView]]? {
+  private static func columns(
+    of images: [UIImageView], in tabBar: UITabBar, selectedIndex: Int, restingImage: UIImage
+  ) -> [[UIImageView]]? {
     // Validate a full set of populated, separated tab slots. Refuse to hide any
     // system icon if a different layout (e.g. the bar is being reconfigured)
     // cannot be mapped confidently. UIKit may have one or two copies per slot.
@@ -130,6 +188,10 @@ enum TempoTabBarMotion {
     // systems that pre-render the images, a direct control match is equivalent.
     let controls = itemControls(in: tabBar)
     for (index, group) in groups.enumerated() {
+      if index == selectedIndex {
+        guard group.contains(where: { matches($0.image, restingImage) }) else { return nil }
+        continue
+      }
       if group.contains(where: { $0.image?.isSymbolImage == true }) { continue }
       guard controls.indices.contains(index), let icon = iconView(in: controls[index]),
             group.contains(where: { $0 === icon }) else { return nil }
@@ -161,7 +223,18 @@ private struct Artwork {
   let stage: CALayer
   let color: CGColor
   let duration: TimeInterval
-  let start: CFTimeInterval
+  let start: CFTimeInterval?
+
+  func draw(_ icon: TempoTabBarMotion.Icon) {
+    switch icon {
+    case .inbox: inbox()
+    case .today: calendar()
+    case .tools: tools()
+    case .settings: gear()
+    case .pomodoro: timer()
+    case .rss: radio()
+    }
+  }
 
   func inbox() {
     let rim = CGMutablePath()
@@ -296,7 +369,11 @@ private struct Artwork {
     return shape
   }
 
-  func keyframes(_ layer: CALayer, _ property: String, _ values: [Any], _ times: [Double], key: String? = nil) {
+  func keyframes(_ layer: CALayer, _ property: String, _ values: [Any], _ times: [Double]) {
+    // Commit the final value before playback. This also renders the same
+    // stationary artwork when baking the native tab image without a clock.
+    layer.setValue(values.last, forKeyPath: property)
+    guard let start else { return }
     let animation = CAKeyframeAnimation(keyPath: property)
     let holdLastValue = (times.last ?? 1) < 1
     animation.values = holdLastValue ? values + Array(values.suffix(1)) : values
@@ -305,6 +382,6 @@ private struct Artwork {
     animation.beginTime = layer.convertTime(start, from: nil)
     animation.fillMode = .backwards
     animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: values.count - (holdLastValue ? 0 : 1))
-    layer.add(animation, forKey: key ?? property)
+    layer.add(animation, forKey: property)
   }
 }

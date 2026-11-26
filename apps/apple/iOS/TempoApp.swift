@@ -270,7 +270,9 @@ private struct TempoNativeTabBar: UIViewRepresentable {
       TempoTabBarMotion.stopAnimations(in: tabBar)
       tabBar.items = visibleTabs.enumerated().map { index, tab in
         let image = UIImage(systemName: tab.symbol)
-        let selectedImage = UIImage(systemName: "\(tab.symbol).fill") ?? image
+        let selectedImage = TempoTabBarMotion.Icon(rawValue: tab.rawValue)
+          .flatMap { TempoTabBarMotion.selectedImage(for: $0) }
+          ?? UIImage(systemName: "\(tab.symbol).fill") ?? image
         let item = UITabBarItem(title: tab.title, image: image, selectedImage: selectedImage)
         item.tag = index
         return item
