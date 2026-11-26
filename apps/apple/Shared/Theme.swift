@@ -1,14 +1,24 @@
 import SwiftUI
 
 enum TempoPalette {
+  #if os(iOS)
+  // The launch screen and native shell share the same base grouped canvas.
+  // Keep the React Native surface tokens in sync with these iOS values.
+  static let background = Color("TempoLaunchBackground")
+  static let secondaryBackground = background
+  static let surface = Color.adaptive(lightHex: 0xFFFFFF, darkHex: 0x1C1C1E)
+  static let elevatedSurface = Color.adaptive(lightHex: 0xFFFFFF, darkHex: 0x2C2C2E)
+  static let separator = Color.adaptive(lightHex: 0xE5E5EA, darkHex: 0x38383A)
+  #else
   static let background = Color.adaptive(lightHex: 0xF3F4F5, darkHex: 0x0B0B0B)
   static let secondaryBackground = Color.adaptive(lightHex: 0xF3F4F5, darkHex: 0x111111)
   static let surface = Color.adaptive(lightHex: 0xFFFFFF, darkHex: 0x171717)
   static let elevatedSurface = Color.adaptive(lightHex: 0xFFFFFF, darkHex: 0x222222)
+  static let separator = Color.adaptive(lightHex: 0xE4E5E7, darkHex: 0x303030)
+  #endif
   static let ink = Color.adaptive(lightHex: 0x1A1C1F, darkHex: 0xF5F5F5)
   static let quiet = Color.adaptive(lightHex: 0x74777C, darkHex: 0xA3A3A3)
   static let faint = Color.adaptive(lightHex: 0x96999E, darkHex: 0x737373)
-  static let separator = Color.adaptive(lightHex: 0xE4E5E7, darkHex: 0x303030)
   static let accent = Color.adaptive(
     lightHex: 0x339CFF,
     darkHex: 0x339CFF

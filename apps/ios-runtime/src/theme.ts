@@ -4,19 +4,23 @@ export type TempoTheme = ReturnType<typeof makeTheme>;
 
 export function makeTheme(scheme: ColorSchemeName | 'light' | 'dark') {
   const dark = scheme === 'dark';
+  // iOS base grouped colors. Keep them as strings for navigation and WebView
+  // styles, and match the native launch asset so the handoff has no color seam.
+  const background = dark ? '#000000' : '#F2F2F7';
+  const surface = dark ? '#1C1C1E' : '#FFFFFF';
   return {
     dark,
-    background: dark ? '#0B0B0B' : '#F3F4F5',
-    groupedBackground: dark ? '#111111' : '#F3F4F5',
-    groupedSurface: dark ? 'rgba(32,32,32,0.78)' : '#FFFFFF',
-    surface: dark ? '#171717' : '#FFFFFF',
-    surfaceElevated: dark ? '#222222' : '#FFFFFF',
-    surfaceMuted: dark ? '#2A2A2A' : '#EAEBED',
+    background,
+    groupedBackground: background,
+    groupedSurface: surface,
+    surface,
+    surfaceElevated: dark ? '#2C2C2E' : '#FFFFFF',
+    surfaceMuted: dark ? '#2C2C2E' : '#E5E5EA',
     text: dark ? '#F5F5F5' : '#1A1C1F',
     secondary: dark ? '#A3A3A3' : '#74777C',
     tertiary: dark ? '#737373' : '#96999E',
-    separator: dark ? '#303030' : '#E4E5E7',
-    cardBorder: dark ? 'rgba(255,255,255,0.08)' : 'rgba(26,28,31,0.04)',
+    separator: dark ? '#38383A' : '#E5E5EA',
+    cardBorder: 'transparent',
     accent: '#339CFF',
     accentSoft: dark ? '#1B2A38' : '#EAF5FF',
     success: dark ? '#56C596' : '#34C759',

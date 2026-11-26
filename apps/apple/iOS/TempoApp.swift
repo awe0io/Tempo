@@ -267,6 +267,7 @@ private struct TempoNativeTabBar: UIViewRepresentable {
     context.coordinator.visibleTabs = visibleTabs
     let titles = tabBar.items?.compactMap(\.title) ?? []
     if titles != visibleTabs.map(\.title) {
+      TempoTabBarMotion.stopAnimations(in: tabBar)
       tabBar.items = visibleTabs.enumerated().map { index, tab in
         let image = UIImage(systemName: tab.symbol)
         let selectedImage = UIImage(systemName: "\(tab.symbol).fill") ?? image
@@ -277,7 +278,9 @@ private struct TempoNativeTabBar: UIViewRepresentable {
     }
     if let index = visibleTabs.firstIndex(of: selection),
        let items = tabBar.items,
-       items.indices.contains(index) {
+       items.indices.contains(index),
+       tabBar.selectedItem !== items[index] {
+      TempoTabBarMotion.stopAnimations(in: tabBar)
       tabBar.selectedItem = items[index]
     }
     DispatchQueue.main.async { [weak coordinator = context.coordinator, weak tabBar] in
@@ -285,6 +288,10 @@ private struct TempoNativeTabBar: UIViewRepresentable {
         coordinator?.updateItemScale(in: tabBar, animated: false)
       }
     }
+  }
+
+  static func dismantleUIView(_ tabBar: UITabBar, coordinator: Coordinator) {
+    TempoTabBarMotion.stopAnimations(in: tabBar)
   }
 
   final class Coordinator: NSObject, UITabBarDelegate, UIGestureRecognizerDelegate {
