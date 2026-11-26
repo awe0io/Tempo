@@ -317,7 +317,9 @@ private struct TempoNativeTabBar: UIViewRepresentable {
       guard visibleTabs.indices.contains(item.tag) else { return }
       selection.wrappedValue = visibleTabs[item.tag]
       updateItemScale(in: tabBar, animated: true)
-      TempoTabBarMotion.animateSelection(in: tabBar, item: item)
+      if let icon = TempoTabBarMotion.Icon(rawValue: visibleTabs[item.tag].rawValue) {
+        TempoTabBarMotion.animateSelection(in: tabBar, item: item, icon: icon)
+      }
     }
 
     func updateItemScale(in tabBar: UITabBar, animated: Bool) {
