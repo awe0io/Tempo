@@ -269,11 +269,8 @@ private struct TempoNativeTabBar: UIViewRepresentable {
     if titles != visibleTabs.map(\.title) {
       TempoTabBarMotion.stopAnimations(in: tabBar)
       tabBar.items = visibleTabs.enumerated().map { index, tab in
-        let image = UIImage(systemName: tab.symbol)
-        let selectedImage = TempoTabBarMotion.Icon(rawValue: tab.rawValue)
-          .flatMap { TempoTabBarMotion.selectedImage(for: $0) }
-          ?? UIImage(systemName: "\(tab.symbol).fill") ?? image
-        let item = UITabBarItem(title: tab.title, image: image, selectedImage: selectedImage)
+        let image = TempoTabBarMotion.image(for: tab.symbol) ?? UIImage(systemName: tab.symbol)
+        let item = UITabBarItem(title: tab.title, image: image, selectedImage: image)
         item.tag = index
         return item
       }
@@ -284,11 +281,6 @@ private struct TempoNativeTabBar: UIViewRepresentable {
        tabBar.selectedItem !== items[index] {
       TempoTabBarMotion.stopAnimations(in: tabBar)
       tabBar.selectedItem = items[index]
-    }
-    DispatchQueue.main.async { [weak coordinator = context.coordinator, weak tabBar] in
-      if let tabBar {
-        coordinator?.updateItemScale(in: tabBar, animated: false)
-      }
     }
   }
 
@@ -325,35 +317,8 @@ private struct TempoNativeTabBar: UIViewRepresentable {
     func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
       guard visibleTabs.indices.contains(item.tag) else { return }
       selection.wrappedValue = visibleTabs[item.tag]
-      updateItemScale(in: tabBar, animated: true)
       if let icon = TempoTabBarMotion.Icon(rawValue: visibleTabs[item.tag].rawValue) {
         TempoTabBarMotion.animateSelection(in: tabBar, item: item, icon: icon)
-      }
-    }
-
-    func updateItemScale(in tabBar: UITabBar, animated: Bool) {
-      guard let selectedIndex = visibleTabs.firstIndex(of: selection.wrappedValue) else { return }
-      let controls = TempoTabBarMotion.itemControls(in: tabBar)
-      let changes = {
-        for (index, control) in controls.enumerated() {
-          let transform = index == selectedIndex
-            ? CGAffineTransform(scaleX: 1.06, y: 1.06)
-            : .identity
-          // A snapshot refresh must not interrupt an in-flight selection spring.
-          if control.transform != transform { control.transform = transform }
-        }
-      }
-      if animated && !UIAccessibility.isReduceMotionEnabled {
-        UIView.animate(
-          withDuration: 0.22,
-          delay: 0,
-          usingSpringWithDamping: 0.82,
-          initialSpringVelocity: 0.2,
-          options: [.allowUserInteraction, .beginFromCurrentState],
-          animations: changes
-        )
-      } else {
-        changes()
       }
     }
 
