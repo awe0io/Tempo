@@ -44,7 +44,7 @@ final class TempoTabBarMotion: NSObject {
     if self.item === item { return }
     stop()
     guard !UIAccessibility.isReduceMotionEnabled, bar.window != nil,
-          Self.clips[icon] != nil, let restImage = Self.image(for: icon) else { return }
+          Self.clips[icon] != nil, let restImage = item.selectedImage else { return }
     self.icon = icon
     self.item = item
     self.bar = bar
@@ -60,8 +60,8 @@ final class TempoTabBarMotion: NSObject {
   func stop() {
     displayLink?.invalidate()
     displayLink = nil
-    if let item, let restImage, item.image !== restImage {
-      Self.setImage(restImage, on: item)
+    if let item, let restImage, item.selectedImage !== restImage {
+      Self.setSelectedImage(restImage, on: item)
     }
     item = nil
     bar = nil
@@ -87,28 +87,24 @@ final class TempoTabBarMotion: NSObject {
     guard frame != lastFrame else { return }
     lastFrame = frame
     if let image = Self.frameCache[icon]?[frame] {
-      Self.setImage(image, on: item)
+      Self.setSelectedImage(image, on: item)
     } else {
       let progress = Double(frame) / Self.framesPerSecond / clip.duration
       let image = Self.render(clip, at: progress)
       Self.frameCache[icon, default: [:]][frame] = image
-      Self.setImage(image, on: item)
+      Self.setSelectedImage(image, on: item)
     }
   }
 
-  private static func setImage(_ image: UIImage, on item: UITabBarItem) {
-    // selectedImage stays nil: both system states take the same frame from
-    // this property, including any copies rendered by the glass selection.
-    UIView.performWithoutAnimation { item.image = image }
+  private static func setSelectedImage(_ image: UIImage, on item: UITabBarItem) {
+    // Replace the actual selected source instead of waiting for UIKit to
+    // regenerate its selected rendition from the unselected source.
+    UIView.performWithoutAnimation { item.selectedImage = image }
   }
 
   private static func render(_ clip: Clip, at progress: Double) -> UIImage {
     renderer.image { canvas in
       let context = canvas.cgContext
-      if let symbol = clip.symbol, let hub = clip.parts.first {
-        drawGear(symbol: symbol, hub: hub, progress: progress, in: context)
-        return
-      }
       context.translateBy(x: artboard.midX, y: artboard.midY)
       context.scaleBy(x: outlineScale, y: outlineScale)
       context.translateBy(x: -artboard.midX, y: -artboard.midY)
@@ -123,51 +119,12 @@ final class TempoTabBarMotion: NSObject {
     }.withRenderingMode(.alwaysTemplate)
   }
 
-  /// Keep the existing SF gear. Only the vector aperture that carries its
-  /// inner hub deforms; the teeth remain locked in their original position.
-  private static func drawGear(symbol: UIImage, hub: Part, progress: Double, in context: CGContext) {
-    let glyphLimit: CGFloat = 22
-    let scale = glyphLimit / max(symbol.size.width, symbol.size.height)
-    let width = symbol.size.width * scale
-    let height = symbol.size.height * scale
-    let glyphFrame = CGRect(x: artboard.midX - width / 2, y: artboard.midY - height / 2,
-                            width: width, height: height)
-    let rest = hub.rest.cgPath()
-    let moved = hub.path(at: progress)
-    let from = rest.boundingBoxOfPath
-    let to = moved.boundingBoxOfPath
-    guard progress > 0, progress < 1, from != to, !from.isEmpty else {
-      symbol.draw(in: glyphFrame)
-      return
-    }
-
-    // Cut out the hub's original position, then carry the hub into its new
-    // path. No tinted duplicate or whole-icon rotation is involved.
-    context.saveGState()
-    context.addRect(artboard)
-    context.addPath(rest)
-    context.clip(using: .evenOdd)
-    symbol.draw(in: glyphFrame)
-    context.restoreGState()
-
-    context.saveGState()
-    context.addPath(moved)
-    context.clip()
-    context.translateBy(x: to.midX, y: to.midY)
-    context.scaleBy(x: to.width / from.width, y: to.height / from.height)
-    context.translateBy(x: -from.midX, y: -from.midY)
-    symbol.draw(in: glyphFrame)
-    context.restoreGState()
-  }
-
   private struct Clip {
     private struct Source: Decodable {
-      let symbol: String?
       let duration: Double
       let parts: [Part.Source]
     }
 
-    let symbol: UIImage?
     let duration: Double
     let parts: [Part]
 
@@ -179,14 +136,7 @@ final class TempoTabBarMotion: NSObject {
             (0.2...0.8).contains(source.duration), !source.parts.isEmpty else { return nil }
       let parts = source.parts.compactMap(Part.init)
       guard parts.count == source.parts.count else { return nil }
-      if let name = source.symbol {
-        let configuration = UIImage.SymbolConfiguration(pointSize: 21, weight: .medium)
-        guard parts.count == 1, let symbol = UIImage(systemName: name, withConfiguration: configuration),
-              symbol.size.width > 0, symbol.size.height > 0 else { return nil }
-        return Clip(symbol: symbol.withTintColor(.black, renderingMode: .alwaysOriginal),
-                    duration: source.duration, parts: parts)
-      }
-      return Clip(symbol: nil, duration: source.duration, parts: parts)
+      return Clip(duration: source.duration, parts: parts)
     }
   }
 
@@ -197,7 +147,7 @@ final class TempoTabBarMotion: NSObject {
         let path: String
       }
 
-      let stroke: CGFloat?
+      let stroke: CGFloat
       let rest: String
       let poses: [Pose]?
     }
@@ -209,7 +159,7 @@ final class TempoTabBarMotion: NSObject {
     init?(_ source: Source) {
       guard let rest = VectorPath(source.rest) else { return nil }
       self.rest = rest
-      stroke = source.stroke ?? 2
+      stroke = source.stroke
       var keyframes = [(time: 0.0, path: rest)]
       for pose in source.poses ?? [] {
         guard let previous = keyframes.last, pose.at > previous.time, pose.at < 1,

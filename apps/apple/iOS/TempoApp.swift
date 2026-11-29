@@ -274,8 +274,11 @@ private struct TempoNativeTabBar: UIViewRepresentable {
       tabBar.items = visibleTabs.enumerated().map { index, tab in
         let image = TempoTabBarMotion.Icon(rawValue: tab.rawValue)
           .flatMap { TempoTabBarMotion.image(for: $0) } ?? UIImage(systemName: tab.symbol)
-        // Both states display the same template, including during playback.
-        return UITabBarItem(title: tab.title, image: image, tag: index)
+        // The idle artwork is identical in both states. Motion updates the
+        // selected artwork directly without changing the other tab image.
+        let item = UITabBarItem(title: tab.title, image: image, selectedImage: image)
+        item.tag = index
+        return item
       }
     }
     if let index = visibleTabs.firstIndex(of: selection),
