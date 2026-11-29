@@ -11,6 +11,8 @@ const icons = {
   settings: ["teeth", "hub"],
 };
 
+const readIcon = icon => JSON.parse(readFileSync(new URL(`TempoTab-${icon}.json`, resources), "utf8"));
+
 function topology(path, stroke) {
   const tokens = path.split(/\s+/);
   const verbs = [];
@@ -37,12 +39,12 @@ function topology(path, stroke) {
 
 for (const [icon, names] of Object.entries(icons)) {
   test(`${icon}: bundled parts morph without clipping or changing path topology`, () => {
-    const clip = JSON.parse(readFileSync(new URL(`TempoTab-${icon}.json`, resources), "utf8"));
+    const clip = readIcon(icon);
     assert.deepEqual(clip.parts.map(p => p.name), names);
     assert.equal(clip.symbol, undefined, "All icons, including the gear, use the same vector renderer");
     assert.ok(clip.duration >= 0.45 && clip.duration <= 0.6);
     for (const part of clip.parts) {
-      assert.equal(part.stroke, 2, "Every path shares one line weight");
+      assert.equal(part.stroke, 1.75, "Every path shares one line weight");
       const rest = topology(part.rest, part.stroke);
       let last = 0;
       let travel = 0;
@@ -53,9 +55,27 @@ for (const [icon, names] of Object.entries(icons)) {
         travel = Math.max(travel, ...path.coordinates.map((c, i) => Math.abs(c - rest.coordinates[i])));
         last = pose.at;
       }
-      if (part.name !== "binding") {
+      if (["binding", "hub"].includes(part.name)) {
+        assert.equal(part.poses, undefined, `${part.name} stays in its resting pose`);
+      } else {
         assert.ok(travel >= 1, `${part.name} must have a visible path excursion`);
       }
     }
   });
 }
+
+test("settings: only the outer ring turns, preserving the profile of every tooth", () => {
+  const [ring] = readIcon("settings").parts;
+  const rest = topology(ring.rest, ring.stroke).coordinates.map(n => n - 12);
+  assert.equal(ring.poses.length, 2);
+  for (const [index, pose] of ring.poses.entries()) {
+    const actual = topology(pose.path, ring.stroke).coordinates.map(n => n - 12);
+    const radians = [9, -2][index] * Math.PI / 180;
+    const cos = Math.cos(radians);
+    const sin = Math.sin(radians);
+    for (let i = 0; i < rest.length; i += 2) {
+      assert.ok(Math.abs(actual[i] - (rest[i] * cos - rest[i + 1] * sin)) < 0.01);
+      assert.ok(Math.abs(actual[i + 1] - (rest[i] * sin + rest[i + 1] * cos)) < 0.01);
+    }
+  }
+});
