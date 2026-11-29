@@ -57,7 +57,7 @@ private struct TempoPairingView: View {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 52)).foregroundStyle(TempoPalette.accent)
             Text(TempoL10n.string("配对成功")).font(.title2.weight(.semibold))
             Text(TempoL10n.string("已保存连接，任务将在后台自动同步")).foregroundStyle(TempoPalette.quiet)
-            Button(TempoL10n.string("完成"), action: onClose).buttonStyle(.borderedProminent).tint(TempoPalette.accent)
+            Button(TempoL10n.string("完成"), action: onClose).buttonStyle(.borderedProminent).tint(TempoPalette.accentFill)
           }.padding(24).multilineTextAlignment(.center)
         } else if let invitation {
           VStack(spacing: 20) {
@@ -71,10 +71,10 @@ private struct TempoPairingView: View {
               ProgressView(TempoL10n.string("正在配对并验证连接…"))
             } else if problem != nil {
               Button(TempoL10n.string("重新扫码")) { self.invitation = nil; problem = nil; scanning = true }
-                .buttonStyle(.borderedProminent).tint(TempoPalette.accent)
+                .buttonStyle(.borderedProminent).tint(TempoPalette.accentFill)
             } else {
               Button(TempoL10n.string("确认配对")) { pair(invitation) }
-                .buttonStyle(.borderedProminent).tint(TempoPalette.accent)
+                .buttonStyle(.borderedProminent).tint(TempoPalette.accentFill)
               Button(TempoL10n.string("重新扫码")) { self.invitation = nil; scanning = true }.tint(TempoPalette.accent)
             }
           }.padding(28)
@@ -104,7 +104,7 @@ private struct TempoPairingView: View {
               Button(TempoL10n.string("打开系统设置")) {
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 UIApplication.shared.open(url)
-              }.buttonStyle(.borderedProminent).tint(TempoPalette.accent)
+              }.buttonStyle(.borderedProminent).tint(TempoPalette.accentFill)
               Button(TempoL10n.string("重新检查权限")) { Task { await prepareCamera() } }.tint(TempoPalette.accent)
             } else if unavailable {
               Text(TempoL10n.string("当前设备无法使用扫码，请检查相机权限")).multilineTextAlignment(.center)

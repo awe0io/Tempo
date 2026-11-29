@@ -76,7 +76,12 @@ struct TempoLaunchExperience: View {
           .scaleEffect(accentPulse ? 1.6 : 0.7)
           .position(x: size.width * 0.73, y: size.height * 0.35)
 
-        symbol
+        LinearGradient(
+          colors: [TempoPalette.selected.opacity(0.90), TempoPalette.accentFill],
+          startPoint: .topLeading,
+          endPoint: .bottomTrailing
+        )
+          .mask { symbol }
           .mask(LaunchCrossbarMask(inverted: true).fill(style: FillStyle(eoFill: true)))
           .mask(alignment: .top) { Rectangle().frame(height: size.height * 0.44) }
           .offset(x: tipSeated || reduceMotion ? 0 : 22, y: tipSeated || reduceMotion ? 0 : -10)

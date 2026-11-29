@@ -1,28 +1,33 @@
 import type { ColorSchemeName } from 'react-native';
 
 export type TempoTheme = ReturnType<typeof makeTheme>;
+export type TempoPaletteName = 'abyss' | 'legacy';
 
-export function makeTheme(scheme: ColorSchemeName | 'light' | 'dark') {
+export function makeTheme(scheme: ColorSchemeName, palette: TempoPaletteName = 'abyss') {
   const dark = scheme === 'dark';
-  // iOS base grouped colors. Keep them as strings for navigation and WebView
-  // styles, and match the native launch asset so the handoff has no color seam.
-  const background = dark ? '#000000' : '#F2F2F7';
-  const surface = dark ? '#1C1C1E' : '#FFFFFF';
+  // A new native palette must agree with launch and the SwiftUI chrome.
+  // Older hosts can receive this JS by OTA and still need the old colors.
+  const abyss = palette === 'abyss';
+  const background = abyss ? (dark ? '#0B0B0B' : '#E4E4E4') : (dark ? '#000000' : '#F2F2F7');
+  const surface = abyss ? (dark ? '#191919' : '#F6F6F6') : (dark ? '#1C1C1E' : '#FFFFFF');
+  const accentFill = abyss ? '#2B3B79' : '#339CFF';
   return {
     dark,
     background,
     groupedBackground: background,
     groupedSurface: surface,
     surface,
-    surfaceElevated: dark ? '#2C2C2E' : '#FFFFFF',
-    surfaceMuted: dark ? '#2C2C2E' : '#E5E5EA',
-    text: dark ? '#F5F5F5' : '#1A1C1F',
-    secondary: dark ? '#A3A3A3' : '#74777C',
-    tertiary: dark ? '#737373' : '#96999E',
-    separator: dark ? '#38383A' : '#E5E5EA',
+    surfaceElevated: abyss ? (dark ? '#232323' : '#FCFCFC') : (dark ? '#2C2C2E' : '#FFFFFF'),
+    surfaceMuted: abyss ? (dark ? '#282828' : '#DADADA') : (dark ? '#2C2C2E' : '#E5E5EA'),
+    text: abyss ? (dark ? '#E4E4E4' : '#0B0B0B') : (dark ? '#F5F5F5' : '#1A1C1F'),
+    secondary: abyss ? (dark ? '#A5A5A5' : '#535353') : (dark ? '#A3A3A3' : '#74777C'),
+    tertiary: abyss ? (dark ? '#969696' : '#5C5C5C') : (dark ? '#737373' : '#96999E'),
+    separator: abyss ? (dark ? '#383838' : '#CDCDCD') : (dark ? '#38383A' : '#E5E5EA'),
     cardBorder: 'transparent',
-    accent: '#339CFF',
-    accentSoft: dark ? '#1B2A38' : '#EAF5FF',
+    accent: abyss && dark ? '#AAB7F2' : accentFill,
+    accentFill,
+    onAccent: abyss ? '#E4E4E4' : '#FFFFFF',
+    accentSoft: abyss ? (dark ? '#222A45' : '#D7DDF0') : (dark ? '#1B2A38' : '#EAF5FF'),
     success: dark ? '#56C596' : '#34C759',
     danger: dark ? '#FF6B65' : '#FF3B30',
     warning: dark ? '#E8AF57' : '#FF9500',

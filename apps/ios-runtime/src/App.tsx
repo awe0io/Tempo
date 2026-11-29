@@ -16,12 +16,13 @@ import type { TempoRoute } from './types';
 type RuntimeProps = {
   route?: TempoRoute;
   locale?: string;
+  palette?: 'abyss';
 };
 
 export default function App(props: RuntimeProps) {
   setAppLocale(props.locale);
   const foregroundOTA = useForegroundOTA();
-  const tempo = useTempo(props.route);
+  const tempo = useTempo(props.route, props.palette === 'abyss' ? 'abyss' : 'legacy');
   const { snapshot, route, theme, error, clearError, command, consumeCommand } = tempo;
   const [developerToolsVisible, setDeveloperToolsVisible] = useState(false);
 

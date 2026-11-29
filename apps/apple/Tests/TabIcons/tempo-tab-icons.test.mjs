@@ -70,7 +70,7 @@ test("settings: only the outer ring turns, preserving the profile of every tooth
   assert.equal(ring.poses.length, 2);
   for (const [index, pose] of ring.poses.entries()) {
     const actual = topology(pose.path, ring.stroke).coordinates.map(n => n - 12);
-    const radians = [9, -2][index] * Math.PI / 180;
+    const radians = [22, -4][index] * Math.PI / 180;
     const cos = Math.cos(radians);
     const sin = Math.sin(radians);
     for (let i = 0; i < rest.length; i += 2) {

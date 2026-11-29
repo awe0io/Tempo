@@ -17,7 +17,7 @@ struct TempoApp: App {
       for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
                      appearance.compactInlineLayoutAppearance] {
         layout.normal.titleTextAttributes = [.foregroundColor: UIColor.secondaryLabel]
-        layout.selected.titleTextAttributes = [.foregroundColor: UIColor.label]
+        layout.selected.titleTextAttributes = [.foregroundColor: TempoPalette.tabInk]
       }
       UITabBar.appearance().standardAppearance = appearance
       UITabBar.appearance().scrollEdgeAppearance = appearance
@@ -27,6 +27,7 @@ struct TempoApp: App {
   var body: some Scene {
     WindowGroup {
       TempoStartupView(services: services)
+        .tint(TempoPalette.accent)
     }
     .backgroundTask(.appRefresh(RSSBackgroundRefresh.identifier)) {
       await services.rssStore.refresh()
@@ -258,8 +259,8 @@ private struct TempoNativeTabBar: UIViewRepresentable {
     let tabBar = UITabBar(frame: .zero)
     tabBar.delegate = context.coordinator
     // Keep the foreground stable throughout the glass selection animation.
-    tabBar.tintColor = .label
-    tabBar.unselectedItemTintColor = .label
+    tabBar.tintColor = TempoPalette.tabInk
+    tabBar.unselectedItemTintColor = TempoPalette.tabInk
     context.coordinator.installGestures(on: tabBar)
     return tabBar
   }

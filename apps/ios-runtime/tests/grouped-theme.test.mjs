@@ -8,6 +8,20 @@ const launchColors = JSON.parse(readFileSync(new URL(
   import.meta.url,
 ), 'utf8')).colors;
 
+function luminance(hex) {
+  const [red, green, blue] = hex.slice(1).match(/../g).map(value => {
+    const channel = Number.parseInt(value, 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+}
+
+function contrast(foreground, background) {
+  const a = luminance(foreground) + 0.05;
+  const b = luminance(background) + 0.05;
+  return Math.max(a, b) / Math.min(a, b);
+}
+
 for (const mode of ['light', 'dark']) {
   test(`${mode}: cards share one opaque surface and the app canvas matches launch`, () => {
     const theme = makeTheme(mode);
@@ -22,6 +36,28 @@ for (const mode of ['light', 'dark']) {
     assert.equal(theme.groupedSurface, theme.surface);
     assert.match(theme.surface, /^#[0-9A-F]{6}$/);
     assert.notEqual(theme.surface, theme.background);
-    assert.equal(theme.accent, '#339CFF');
+    assert.equal(theme.background, mode === 'dark' ? '#0B0B0B' : '#E4E4E4');
+    assert.equal(theme.accentFill, '#2B3B79');
+  });
+
+  test(`${mode}: text and links stay readable on the new palette`, () => {
+    const theme = makeTheme(mode);
+    const pairs = [
+      [theme.text, theme.background],
+      [theme.secondary, theme.surface],
+      [theme.tertiary, theme.surfaceMuted],
+      [theme.accent, theme.surface],
+      [theme.accent, theme.accentSoft],
+      [theme.onAccent, theme.accentFill],
+    ];
+    for (const [foreground, background] of pairs) {
+      assert.ok(contrast(foreground, background) >= 4.5, `${foreground} on ${background}`);
+    }
+  });
+
+  test(`${mode}: older iOS hosts keep their original canvas with this OTA bundle`, () => {
+    const theme = makeTheme(mode, 'legacy');
+    assert.equal(theme.background, mode === 'dark' ? '#000000' : '#F2F2F7');
+    assert.equal(theme.accentFill, '#339CFF');
   });
 }

@@ -41,7 +41,7 @@ export function FocusScreen({ theme, pomodoro, remaining, command, consumeComman
           <Text style={[styles.status, { color: theme.secondary }]}>{state.status === 'running' ? t('focus.running') : state.status === 'paused' ? t('focus.paused') : t('focus.todayProgress', { completed: state.completedFocusSessions, goal: state.dailyFocusGoal })}</Text>
         </TimerDial>
         {state.status === 'idle' ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={t('focus.start')} onPress={() => perform('pomodoro.toggle')} style={({ pressed }) => [styles.startButton, { backgroundColor: theme.accent }, pressed && styles.buttonPressed]}><NativeSymbol name="play.fill" color="#FFFFFF" size={16} /><Text style={styles.startText}>{t('focus.start')}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('focus.start')} onPress={() => perform('pomodoro.toggle')} style={({ pressed }) => [styles.startButton, { backgroundColor: theme.accentFill }, pressed && styles.buttonPressed]}><NativeSymbol name="play.fill" color={theme.onAccent} size={16} /><Text style={[styles.startText, { color: theme.onAccent }]}>{t('focus.start')}</Text></Pressable>
         ) : (
           <View style={styles.controls}>
             <TimerActionButton theme={theme} label={t('focus.stopTimer')} symbol="stop.fill" onPress={() => perform('pomodoro.stop')} />
@@ -59,7 +59,7 @@ export function FocusScreen({ theme, pomodoro, remaining, command, consumeComman
   );
 }
 function TimerDial({ theme, progress, children }: { theme: TempoTheme; progress: number; children: React.ReactNode }) { const progressWidth = `${Math.round(progress * 100)}%` as `${number}%`; return <View style={[styles.timerDial, { borderColor: theme.separator }]}>{children}<View style={[styles.dialTrack, { backgroundColor: theme.surfaceMuted }]}><View style={[styles.dialFill, { width: progressWidth, backgroundColor: theme.accent }]} /></View></View>; }
-function TimerActionButton({ theme, label, symbol, primary = false, onPress }: { theme: TempoTheme; label: string; symbol: NativeSymbolName; primary?: boolean; onPress: () => void }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.actionButton, { backgroundColor: primary ? theme.accent : theme.surface, borderColor: primary ? theme.accent : theme.separator }, pressed && styles.buttonPressed]}><NativeSymbol name={symbol} color={primary ? '#FFFFFF' : theme.secondary} size={15} /><Text numberOfLines={1} style={[styles.actionLabel, { color: primary ? '#FFFFFF' : theme.text }]}>{label}</Text></Pressable>; }
+function TimerActionButton({ theme, label, symbol, primary = false, onPress }: { theme: TempoTheme; label: string; symbol: NativeSymbolName; primary?: boolean; onPress: () => void }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.actionButton, { backgroundColor: primary ? theme.accentFill : theme.surface, borderColor: primary ? theme.accentFill : theme.separator }, pressed && styles.buttonPressed]}><NativeSymbol name={symbol} color={primary ? theme.onAccent : theme.secondary} size={15} /><Text numberOfLines={1} style={[styles.actionLabel, { color: primary ? theme.onAccent : theme.text }]}>{label}</Text></Pressable>; }
 function FocusStatistics({ theme, state }: { theme: TempoTheme; state: PomodoroState }) {
   const completedHistory = state.focusHistory.filter((item) => item.completed);
   const totalSeconds = completedHistory.reduce((sum, item) => sum + item.durationSeconds, 0);
@@ -120,7 +120,7 @@ const styles = StyleSheet.create({
   actionButton: { width: 136, height: 54, borderRadius: 27, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   actionLabel: { maxWidth: 88, fontSize: 14, fontWeight: '600' },
   startButton: { width: 180, height: 56, borderRadius: 28, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
-  startText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  startText: { fontSize: 17, fontWeight: '700' },
   buttonPressed: { opacity: .76, transform: [{ scale: .94 }] },
   stats: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 50 },
   timerSettingsBody: { flex: 1, paddingHorizontal: 18, paddingTop: 8 },

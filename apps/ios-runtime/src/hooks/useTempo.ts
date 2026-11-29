@@ -3,10 +3,10 @@ import { useColorScheme } from 'react-native';
 
 import { t } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
-import { makeTheme } from '../theme';
+import { makeTheme, type TempoPaletteName } from '../theme';
 import type { TempoCommand, TempoSnapshot } from '../types';
 
-export function useTempo(routeOverride?: TempoSnapshot['route']) {
+export function useTempo(routeOverride: TempoSnapshot['route'] | undefined, palette: TempoPaletteName) {
   const systemScheme = useColorScheme();
   const [snapshot, setSnapshot] = useState<TempoSnapshot>();
   const [command, setCommand] = useState<TempoCommand>();
@@ -63,8 +63,8 @@ export function useTempo(routeOverride?: TempoSnapshot['route']) {
     ? systemScheme
     : appearance ?? snapshot?.colorScheme ?? systemScheme;
   const theme = useMemo(
-    () => makeTheme(effectiveScheme),
-    [effectiveScheme],
+    () => makeTheme(effectiveScheme, palette),
+    [effectiveScheme, palette],
   );
 
   return { snapshot, route, theme, command, consumeCommand, perform, error, clearError: () => setError(undefined) };

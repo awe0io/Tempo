@@ -15,22 +15,29 @@ private func tempoLocalizedFormat(_ key: String, _ arguments: CVarArg...) -> Str
 }
 
 private enum TempoWidgetPalette {
-  static let background = Color(uiColor: UIColor { traits in
-    traits.userInterfaceStyle == .dark
-      ? UIColor(red: 0.071, green: 0.071, blue: 0.078, alpha: 1)
-      : UIColor(red: 0.980, green: 0.980, blue: 0.980, alpha: 1)
-  })
-  static let accent = Color(red: 0.200, green: 0.612, blue: 1.000)
-  static let elevated = Color(uiColor: UIColor { traits in
-    traits.userInterfaceStyle == .dark
-      ? UIColor(red: 0.118, green: 0.118, blue: 0.133, alpha: 1)
-      : UIColor.white
-  })
+  static let background = adaptive(light: 0xE4E4E4, dark: 0x0B0B0B)
+  static let accent = adaptive(light: 0x2B3B79, dark: 0xAAB7F2)
+  static let elevated = adaptive(light: 0xF6F6F6, dark: 0x191919)
+  // Lock Screen and Dynamic Island content sit on a dark system surface,
+  // even when the iOS app is using its light palette.
+  static let liveAccent = Color(uiColor: color(0xAAB7F2))
+  static let liveBackground = Color(uiColor: color(0x0B0B0B))
+  static let liveInk = Color(uiColor: color(0xE4E4E4))
   static let hairline = Color(uiColor: UIColor { traits in
     traits.userInterfaceStyle == .dark
       ? UIColor.white.withAlphaComponent(0.10)
       : UIColor.black.withAlphaComponent(0.07)
   })
+
+  private static func adaptive(light: UInt32, dark: UInt32) -> Color {
+    Color(uiColor: UIColor { traits in color(traits.userInterfaceStyle == .dark ? dark : light) })
+  }
+
+  private static func color(_ hex: UInt32) -> UIColor {
+    UIColor(red: CGFloat((hex >> 16) & 255) / 255,
+            green: CGFloat((hex >> 8) & 255) / 255,
+            blue: CGFloat(hex & 255) / 255, alpha: 1)
+  }
 }
 
 enum TempoWidgetDestination: String, AppEnum {
@@ -562,7 +569,7 @@ struct TempoLiveActivity: Widget {
     ActivityConfiguration(for: TempoPomodoroAttributes.self) { context in
       HStack(spacing: 10) {
         Image(systemName: context.state.mode == "focus" ? "timer" : "cup.and.saucer.fill")
-          .foregroundStyle(TempoWidgetPalette.accent)
+          .foregroundStyle(TempoWidgetPalette.liveAccent)
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {
             Text(modeTitle(context.state.mode)).font(.caption.weight(.semibold))
@@ -578,17 +585,18 @@ struct TempoLiveActivity: Widget {
         Spacer()
       }
       .padding(.horizontal)
-      .activityBackgroundTint(Color.black.opacity(0.92))
-      .activitySystemActionForegroundColor(.white)
+      .foregroundStyle(TempoWidgetPalette.liveInk)
+      .activityBackgroundTint(TempoWidgetPalette.liveBackground)
+      .activitySystemActionForegroundColor(TempoWidgetPalette.liveInk)
       .widgetURL(URL(string: "qingxu://pomodoro"))
     } dynamicIsland: { context in
       DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           Image(systemName: phaseSymbol(context.state.mode))
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(TempoWidgetPalette.accent)
+            .foregroundStyle(TempoWidgetPalette.liveAccent)
             .frame(width: 30, height: 30)
-            .background(TempoWidgetPalette.accent.opacity(0.16), in: Circle())
+            .background(TempoWidgetPalette.liveAccent.opacity(0.16), in: Circle())
         }
         DynamicIslandExpandedRegion(.trailing) {
           Text("\(context.state.todayCompleted)/\(context.state.dailyGoal)")
@@ -604,13 +612,13 @@ struct TempoLiveActivity: Widget {
         DynamicIslandExpandedRegion(.center) {
           Text(modeTitle(context.state.mode))
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(TempoWidgetPalette.liveInk)
         }
         DynamicIslandExpandedRegion(.bottom) {
           VStack(spacing: 10) {
             liveTimer(context.state)
               .font(.system(size: 40, weight: .semibold, design: .rounded).monospacedDigit())
-              .foregroundStyle(.white)
+              .foregroundStyle(TempoWidgetPalette.liveInk)
               .lineLimit(1)
               .minimumScaleFactor(0.72)
               .frame(maxWidth: .infinity, alignment: .center)
@@ -639,7 +647,7 @@ struct TempoLiveActivity: Widget {
       } compactLeading: {
         Image(systemName: phaseSymbol(context.state.mode))
           .font(.system(size: 11, weight: .semibold))
-          .foregroundStyle(TempoWidgetPalette.accent)
+          .foregroundStyle(TempoWidgetPalette.liveAccent)
           .frame(width: 12)
       } compactTrailing: {
         liveTimer(context.state)
@@ -650,10 +658,10 @@ struct TempoLiveActivity: Widget {
           .id(context.state.phaseID)
       } minimal: {
         Image(systemName: phaseSymbol(context.state.mode))
-          .foregroundStyle(TempoWidgetPalette.accent)
+          .foregroundStyle(TempoWidgetPalette.liveAccent)
       }
       .widgetURL(URL(string: "qingxu://pomodoro"))
-      .keylineTint(TempoWidgetPalette.accent)
+      .keylineTint(TempoWidgetPalette.liveAccent)
     }
   }
 
@@ -703,7 +711,7 @@ struct TempoLiveActivity: Widget {
       ZStack(alignment: .leading) {
         Capsule().fill(Color.white.opacity(0.14))
         Capsule()
-          .fill(TempoWidgetPalette.accent.gradient)
+          .fill(TempoWidgetPalette.liveAccent.gradient)
           .frame(width: proxy.size.width * progress)
       }
     }

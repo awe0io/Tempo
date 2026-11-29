@@ -6,16 +6,25 @@ enum TempoPalette {
   // Keep the React Native surface tokens in sync with these iOS values.
   static let background = Color("TempoLaunchBackground")
   static let secondaryBackground = background
-  static let surface = Color.adaptive(lightHex: 0xFFFFFF, darkHex: 0x1C1C1E)
-  static let elevatedSurface = Color.adaptive(lightHex: 0xFFFFFF, darkHex: 0x2C2C2E)
-  static let separator = Color.adaptive(lightHex: 0xE5E5EA, darkHex: 0x38383A)
+  static let surface = Color.adaptive(lightHex: 0xF6F6F6, darkHex: 0x191919)
+  static let elevatedSurface = Color.adaptive(lightHex: 0xFCFCFC, darkHex: 0x232323)
+  static let separator = Color.adaptive(lightHex: 0xCDCDCD, darkHex: 0x383838)
+  static let tabInk = UIColor { traits in
+    UIColor(hex: traits.userInterfaceStyle == .dark ? 0xE4E4E4 : 0x0B0B0B)
+  }
+  static let ink = Color(tabInk)
+  static let quiet = Color.adaptive(lightHex: 0x535353, darkHex: 0xA5A5A5)
+  static let faint = Color.adaptive(lightHex: 0x5C5C5C, darkHex: 0x969696)
+  static let accent = Color.adaptive(lightHex: 0x2B3B79, darkHex: 0xAAB7F2)
+  static let accentFill = Color.adaptive(lightHex: 0x2B3B79, darkHex: 0x2B3B79)
+  static let onAccent = Color.adaptive(lightHex: 0xE4E4E4, darkHex: 0xE4E4E4)
+  static let selected = Color.adaptive(lightHex: 0xD7DDF0, darkHex: 0x222A45)
   #else
   static let background = Color.adaptive(lightHex: 0xF3F4F5, darkHex: 0x0B0B0B)
   static let secondaryBackground = Color.adaptive(lightHex: 0xF3F4F5, darkHex: 0x111111)
   static let surface = Color.adaptive(lightHex: 0xFFFFFF, darkHex: 0x171717)
   static let elevatedSurface = Color.adaptive(lightHex: 0xFFFFFF, darkHex: 0x222222)
   static let separator = Color.adaptive(lightHex: 0xE4E5E7, darkHex: 0x303030)
-  #endif
   static let ink = Color.adaptive(lightHex: 0x1A1C1F, darkHex: 0xF5F5F5)
   static let quiet = Color.adaptive(lightHex: 0x74777C, darkHex: 0xA3A3A3)
   static let faint = Color.adaptive(lightHex: 0x96999E, darkHex: 0x737373)
@@ -23,11 +32,13 @@ enum TempoPalette {
     lightHex: 0x339CFF,
     darkHex: 0x339CFF
   )
+  static let accentFill = accent
   static let onAccent = Color.white
   static let selected = Color.adaptive(
     lightHex: 0xEAF5FF,
     darkHex: 0x1B2A38
   )
+  #endif
   static let success = Color.adaptive(
     lightHex: 0x2E7D64,
     darkHex: 0x56C596
@@ -52,7 +63,7 @@ enum TempoPalette {
   )
 
   static let actionGradient = LinearGradient(
-    colors: [accent, accent.opacity(0.90)],
+    colors: [accentFill, accentFill.opacity(0.90)],
     startPoint: .topLeading,
     endPoint: .bottomTrailing
   )

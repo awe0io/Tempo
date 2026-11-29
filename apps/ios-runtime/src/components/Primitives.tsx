@@ -72,8 +72,8 @@ export function Pill({ theme, label, selected, onPress }: {
   theme: TempoTheme; label: string; selected?: boolean; onPress: () => void;
 }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.pill, { backgroundColor: selected ? theme.accent : theme.surfaceMuted }, pressed && styles.pressed]}>
-      <Text style={[styles.pillText, { color: selected ? '#FFFFFF' : theme.text }]}>{label}</Text>
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.pill, { backgroundColor: selected ? theme.accentFill : theme.surfaceMuted }, pressed && styles.pressed]}>
+      <Text style={[styles.pillText, { color: selected ? theme.onAccent : theme.text }]}>{label}</Text>
     </Pressable>
   );
 }

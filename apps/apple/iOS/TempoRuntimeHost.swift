@@ -17,6 +17,7 @@ struct TempoRuntimeScreen: View {
           initialProps: [
             "route": route.runtimeRoute,
             "locale": Locale.current.identifier,
+            "palette": "abyss",
           ]
         )
         .id(runtimeGeneration)
@@ -78,7 +79,7 @@ struct TempoRuntimeScreen: View {
           runtimeGeneration = UUID()
         }
         .buttonStyle(.borderedProminent)
-        .tint(TempoPalette.accent)
+        .tint(TempoPalette.accentFill)
       } else {
         ProgressView()
           .tint(TempoPalette.accent)

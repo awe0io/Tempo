@@ -474,8 +474,8 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/ios-runtime/package-lock.json
-      - name: Validate tab icon vector resources
-        run: node --test ../apple/Tests/TabIcons/tempo-tab-icons.test.mjs
+      - name: Validate tab icons and iOS palette
+        run: node --test ../apple/Tests/TabIcons/tempo-tab-icons.test.mjs tests/grouped-theme.test.mjs
       - run: npm ci
       - name: Generate native OTA runtime
         env:

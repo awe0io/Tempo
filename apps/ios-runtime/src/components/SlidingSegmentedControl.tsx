@@ -99,7 +99,7 @@ export function SlidingSegmentedControl<T extends SegmentValue>({
               left: inset,
               width: segmentWidth,
               borderRadius: indicatorRadius,
-              backgroundColor: theme.accent,
+              backgroundColor: theme.accentFill,
               transform: [{ translateX }],
             },
           ]}
@@ -150,7 +150,7 @@ function SegmentButton({ label, accessibilityLabel, selected, theme, onPress }: 
       style={styles.segment}
     >
       <Animated.View style={[styles.segmentContent, { transform: [{ scale }] }]}>
-        <Text numberOfLines={1} style={[styles.label, selected && styles.labelSelected, { color: selected ? '#FFFFFF' : theme.secondary }]}>{label}</Text>
+        <Text numberOfLines={1} style={[styles.label, selected && styles.labelSelected, { color: selected ? theme.onAccent : theme.secondary }]}>{label}</Text>
       </Animated.View>
     </Pressable>
   );

@@ -332,8 +332,8 @@ function ModuleDragRow({ theme, title, index, isActive, onDragStart, onDragEnd, 
       style={styles.modulePressable}
     >
       <View style={styles.moduleRow}>
-        <View style={[styles.moduleOrder, { backgroundColor: isActive ? theme.accent : theme.surfaceMuted }]}>
-          <Text style={[styles.moduleOrderText, { color: isActive ? '#FFFFFF' : theme.secondary }]}>{index + 1}</Text>
+        <View style={[styles.moduleOrder, { backgroundColor: isActive ? theme.accentFill : theme.surfaceMuted }]}>
+          <Text style={[styles.moduleOrderText, { color: isActive ? theme.onAccent : theme.secondary }]}>{index + 1}</Text>
         </View>
         <Text style={[styles.moduleTitle, { color: theme.text }]}>{title}</Text>
         <NativeSymbol name="line.3.horizontal" color={isActive ? theme.accent : theme.tertiary} size={18} />
