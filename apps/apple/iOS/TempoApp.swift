@@ -270,28 +270,30 @@ private struct TempoNativeTabBar: UIViewRepresentable {
     context.coordinator.visibleTabs = visibleTabs
     let titles = tabBar.items?.compactMap(\.title) ?? []
     if titles != visibleTabs.map(\.title) {
-      TempoTabBarMotion.stopAnimations(in: tabBar)
+      context.coordinator.motion.stop()
       tabBar.items = visibleTabs.enumerated().map { index, tab in
-        let image = TempoTabBarMotion.image(for: tab.symbol) ?? UIImage(systemName: tab.symbol)
-        let item = UITabBarItem(title: tab.title, image: image, selectedImage: image)
-        item.tag = index
-        return item
+        let image = TempoTabBarMotion.Icon(rawValue: tab.rawValue)
+          .flatMap { TempoTabBarMotion.image(for: $0) } ?? UIImage(systemName: tab.symbol)
+        // Both states display the same template, including during playback.
+        return UITabBarItem(title: tab.title, image: image, tag: index)
       }
     }
     if let index = visibleTabs.firstIndex(of: selection),
        let items = tabBar.items,
        items.indices.contains(index),
        tabBar.selectedItem !== items[index] {
-      TempoTabBarMotion.stopAnimations(in: tabBar)
+      context.coordinator.motion.stop()
       tabBar.selectedItem = items[index]
     }
   }
 
   static func dismantleUIView(_ tabBar: UITabBar, coordinator: Coordinator) {
-    TempoTabBarMotion.stopAnimations(in: tabBar)
+    coordinator.motion.stop()
   }
 
+  @MainActor
   final class Coordinator: NSObject, UITabBarDelegate, UIGestureRecognizerDelegate {
+    let motion = TempoTabBarMotion()
     var selection: Binding<AppTab>
     var onReveal: () -> Void
     var visibleTabs: [AppTab]
@@ -321,7 +323,7 @@ private struct TempoNativeTabBar: UIViewRepresentable {
       guard visibleTabs.indices.contains(item.tag) else { return }
       selection.wrappedValue = visibleTabs[item.tag]
       if let icon = TempoTabBarMotion.Icon(rawValue: visibleTabs[item.tag].rawValue) {
-        TempoTabBarMotion.animateSelection(in: tabBar, item: item, icon: icon)
+        motion.play(icon, on: item, in: tabBar)
       }
     }
 

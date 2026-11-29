@@ -116,7 +116,7 @@ jobs:
                     macos) build_macos=true ;;
                     *) build_ios=true; build_macos=true ;;
                   esac ;;
-                apps/apple/iOS/*|apps/apple/Tests/Pairing/*|apps/apple/Configuration/TempoiOS.entitlements|apps/apple/Configuration/TempoWidgets.entitlements)
+                apps/apple/iOS/*|apps/apple/Resources/MainApp/TempoTab-*.json|apps/apple/Tests/TabIcons/*|apps/apple/Tests/Pairing/*|apps/apple/Configuration/TempoiOS.entitlements|apps/apple/Configuration/TempoWidgets.entitlements)
                   build_ios=true ;;
                 apps/apple/macOS/*|apps/apple/macOSWidgets/*|apps/apple/Configuration/TempomacOS.entitlements|apps/apple/Configuration/TempomacOSWidgets.entitlements)
                   build_macos=true ;;
@@ -474,6 +474,8 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/ios-runtime/package-lock.json
+      - name: Validate tab icon vector resources
+        run: node --test ../apple/Tests/TabIcons/tempo-tab-icons.test.mjs
       - run: npm ci
       - name: Generate native OTA runtime
         env:
@@ -545,6 +547,9 @@ jobs:
         run: |
           set -euo pipefail
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/TEMPO.app"
+          for icon in inbox today tools settings; do
+            test -s "$APP_PATH/TempoTab-$icon.json"
+          done
           test -d "$APP_PATH/PlugIns/TEMPOWidgets.appex"
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP_PATH/Info.plist")" = "true"
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP_PATH/PlugIns/TEMPOWidgets.appex/Info.plist")" = "true"
