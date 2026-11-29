@@ -6,17 +6,19 @@ struct TempoApp: App {
   @State private var services = TempoAppServices()
 
   init() {
-    // Configure the selected state before SwiftUI creates the first tab bar.
-    // This avoids the launch transition briefly rendering the selected item
-    // with UIKit's default dark tint and switching to Tempo blue later.
-    UITabBar.appearance().tintColor = .tempoTabAccent
-    UITabBar.appearance().unselectedItemTintColor = .secondaryLabel
     if #unavailable(iOS 26.0) {
       let appearance = UITabBarAppearance()
       appearance.configureWithTransparentBackground()
       appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
       appearance.backgroundColor = .clear
       appearance.shadowColor = UIColor.separator.withAlphaComponent(0.18)
+      // The older bar has no glass selection indicator. Keep the icons
+      // monochrome there too, and distinguish selection in the label alone.
+      for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
+                     appearance.compactInlineLayoutAppearance] {
+        layout.normal.titleTextAttributes = [.foregroundColor: UIColor.secondaryLabel]
+        layout.selected.titleTextAttributes = [.foregroundColor: UIColor.label]
+      }
       UITabBar.appearance().standardAppearance = appearance
       UITabBar.appearance().scrollEdgeAppearance = appearance
     }
@@ -255,8 +257,9 @@ private struct TempoNativeTabBar: UIViewRepresentable {
   func makeUIView(context: Context) -> UITabBar {
     let tabBar = UITabBar(frame: .zero)
     tabBar.delegate = context.coordinator
-    tabBar.tintColor = .tempoTabAccent
-    tabBar.unselectedItemTintColor = .secondaryLabel
+    // Keep the foreground stable throughout the glass selection animation.
+    tabBar.tintColor = .label
+    tabBar.unselectedItemTintColor = .label
     context.coordinator.installGestures(on: tabBar)
     return tabBar
   }
@@ -361,13 +364,5 @@ private struct TempoNativeTabBar: UIViewRepresentable {
       shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool { true }
 
-  }
-}
-
-private extension UIColor {
-  static let tempoTabAccent = UIColor { traits in
-    traits.userInterfaceStyle == .dark
-      ? UIColor(red: 0x33 / 255, green: 0x9C / 255, blue: 1.00, alpha: 1)
-      : UIColor(red: 0x33 / 255, green: 0x9C / 255, blue: 1.00, alpha: 1)
   }
 }

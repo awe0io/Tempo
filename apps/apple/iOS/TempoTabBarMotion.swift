@@ -10,7 +10,7 @@ enum TempoTabBarMotion {
   private static let layerName = "tempo.tab.symbol.animation"
   private static let visibilityKey = "tempo.tab.symbol.visibility"
   private static let viewport = CGRect(x: 0, y: 0, width: 22, height: 22)
-  private static let glyphLimit: CGFloat = 18.5
+  private static let glyphLimit: CGFloat = 20
   private static let motionDuration = 0.39
   private static let settleDuration = 0.05
   private static var imagesBySymbol: [String: UIImage] = [:]
