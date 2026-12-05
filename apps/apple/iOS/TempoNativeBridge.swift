@@ -68,7 +68,7 @@ final class TempoNativeRegistry {
       "revision": revision,
       "capabilities": [
         "feedback.selection", "feedback.taskToggle", "navigation.tools", "navigation.toolChromeProgress",
-        "sync.qrPairing", "calendar.festivals",
+        "sync.qrPairing", "calendar.festivals", "task.addPriority",
       ],
       "preferences": [
         "appearance": appearance,
@@ -115,7 +115,10 @@ final class TempoNativeRegistry {
       result["rss"] = [
         "subscriptions": jsonObject(rssStore.subscriptions),
         "folders": jsonObject(rssStore.folders),
-        "articles": rssStore.articles.prefix(300).map(articleSummary),
+        // The newest 300 plus every older starred article, so the Starred
+        // filter still finds favorites the native cache keeps while trimming.
+        "articles": (Array(rssStore.articles.prefix(300))
+          + rssStore.articles.dropFirst(300).filter(\.isStarred)).map(articleSummary),
         "unreadCount": rssStore.unreadCount,
         "phase": rssPhase(rssStore.phase),
       ]

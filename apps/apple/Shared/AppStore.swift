@@ -606,7 +606,10 @@ final class AppStore: ObservableObject {
     completed: Bool
   ) {
     guard durationSeconds > 0 else { return }
+    // The phase id is shared through sync, so two devices finishing the same
+    // timer offline produce one record id and the history union keeps one.
     let record = FocusSessionRecord(
+      id: pomodoro.phaseID.isEmpty ? UUID().uuidString : "phase-\(pomodoro.phaseID)",
       startedAt: endedAt.addingTimeInterval(-TimeInterval(durationSeconds)),
       endedAt: endedAt,
       durationSeconds: durationSeconds,

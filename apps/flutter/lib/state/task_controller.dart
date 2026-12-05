@@ -465,7 +465,11 @@ class TaskController extends ChangeNotifier {
     final history = <FocusSessionRecord>[
       if (countFocus)
         FocusSessionRecord(
-          id: '${now.microsecondsSinceEpoch}-focus',
+          // The phase id is shared through sync, so devices finishing the
+          // same timer offline write one record id and the union keeps one.
+          id: _pomodoro.phaseId.isEmpty || _pomodoro.phaseId == 'initial'
+              ? '${now.microsecondsSinceEpoch}-focus'
+              : 'phase-${_pomodoro.phaseId}',
           startedAt: now.subtract(
             _pomodoro.configuredDurationFor(PomodoroMode.focus),
           ),

@@ -37,6 +37,8 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
   const safeAreaInsets = useSafeAreaInsets();
   const supportsSelectionFeedback = capabilities.includes('feedback.selection');
   const nativeToggleFeedback = capabilities.includes('feedback.taskToggle');
+  // Older hosts ignore priority on task.add; editing has always supported it.
+  const supportsAddPriority = capabilities.includes('task.addPriority');
   const weekStartsMonday = preferences?.weekStartsMonday ?? true;
   const showTaskIndicators = preferences?.showTaskIndicators ?? true;
   // Festival labels come from the native calendar and are Chinese-only.
@@ -163,7 +165,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
         notes: draftNotes.trim(),
         forToday: false,
         scheduledAt: draftDate ? draftDate.toISOString() : undefined,
-        priority: draftPriority ?? undefined,
+        priority: supportsAddPriority ? draftPriority ?? undefined : undefined,
       });
     }
     setDraftTitle('');
@@ -191,6 +193,17 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
   async function move(task: TempoTask, section: SectionKey) {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     await perform('task.update', { id: task.id, scheduledAt: moveTarget(section).toISOString() });
+  }
+
+  // Moving changes only the start date, so a task whose deadline falls on the
+  // selected day stays in this section and its swiped row must slide back.
+  function staysAfterMove(task: TempoTask, section: SectionKey) {
+    return route === 'today' && section === 'main' && sameDay(task.deadlineAt, selectedDate);
+  }
+
+  function moveSwiped(task: TempoTask, section: SectionKey, closeRow: () => void) {
+    const stays = staysAfterMove(task, section);
+    void move(task, section).then(() => { if (stays) closeRow(); }, closeRow);
   }
 
   function release(id: string, animated: boolean) {
@@ -293,7 +306,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
                   moveLabel={relativeDayLabel(target) ?? shortDate(target)}
                   onMove={() => {
                     const row = rowMap[item.id];
-                    const run = () => void move(item, section.key).catch(() => row?.closeRow());
+                    const run = () => moveSwiped(item, section.key, () => row?.closeRow());
                     if (row) row.manuallySwipeRow(460, run); else run();
                   }}
                   onDelete={() => {
@@ -331,7 +344,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
             }}
             onLeftAction={(rowKey, rowMap) => {
               const entry = shownByID.get(rowKey);
-              if (entry) void move(entry.task, entry.section).catch(() => rowMap[rowKey]?.closeRow());
+              if (entry) moveSwiped(entry.task, entry.section, () => rowMap[rowKey]?.closeRow());
             }}
             onRightAction={(rowKey) => {
               const entry = shownByID.get(rowKey);
@@ -387,11 +400,13 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
               />
             </Host>
           </ScrollView>
-          <Text style={[styles.fieldLabel, { color: theme.secondary }]}>{t('tasks.priority')}</Text>
-          <View style={styles.chips}>
-            <Pill theme={theme} label={t('tasks.priorityNormal')} selected={draftPriority !== 'high'} onPress={() => setDraftPriority(null)} />
-            <Pill theme={theme} label={t('tasks.priorityHigh')} selected={draftPriority === 'high'} onPress={() => setDraftPriority('high')} />
-          </View>
+          {editing || supportsAddPriority ? <>
+            <Text style={[styles.fieldLabel, { color: theme.secondary }]}>{t('tasks.priority')}</Text>
+            <View style={styles.chips}>
+              <Pill theme={theme} label={t('tasks.priorityNormal')} selected={draftPriority !== 'high'} onPress={() => setDraftPriority(null)} />
+              <Pill theme={theme} label={t('tasks.priorityHigh')} selected={draftPriority === 'high'} onPress={() => setDraftPriority('high')} />
+            </View>
+          </> : null}
           <Text style={[styles.destination, { color: theme.secondary }]}>{draftDate ? t('tasks.scheduleDestination', { date: fullDate(draftDate) }) : t('tasks.inboxDestination')}</Text>
           <PrimaryButton theme={theme} label={editing ? t('tasks.saveChanges') : t('tasks.add')} onPress={saveTask} disabled={!draftTitle.trim()} />
         </ScrollView>
