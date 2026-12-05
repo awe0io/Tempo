@@ -17,6 +17,10 @@ function languageFor(locale: string): AppLanguage {
 let language: AppLanguage = languageFor(systemLocale);
 let formattingLocale = language === 'zh-Hans' ? 'zh-CN' : 'en-US';
 
+export function isChineseLanguage() {
+  return language === 'zh-Hans';
+}
+
 export function setAppLocale(locale?: string) {
   language = languageFor(locale || systemLocale);
   formattingLocale = language === 'zh-Hans' ? 'zh-CN' : 'en-US';
@@ -70,6 +74,16 @@ const zhCN = {
   'rss.justNow': '刚刚',
   'rss.hoursAgo': '{count} 小时前',
   'rss.daysAgo': '{count} 天前',
+  'rss.filterUnread': '未读',
+  'rss.filterStarred': '收藏',
+  'rss.star': '收藏',
+  'rss.unstar': '取消收藏',
+  'rss.markRead': '标为已读',
+  'rss.markUnread': '标为未读',
+  'rss.openInSafari': '在 Safari 中打开',
+  'rss.share': '分享',
+  'rss.close': '关闭',
+  'rss.emptyFiltered': '没有符合条件的文章',
   'settings.title': '设置',
   'settings.sync': '自托管同步',
   'settings.scanPairing': '扫码配对',
@@ -191,6 +205,20 @@ const zhCN = {
   'tasks.aiApplyFailed': '添加任务失败，请稍后再试。',
   'tasks.aiDaysLater': '{count} 天后',
   'tasks.aiAddSelected': '添加所选任务（{count}）',
+  'tasks.overdue': '已逾期',
+  'tasks.noDate': '无日期',
+  'tasks.dayAfterTomorrow': '后天',
+  'tasks.nextWeek': '下周',
+  'tasks.pickDate': '其他日期',
+  'tasks.date': '日期',
+  'tasks.priority': '优先级',
+  'tasks.priorityHigh': '重要',
+  'tasks.priorityNormal': '普通',
+  'tasks.markComplete': '标记完成',
+  'tasks.markOpen': '标记未完成',
+  'tasks.moveTo': '移到{date}',
+  'tasks.festival': '节日：{name}',
+  'tasks.hasTasks': '有任务',
   'dev.embeddedVersion': '内置版本',
   'dev.intro': '每次打开应用或开发者工具时检查一次；发现 OTA 后会自动下载。',
   'dev.updateProgress': 'OTA 更新进度',
@@ -291,6 +319,16 @@ const en: Record<TranslationKey, string> = {
   'rss.justNow': 'Just now',
   'rss.hoursAgo': '{count} hr ago',
   'rss.daysAgo': '{count} days ago',
+  'rss.filterUnread': 'Unread',
+  'rss.filterStarred': 'Starred',
+  'rss.star': 'Star',
+  'rss.unstar': 'Unstar',
+  'rss.markRead': 'Mark as Read',
+  'rss.markUnread': 'Mark as Unread',
+  'rss.openInSafari': 'Open in Safari',
+  'rss.share': 'Share',
+  'rss.close': 'Close',
+  'rss.emptyFiltered': 'No matching articles',
   'settings.title': 'Settings',
   'settings.sync': 'Self-hosted Sync',
   'settings.scanPairing': 'Scan to pair',
@@ -412,6 +450,20 @@ const en: Record<TranslationKey, string> = {
   'tasks.aiApplyFailed': 'Could not add the tasks. Please try again.',
   'tasks.aiDaysLater': 'In {count} days',
   'tasks.aiAddSelected': 'Add Selected ({count})',
+  'tasks.overdue': 'Overdue',
+  'tasks.noDate': 'No Date',
+  'tasks.dayAfterTomorrow': 'In 2 Days',
+  'tasks.nextWeek': 'Next Week',
+  'tasks.pickDate': 'Other Date',
+  'tasks.date': 'Date',
+  'tasks.priority': 'Priority',
+  'tasks.priorityHigh': 'High',
+  'tasks.priorityNormal': 'Normal',
+  'tasks.markComplete': 'Mark complete',
+  'tasks.markOpen': 'Mark incomplete',
+  'tasks.moveTo': 'Move to {date}',
+  'tasks.festival': 'Holiday: {name}',
+  'tasks.hasTasks': 'Has tasks',
   'dev.embeddedVersion': 'Embedded build',
   'dev.intro': 'Checks once whenever the app or Developer Tools opens, then downloads available OTA updates automatically.',
   'dev.updateProgress': 'OTA Update Progress',
@@ -471,9 +523,9 @@ export function formatDate(value: Date | number | string, options: Intl.DateTime
   return new Intl.DateTimeFormat(formattingLocale, options).format(date);
 }
 
-export function weekdayLabels() {
-  const monday = new Date(2024, 0, 1);
-  return Array.from({ length: 7 }, (_, index) => formatDate(new Date(2024, 0, 1 + index), { weekday: 'narrow' }));
+/** Narrow weekday labels; 2024-01-01 is a Monday and 2023-12-31 a Sunday. */
+export function weekdayLabels(mondayFirst = true) {
+  return Array.from({ length: 7 }, (_, index) => formatDate(new Date(2024, 0, (mondayFirst ? 1 : 0) + index), { weekday: 'narrow' }));
 }
 
 export function relativeTime(value: Date | number | string) {

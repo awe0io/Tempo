@@ -4,36 +4,60 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SwipeListView } from 'react-native-swipe-list-view';
+import { DatePicker, Host } from '@expo/ui/swift-ui';
+import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
 
 import { NativeSymbol } from '../components/NativeControls';
-import { NativeChromeGap, PrimaryButton, Screen, Sheet } from '../components/Primitives';
-import { formatDate, t, weekdayLabels } from '../i18n';
+import { NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
+import { formatDate, isChineseLanguage, t, weekdayLabels } from '../i18n';
+import { tempoNative } from '../native/TempoNative';
 import { radius, type TempoTheme } from '../theme';
-import type { TempoCommand, TempoTask } from '../types';
+import type { TaskPriority, TempoCommand, TempoSnapshot, TempoTask } from '../types';
+
+type Perform = <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
 
 type Props = {
   route: 'inbox' | 'today'; theme: TempoTheme; tasks: TempoTask[];
-  supportsSelectionFeedback: boolean;
+  preferences?: TempoSnapshot['preferences'];
+  capabilities: string[];
   command?: TempoCommand; consumeCommand: () => void;
-  perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
+  perform: Perform;
 };
+
+type SectionKey = 'overdue' | 'main';
+type TaskSection = { key: SectionKey; title: string; data: TempoTask[] };
 
 type AIPlanSuggestion = { title: string; dayOffset: number };
 type AIPlan = { summary: string; suggestions: AIPlanSuggestion[] };
 
-export function TasksScreen({ route, theme, tasks, supportsSelectionFeedback, command, consumeCommand, perform }: Props) {
+// A completed task stays in place briefly so the check registers before it sinks.
+const COMPLETION_HOLD_MS = 650;
+
+export function TasksScreen({ route, theme, tasks, preferences, capabilities, command, consumeCommand, perform }: Props) {
   const safeAreaInsets = useSafeAreaInsets();
+  const supportsSelectionFeedback = capabilities.includes('feedback.selection');
+  const nativeToggleFeedback = capabilities.includes('feedback.taskToggle');
+  const weekStartsMonday = preferences?.weekStartsMonday ?? true;
+  const showTaskIndicators = preferences?.showTaskIndicators ?? true;
+  // Festival labels come from the native calendar and are Chinese-only.
+  const showFestivals = (preferences?.showFestivals ?? true) && capabilities.includes('calendar.festivals') && isChineseLanguage();
+
   const [composerVisible, setComposerVisible] = useState(false);
   const [aiVisible, setAIVisible] = useState(false);
   const [editing, setEditing] = useState<TempoTask>();
   const [draftTitle, setDraftTitle] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
+  const [draftDate, setDraftDate] = useState<Date | null>(null);
+  const [draftPriority, setDraftPriority] = useState<TaskPriority | null>(null);
   const [query, setQuery] = useState('');
   const [searchActive, setSearchActive] = useState(false);
   const [showCompleted, setShowCompleted] = useState(true);
   const [undo, setUndo] = useState<TempoTask>();
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [calendarExpanded, setCalendarExpandedState] = useState(false);
+  const [holding, setHolding] = useState<ReadonlySet<string>>(() => new Set());
+  const holdTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const notesInput = useRef<TextInput>(null);
   const calendar = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -49,28 +73,72 @@ export function TasksScreen({ route, theme, tasks, supportsSelectionFeedback, co
     if (command) consumeCommand();
   }, [command, consumeCommand]);
 
+  useEffect(() => {
+    const timers = holdTimers.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
+
   const setCalendarExpanded = useCallback((next: boolean) => {
     calendar.stopAnimation();
     setCalendarExpandedState(next);
     Animated.spring(calendar, { toValue: next ? 1 : 0, useNativeDriver: false, stiffness: 210, damping: 28, mass: .78 }).start();
   }, [calendar]);
 
-  const scoped = useMemo(() => tasks
-    .filter((task) => task.status !== 'cancelled')
-    .filter((task) => route === 'inbox' ? !task.startAt : sameDay(task.startAt, selectedDate)),
-  [tasks, route, selectedDate]);
+  // Recomputed every render so the overdue boundary moves at midnight.
+  const todayKey = dayKey(new Date());
+  const viewingToday = route === 'today' && dayKey(selectedDate) === todayKey;
+  const normalizedQuery = query.trim().toLowerCase();
 
-  const shown = useMemo(() => scoped
-    .filter((task) => showCompleted || task.status !== 'completed')
-    .filter((task) => `${task.title} ${task.notes}`.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed') || a.createdAt.localeCompare(b.createdAt)),
-  [scoped, showCompleted, query]);
-  const shownByID = useMemo(() => new Map(shown.map((task) => [task.id, task])), [shown]);
+  const sections = useMemo(() => {
+    const matches = (task: TempoTask) => !normalizedQuery || `${task.title} ${task.notes}`.toLowerCase().includes(normalizedQuery);
+    const order = (a: TempoTask, b: TempoTask) => compareTasks(a, b, holding);
+    const live = tasks.filter((task) => task.status !== 'cancelled');
+    const main = live
+      .filter((task) => route === 'inbox' ? !task.startAt : isOnDay(task, selectedDate))
+      .filter((task) => showCompleted || task.status !== 'completed' || holding.has(task.id))
+      .filter(matches)
+      .sort(order);
+    // Unfinished work from earlier days would otherwise vanish: it has a date,
+    // so it is not in the inbox, and that date is no longer today.
+    const todayStart = startOfDay(new Date());
+    const overdue = viewingToday
+      ? live
+        .filter((task) => (task.status === 'open' || holding.has(task.id)) && !isOnDay(task, selectedDate) && isOverdue(task, todayStart))
+        .filter(matches)
+        .sort(order)
+      : [];
+    const mainTitle = route === 'today' ? fullDate(selectedDate) : normalizedQuery ? t('tasks.searchResults') : t('tasks.unorganized');
+    const result: TaskSection[] = [
+      { key: 'overdue', title: t('tasks.overdue'), data: overdue },
+      { key: 'main', title: mainTitle, data: main },
+    ];
+    return result.filter((section) => section.data.length > 0);
+  }, [tasks, route, selectedDate, showCompleted, holding, normalizedQuery, viewingToday, todayKey]);
+
+  const shownByID = useMemo(() => {
+    const map = new Map<string, { task: TempoTask; section: SectionKey }>();
+    for (const section of sections) for (const task of section.data) map.set(task.id, { task, section: section.key });
+    return map;
+  }, [sections]);
+
+  const markedDays = useMemo(() => {
+    const keys = new Set<string>();
+    if (!showTaskIndicators) return keys;
+    for (const task of tasks) {
+      if (task.status !== 'open') continue;
+      for (const value of [task.startAt, task.deadlineAt]) if (value) keys.add(dayKey(new Date(value)));
+    }
+    return keys;
+  }, [tasks, showTaskIndicators]);
 
   function openComposer(task?: TempoTask) {
     setEditing(task);
     setDraftTitle(task?.title ?? '');
     setDraftNotes(task?.notes ?? '');
+    setDraftDate(task
+      ? (task.startAt ? startOfDay(new Date(task.startAt)) : null)
+      : route === 'today' ? startOfDay(selectedDate) : null);
+    setDraftPriority(task?.priority ?? null);
     setComposerVisible(true);
   }
 
@@ -83,13 +151,19 @@ export function TasksScreen({ route, theme, tasks, supportsSelectionFeedback, co
     const title = draftTitle.trim();
     if (!title) return;
     if (editing) {
-      await perform('task.update', { id: editing.id, title, notes: draftNotes.trim() });
+      const payload: Record<string, unknown> = { id: editing.id, title, notes: draftNotes.trim() };
+      const originalDate = editing.startAt ? startOfDay(new Date(editing.startAt)) : null;
+      // An empty string clears the field; the bridge drops JSON nulls.
+      if (!sameOptionalDay(originalDate, draftDate)) payload.scheduledAt = draftDate ? draftDate.toISOString() : '';
+      if ((editing.priority ?? null) !== draftPriority) payload.priority = draftPriority ?? '';
+      await perform('task.update', payload);
     } else {
       await perform('task.add', {
         title,
         notes: draftNotes.trim(),
-        forToday: route === 'today',
-        scheduledAt: route === 'today' ? selectedDate.toISOString() : undefined,
+        forToday: false,
+        scheduledAt: draftDate ? draftDate.toISOString() : undefined,
+        priority: draftPriority ?? undefined,
       });
     }
     setDraftTitle('');
@@ -109,55 +183,131 @@ export function TasksScreen({ route, theme, tasks, supportsSelectionFeedback, co
     }
   }
 
+  function moveTarget(section: SectionKey) {
+    if (route === 'inbox' || section === 'overdue') return startOfDay(new Date());
+    return addDays(startOfDay(selectedDate), 1);
+  }
+
+  async function move(task: TempoTask, section: SectionKey) {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    await perform('task.update', { id: task.id, scheduledAt: moveTarget(section).toISOString() });
+  }
+
+  function release(id: string, animated: boolean) {
+    const timer = holdTimers.current.get(id);
+    if (timer) clearTimeout(timer);
+    holdTimers.current.delete(id);
+    if (animated) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setHolding((current) => {
+      if (!current.has(id)) return current;
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  function toggle(task: TempoTask) {
+    if (task.status !== 'completed') {
+      const existing = holdTimers.current.get(task.id);
+      if (existing) clearTimeout(existing);
+      setHolding((current) => new Set(current).add(task.id));
+      holdTimers.current.set(task.id, setTimeout(() => release(task.id, true), COMPLETION_HOLD_MS));
+    }
+    // Newer hosts give completion its own haptic; older ones only know selection.
+    if (!nativeToggleFeedback && supportsSelectionFeedback) void perform('feedback.selection').catch(() => undefined);
+    void perform('task.toggle', { id: task.id }).catch(() => release(task.id, false));
+  }
+
+  const dateOptions = useMemo(() => {
+    const today = startOfDay(new Date());
+    return [
+      { key: 'none', label: t('tasks.noDate'), date: null },
+      { key: 'today', label: t('tasks.today'), date: today },
+      { key: 'tomorrow', label: t('tasks.tomorrow'), date: addDays(today, 1) },
+      { key: 'nextWeek', label: t('tasks.nextWeek'), date: addDays(startOfWeek(today, weekStartsMonday), 7) },
+    ];
+  }, [weekStartsMonday, todayKey]);
+
+  const chromeTitle = searchActive ? undefined : route === 'today' ? dayTitle(selectedDate) : t('tasks.inbox');
+
   return (
     <Screen theme={theme}>
       <View style={styles.flex}>
-        <NativeChromeGap title={searchActive ? undefined : route === 'today' ? t('tasks.today') : t('tasks.inbox')} theme={theme} />
+        <NativeChromeGap title={chromeTitle} theme={theme} />
 
-        {route === 'today' ? <CalendarStrip theme={theme} selected={selectedDate} onSelect={setSelectedDate} progress={calendar} expanded={calendarExpanded} onExpandedChange={setCalendarExpanded} /> : null}
+        {route === 'today' ? <CalendarStrip
+          theme={theme}
+          selected={selectedDate}
+          onSelect={setSelectedDate}
+          progress={calendar}
+          expanded={calendarExpanded}
+          onExpandedChange={setCalendarExpanded}
+          mondayFirst={weekStartsMonday}
+          markedDays={markedDays}
+          showFestivals={showFestivals}
+        /> : null}
 
         <View style={styles.listPanel}>
           <SwipeListView<TempoTask>
+            useSectionList
+            sections={sections}
+            stickySectionHeadersEnabled={false}
             style={styles.flex}
-            data={shown}
             directionalLockEnabled
             keyExtractor={(item) => item.id}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
-            ListHeaderComponent={shown.length ? (
-              <View style={styles.groupHeader}>
-                <Text style={[styles.groupTitle, { color: theme.text }]}>{route === 'today' ? fullDate(selectedDate) : query ? t('tasks.searchResults') : t('tasks.unorganized')}</Text>
-                <Text style={[styles.groupCount, { color: theme.secondary }]}>{shown.length}</Text>
+            renderSectionHeader={({ section }) => (
+              <View style={[styles.groupHeader, section.key === 'main' && sections.length > 1 && styles.groupHeaderSpaced]}>
+                <Text style={[styles.groupTitle, { color: section.key === 'overdue' ? theme.danger : theme.text }]}>{section.title}</Text>
+                <Text style={[styles.groupCount, { color: theme.secondary }]}>{section.data.length}</Text>
               </View>
-            ) : null}
-            ListEmptyComponent={<EmptyState theme={theme} route={route} searching={!!query} />}
-            renderItem={({ item, index }) => (
-              <TaskRow
-                theme={theme}
-                task={item}
-                first={index === 0}
-                last={index === shown.length - 1}
-                showDate={route !== 'today'}
-                onOpen={() => openComposer(item)}
-                onToggle={() => perform('task.toggle', { id: item.id })}
-              />
             )}
-            renderHiddenItem={({ item, index }, rowMap) => (
-              <DeleteBehindRow
-                theme={theme}
-                first={index === 0}
-                last={index === shown.length - 1}
-                onDelete={() => {
-                  const row = rowMap[item.id];
-                  if (row) {
-                    row.manuallySwipeRow(-460, () => void remove(item));
-                  } else {
-                    void remove(item);
-                  }
-                }}
-              />
-            )}
-            disableRightSwipe
+            ListEmptyComponent={<EmptyState theme={theme} route={route} searching={!!normalizedQuery} />}
+            renderItem={(data) => {
+              const { item, index } = data;
+              const section = (data as unknown as { section: TaskSection }).section;
+              return (
+                <TaskRow
+                  theme={theme}
+                  task={item}
+                  done={item.status === 'completed'}
+                  first={index === 0}
+                  last={index === section.data.length - 1}
+                  showDate={route !== 'today' || section.key === 'overdue'}
+                  overdue={section.key === 'overdue'}
+                  onOpen={() => openComposer(item)}
+                  onToggle={() => toggle(item)}
+                />
+              );
+            }}
+            renderHiddenItem={(data, rowMap) => {
+              const { item, index } = data;
+              const section = (data as unknown as { section: TaskSection }).section;
+              const target = moveTarget(section.key);
+              return (
+                <TaskBehindRow
+                  theme={theme}
+                  first={index === 0}
+                  last={index === section.data.length - 1}
+                  moveLabel={relativeDayLabel(target) ?? shortDate(target)}
+                  onMove={() => {
+                    const row = rowMap[item.id];
+                    const run = () => void move(item, section.key).catch(() => row?.closeRow());
+                    if (row) row.manuallySwipeRow(460, run); else run();
+                  }}
+                  onDelete={() => {
+                    const row = rowMap[item.id];
+                    if (row) row.manuallySwipeRow(-460, () => void remove(item));
+                    else void remove(item);
+                  }}
+                />
+              );
+            }}
+            leftOpenValue={76}
+            leftActivationValue={112}
+            leftActionValue={460}
+            stopLeftSwipe={132}
             rightOpenValue={-76}
             rightActivationValue={-112}
             rightActionValue={-460}
@@ -173,34 +323,43 @@ export function TasksScreen({ route, theme, tasks, supportsSelectionFeedback, co
             closeOnRowOpen
             closeOnScroll
             useNativeDriver
+            onLeftActionStatusChange={({ isActivated }) => {
+              if (isActivated && supportsSelectionFeedback) void perform('feedback.selection').catch(() => undefined);
+            }}
             onRightActionStatusChange={({ isActivated }) => {
               if (isActivated && supportsSelectionFeedback) void perform('feedback.selection').catch(() => undefined);
             }}
-            onRightAction={(rowKey) => {
-              const task = shownByID.get(rowKey);
-              if (task) void remove(task);
+            onLeftAction={(rowKey, rowMap) => {
+              const entry = shownByID.get(rowKey);
+              if (entry) void move(entry.task, entry.section).catch(() => rowMap[rowKey]?.closeRow());
             }}
-            contentContainerStyle={[shown.length ? styles.listContent : styles.emptyContent, { paddingBottom: 49 + safeAreaInsets.bottom + 24 }]}
+            onRightAction={(rowKey) => {
+              const entry = shownByID.get(rowKey);
+              if (entry) void remove(entry.task);
+            }}
+            contentContainerStyle={[sections.length ? styles.listContent : styles.emptyContent, { paddingBottom: 49 + safeAreaInsets.bottom + 24 }]}
           />
         </View>
 
         {undo ? <UndoBanner key={undo.id} task={undo} theme={theme} bottomInset={safeAreaInsets.bottom} onUndo={() => perform('task.restore', { id: undo.id })} onDismiss={() => setUndo(undefined)} /> : null}
       </View>
 
-      <Sheet visible={composerVisible} onClose={closeComposer} theme={theme} snapPoints={['68%', '94%']}>
-        <View style={styles.sheetBody}>
+      <Sheet visible={composerVisible} onClose={closeComposer} theme={theme} snapPoints={['72%', '94%']}>
+        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetBody}>
           <Text style={[styles.sheetTitle, { color: theme.text }]}>{editing ? t('tasks.edit') : route === 'today' ? t('tasks.schedule') : t('tasks.capture')}</Text>
           <TextInput
             autoFocus
             value={draftTitle}
             onChangeText={setDraftTitle}
-            onSubmitEditing={saveTask}
+            onSubmitEditing={() => notesInput.current?.focus()}
+            blurOnSubmit={false}
             returnKeyType="next"
             placeholder={t('tasks.titlePlaceholder')}
             placeholderTextColor={theme.tertiary}
             style={[styles.titleInput, { color: theme.text, backgroundColor: theme.surface }]}
           />
           <TextInput
+            ref={notesInput}
             value={draftNotes}
             onChangeText={setDraftNotes}
             placeholder={t('tasks.notesPlaceholder')}
@@ -209,9 +368,33 @@ export function TasksScreen({ route, theme, tasks, supportsSelectionFeedback, co
             textAlignVertical="top"
             style={[styles.notesInput, { color: theme.text, backgroundColor: theme.surface }]}
           />
-          <Text style={[styles.destination, { color: theme.secondary }]}>{route === 'today' ? t('tasks.scheduleDestination', { date: fullDate(selectedDate) }) : t('tasks.inboxDestination')}</Text>
+          <Text style={[styles.fieldLabel, { color: theme.secondary }]}>{t('tasks.date')}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips}>
+            {dateOptions.map((option) => <Pill
+              key={option.key}
+              theme={theme}
+              label={option.label}
+              selected={sameOptionalDay(option.date, draftDate)}
+              onPress={() => setDraftDate(option.date)}
+            />)}
+            <Host matchContents style={styles.datePickerHost}>
+              <DatePicker
+                title={t('tasks.pickDate')}
+                selection={draftDate ?? startOfDay(new Date())}
+                displayedComponents={['date']}
+                onDateChange={(date) => setDraftDate(startOfDay(date))}
+                modifiers={[datePickerStyle('compact'), labelsHidden()]}
+              />
+            </Host>
+          </ScrollView>
+          <Text style={[styles.fieldLabel, { color: theme.secondary }]}>{t('tasks.priority')}</Text>
+          <View style={styles.chips}>
+            <Pill theme={theme} label={t('tasks.priorityNormal')} selected={draftPriority !== 'high'} onPress={() => setDraftPriority(null)} />
+            <Pill theme={theme} label={t('tasks.priorityHigh')} selected={draftPriority === 'high'} onPress={() => setDraftPriority('high')} />
+          </View>
+          <Text style={[styles.destination, { color: theme.secondary }]}>{draftDate ? t('tasks.scheduleDestination', { date: fullDate(draftDate) }) : t('tasks.inboxDestination')}</Text>
           <PrimaryButton theme={theme} label={editing ? t('tasks.saveChanges') : t('tasks.add')} onPress={saveTask} disabled={!draftTitle.trim()} />
-        </View>
+        </ScrollView>
       </Sheet>
       <Sheet visible={aiVisible} onClose={() => setAIVisible(false)} theme={theme} snapPoints={['78%', '94%']}>
         <AIPlanner
@@ -228,7 +411,7 @@ export function TasksScreen({ route, theme, tasks, supportsSelectionFeedback, co
 function AIPlanner({ theme, selectedDate, perform, onClose }: {
   theme: TempoTheme;
   selectedDate: Date;
-  perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
+  perform: Perform;
   onClose: () => void;
 }) {
   const [goal, setGoal] = useState('');
@@ -313,21 +496,30 @@ function AIPlanner({ theme, selectedDate, perform, onClose }: {
   </ScrollView>;
 }
 
-function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpandedChange }: {
+function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpandedChange, mondayFirst, markedDays, showFestivals }: {
   theme: TempoTheme;
   selected: Date;
   onSelect: (date: Date) => void;
   progress: Animated.Value;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
+  mondayFirst: boolean;
+  markedDays: ReadonlySet<string>;
+  showFestivals: boolean;
 }) {
-  const gridStart = useMemo(() => startOfWeek(new Date(selected.getFullYear(), selected.getMonth(), 1)), [selected.getFullYear(), selected.getMonth()]);
+  const gridStart = useMemo(
+    () => startOfWeek(new Date(selected.getFullYear(), selected.getMonth(), 1), mondayFirst),
+    [selected.getFullYear(), selected.getMonth(), mondayFirst],
+  );
   const { height: windowHeight } = useWindowDimensions();
-  const rowHeight = Math.max(34, Math.min(46, Math.floor((windowHeight * .46 - 108) / 6)));
+  // Each cell holds the date plus one line for a festival label or task dot.
+  const rowHeight = Math.max(44, Math.min(52, Math.floor((windowHeight * .5 - 108) / 6)));
   const expansionDistance = rowHeight * 5;
   const days = useMemo(() => Array.from({ length: 42 }, (_, index) => addDays(gridStart, index)), [gridStart]);
   const selectedIndex = Math.max(0, days.findIndex((date) => sameDay(date, selected)));
   const selectedRow = Math.floor(selectedIndex / 7);
+  const todayKey = dayKey(new Date());
+  const festivals = useFestivals(gridStart, showFestivals);
   const dragStart = useRef(expanded ? 1 : 0);
   const liveProgress = useRef(expanded ? 1 : 0);
   useEffect(() => {
@@ -367,10 +559,23 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={t('tasks.nextMonth')} onPress={() => onSelect(shiftMonth(selected, 1))} style={({ pressed }) => [styles.monthButton, pressed && { opacity: .5 }]}><NativeSymbol name="chevron.right" color={theme.secondary} size={14} containerSize={28} /></Pressable>
       </View>
-      <View style={styles.weekdayRow}>{weekdayLabels().map((day) => <Text key={day} style={[styles.weekday, { color: theme.secondary }]}>{day}</Text>)}</View>
+      <View style={styles.weekdayRow}>{weekdayLabels(mondayFirst).map((day, index) => <Text key={`${day}-${index}`} style={[styles.weekday, { color: theme.secondary }]}>{day}</Text>)}</View>
       <Animated.View style={[styles.calendarGridViewport, { height: gridHeight }]}>
         <Animated.View style={{ transform: [{ translateY: gridOffset }] }}>
-          {[0, 1, 2, 3, 4, 5].map((row) => <View key={row} style={[styles.weekRow, { height: rowHeight }]}>{days.slice(row * 7, row * 7 + 7).map((date) => <DateCell key={date.toISOString()} date={date} selected={sameDay(date, selected)} inCurrentMonth={date.getMonth() === selected.getMonth() && date.getFullYear() === selected.getFullYear()} theme={theme} onPress={() => onSelect(date)} />)}</View>)}
+          {[0, 1, 2, 3, 4, 5].map((row) => <View key={row} style={[styles.weekRow, { height: rowHeight }]}>{days.slice(row * 7, row * 7 + 7).map((date) => {
+            const key = dayKey(date);
+            return <DateCell
+              key={key}
+              date={date}
+              selected={sameDay(date, selected)}
+              isToday={key === todayKey}
+              inCurrentMonth={date.getMonth() === selected.getMonth() && date.getFullYear() === selected.getFullYear()}
+              marked={markedDays.has(key)}
+              festival={festivals[key]}
+              theme={theme}
+              onPress={() => onSelect(date)}
+            />;
+          })}</View>)}
         </Animated.View>
       </Animated.View>
       <View
@@ -386,45 +591,119 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
   );
 }
 
-function DateCell({ date, selected, inCurrentMonth, theme, onPress }: { date: Date; selected: boolean; inCurrentMonth: boolean; theme: TempoTheme; onPress: () => void }) {
-  return <Pressable onPress={onPress} style={({ pressed }) => [styles.dateCell, pressed && { opacity: .55 }]}><View style={[styles.dateDot, selected && { backgroundColor: theme.accentFill }]}><Text style={[styles.dateNumber, { color: selected ? theme.onAccent : inCurrentMonth ? theme.text : theme.tertiary, opacity: selected || inCurrentMonth ? 1 : .48 }]}>{date.getDate()}</Text></View></Pressable>;
+/** Festival labels for the 42-day grid, cached per grid so paging months is cheap. */
+function useFestivals(gridStart: Date, enabled: boolean) {
+  const cache = useRef(new Map<string, Record<string, string>>());
+  const key = dayKey(gridStart);
+  const [festivals, setFestivals] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!enabled) {
+      setFestivals({});
+      return undefined;
+    }
+    const cached = cache.current.get(key);
+    if (cached) {
+      setFestivals(cached);
+      return undefined;
+    }
+    let active = true;
+    // Called directly: a missing label must not raise the global error banner.
+    tempoNative.perform('calendar.festivals', { from: key, days: 42 })
+      .then((value) => {
+        if (!active || !value || typeof value !== 'object') return;
+        const labels = value as Record<string, string>;
+        cache.current.set(key, labels);
+        setFestivals(labels);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [key, enabled]);
+  return festivals;
 }
 
-function TaskRow({ task, theme, first, last, showDate = true, onOpen, onToggle, swipeAnimatedValue }: { task: TempoTask; theme: TempoTheme; first: boolean; last: boolean; showDate?: boolean; onOpen: () => void; onToggle: () => void; swipeAnimatedValue?: Animated.Value }) {
-  const priorityColor = task.priority === 'high' ? theme.accent : theme.secondary;
-  const contentOpacity = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, 0], outputRange: [.9, .96, 1], extrapolate: 'clamp' }) ?? 1;
-  const contentScale = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, 0], outputRange: [.985, .993, 1], extrapolate: 'clamp' }) ?? 1;
+function DateCell({ date, selected, isToday, inCurrentMonth, marked, festival, theme, onPress }: {
+  date: Date; selected: boolean; isToday: boolean; inCurrentMonth: boolean; marked: boolean; festival?: string; theme: TempoTheme; onPress: () => void;
+}) {
+  const label = [
+    formatDate(date, { month: 'long', day: 'numeric', weekday: 'long' }),
+    festival ? t('tasks.festival', { name: festival }) : undefined,
+    marked ? t('tasks.hasTasks') : undefined,
+  ].filter(Boolean).join(', ');
+  const numberColor = selected ? theme.onAccent : isToday ? theme.accent : inCurrentMonth ? theme.text : theme.tertiary;
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} onPress={onPress} style={({ pressed }) => [styles.dateCell, pressed && { opacity: .55 }]}>
+    <View style={[styles.dateDot, selected ? { backgroundColor: theme.accentFill } : isToday && { borderWidth: 1.5, borderColor: theme.accent }]}>
+      <Text style={[styles.dateNumber, { color: numberColor, opacity: selected || inCurrentMonth ? 1 : .48 }]}>{date.getDate()}</Text>
+    </View>
+    <View style={styles.dateMeta}>
+      {festival
+        ? <Text numberOfLines={1} style={[styles.festival, { color: selected || isToday ? theme.accent : theme.secondary, opacity: inCurrentMonth ? 1 : .48 }]}>{festival}</Text>
+        : marked ? <View style={[styles.taskMark, { backgroundColor: selected ? theme.accent : theme.tertiary }]} /> : null}
+    </View>
+  </Pressable>;
+}
+
+function TaskRow({ task, theme, done, first, last, showDate = true, overdue = false, onOpen, onToggle, swipeAnimatedValue }: {
+  task: TempoTask; theme: TempoTheme; done: boolean; first: boolean; last: boolean; showDate?: boolean; overdue?: boolean;
+  onOpen: () => void; onToggle: () => void; swipeAnimatedValue?: Animated.Value;
+}) {
+  const contentOpacity = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, 0, 76, 132], outputRange: [.9, .96, 1, .96, .9], extrapolate: 'clamp' }) ?? 1;
+  const contentScale = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, 0, 76, 132], outputRange: [.985, .993, 1, .993, .985], extrapolate: 'clamp' }) ?? 1;
+  const date = task.startAt ?? task.deadlineAt;
   return (
     <Animated.View style={[styles.taskRow, first && styles.groupTop, last && styles.groupBottom, { backgroundColor: theme.surface, opacity: contentOpacity, transform: [{ scale: contentScale }] }]}>
-      <Pressable onPress={onToggle} hitSlop={8} style={[styles.checkbox, { borderColor: task.status === 'completed' ? theme.success : theme.tertiary, backgroundColor: task.status === 'completed' ? theme.success : 'transparent' }]}>{task.status === 'completed' ? <Text style={styles.check}>✓</Text> : null}</Pressable>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: done }}
+        accessibilityLabel={`${done ? t('tasks.markOpen') : t('tasks.markComplete')}, ${task.title}`}
+        onPress={onToggle}
+        hitSlop={10}
+        style={[styles.checkbox, { borderColor: done ? theme.success : theme.tertiary, backgroundColor: done ? theme.success : 'transparent' }]}
+      >
+        {done ? <NativeSymbol name="checkmark" color="#FFFFFF" size={11} containerSize={16} /> : null}
+      </Pressable>
       <Pressable onPress={onOpen} style={({ pressed }) => [styles.taskMain, pressed && { opacity: .58 }]}>
         <View style={styles.taskText}>
-          <View style={styles.titleLine}>{task.priority ? <View style={[styles.priorityDot, { backgroundColor: priorityColor }]} /> : null}<Text numberOfLines={1} style={[styles.taskTitle, { color: task.status === 'completed' ? theme.secondary : theme.text, textDecorationLine: task.status === 'completed' ? 'line-through' : 'none' }]}>{task.title}</Text></View>
+          <View style={styles.titleLine}>
+            {task.priority === 'high' ? <View style={[styles.priorityDot, { backgroundColor: done ? theme.tertiary : theme.danger }]} /> : null}
+            <Text numberOfLines={1} style={[styles.taskTitle, { color: done ? theme.secondary : theme.text, textDecorationLine: done ? 'line-through' : 'none' }]}>{task.title}</Text>
+          </View>
           {task.notes ? <Text numberOfLines={1} style={[styles.taskNotes, { color: theme.secondary }]}>{task.notes}</Text> : null}
         </View>
-        {showDate && task.startAt ? <Text style={[styles.taskDate, { color: theme.accent }]}>{sameDay(task.startAt, new Date()) ? t('tasks.today') : shortDate(task.startAt)}</Text> : null}
+        {showDate && date ? <Text style={[styles.taskDate, { color: overdue ? theme.danger : theme.accent }]}>{relativeDayLabel(new Date(date)) ?? shortDate(new Date(date))}</Text> : null}
       </Pressable>
       {!last ? <View style={[styles.rowDivider, { backgroundColor: theme.separator }]} /> : null}
     </Animated.View>
   );
 }
 
-function DeleteBehindRow({ theme, first, last, rightActionActivated = false, swipeAnimatedValue, onDelete }: {
+function TaskBehindRow({ theme, first, last, moveLabel, leftActionActivated = false, rightActionActivated = false, swipeAnimatedValue, onMove, onDelete }: {
   theme: TempoTheme;
   first: boolean;
   last: boolean;
+  moveLabel: string;
+  leftActionActivated?: boolean;
   rightActionActivated?: boolean;
   swipeAnimatedValue?: Animated.Value;
+  onMove: () => void;
   onDelete: () => void;
 }) {
-  const dragScale = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, -14, 0], outputRange: [1.08, 1, .78, .68], extrapolate: 'clamp' }) ?? 1;
-  const translateX = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, -10, 0], outputRange: [0, 0, 16, 22], extrapolate: 'clamp' }) ?? 0;
-  const opacity = swipeAnimatedValue?.interpolate({ inputRange: [-76, -12, 0], outputRange: [1, .36, 0], extrapolate: 'clamp' }) ?? 1;
-  return <View style={[styles.deleteBehind, first && styles.groupTop, last && styles.groupBottom]}>
-    <Animated.View style={[styles.deleteBubble, { backgroundColor: rightActionActivated ? theme.danger : theme.surfaceMuted, borderColor: rightActionActivated ? theme.danger : theme.separator, opacity, transform: [{ translateX }, { scale: dragScale }] }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t('tasks.delete')} onPress={onDelete} style={({ pressed }) => [styles.deletePressable, pressed && styles.deletePressed]}>
+  const moveScale = swipeAnimatedValue?.interpolate({ inputRange: [0, 14, 76, 132], outputRange: [.68, .78, 1, 1.08], extrapolate: 'clamp' }) ?? 1;
+  const moveX = swipeAnimatedValue?.interpolate({ inputRange: [0, 10, 76, 132], outputRange: [-22, -16, 0, 0], extrapolate: 'clamp' }) ?? 0;
+  const moveOpacity = swipeAnimatedValue?.interpolate({ inputRange: [0, 12, 76], outputRange: [0, .36, 1], extrapolate: 'clamp' }) ?? 0;
+  const deleteScale = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, -14, 0], outputRange: [1.08, 1, .78, .68], extrapolate: 'clamp' }) ?? 1;
+  const deleteX = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, -10, 0], outputRange: [0, 0, 16, 22], extrapolate: 'clamp' }) ?? 0;
+  const deleteOpacity = swipeAnimatedValue?.interpolate({ inputRange: [-76, -12, 0], outputRange: [1, .36, 0], extrapolate: 'clamp' }) ?? 0;
+  return <View style={[styles.behind, first && styles.groupTop, last && styles.groupBottom]}>
+    <Animated.View style={[styles.actionBubble, { backgroundColor: leftActionActivated ? theme.accentFill : theme.surfaceMuted, borderColor: leftActionActivated ? theme.accentFill : theme.separator, opacity: moveOpacity, transform: [{ translateX: moveX }, { scale: moveScale }] }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('tasks.moveTo', { date: moveLabel })} onPress={onMove} style={({ pressed }) => [styles.actionPressable, pressed && styles.actionPressed]}>
+        <NativeSymbol name="calendar" color={leftActionActivated ? theme.onAccent : theme.accent} size={14} containerSize={18} />
+        <Text numberOfLines={1} style={[styles.actionLabel, { color: leftActionActivated ? theme.onAccent : theme.accent }]}>{moveLabel}</Text>
+      </Pressable>
+    </Animated.View>
+    <Animated.View style={[styles.actionBubble, { backgroundColor: rightActionActivated ? theme.danger : theme.surfaceMuted, borderColor: rightActionActivated ? theme.danger : theme.separator, opacity: deleteOpacity, transform: [{ translateX: deleteX }, { scale: deleteScale }] }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('tasks.delete')} onPress={onDelete} style={({ pressed }) => [styles.actionPressable, pressed && styles.actionPressed]}>
         <NativeSymbol name="trash.fill" color={rightActionActivated ? '#FFFFFF' : theme.danger} size={14} containerSize={18} />
-        <Text style={[styles.deleteLabel, { color: rightActionActivated ? '#FFFFFF' : theme.danger }]}>{rightActionActivated ? t('tasks.releaseToDelete') : t('tasks.delete')}</Text>
+        <Text style={[styles.actionLabel, { color: rightActionActivated ? '#FFFFFF' : theme.danger }]}>{rightActionActivated ? t('tasks.releaseToDelete') : t('tasks.delete')}</Text>
       </Pressable>
     </Animated.View>
   </View>;
@@ -507,15 +786,46 @@ function UndoBanner({ task, theme, bottomInset, onUndo, onDismiss }: { task: Tem
 }
 
 function EmptyState({ theme, route, searching }: { theme: TempoTheme; route: string; searching: boolean }) {
-  return <View style={styles.empty}><Text style={[styles.emptyIcon, { color: theme.tertiary }]}>{searching ? '⌕' : '✓'}</Text><Text style={[styles.emptyTitle, { color: theme.text }]}>{searching ? t('tasks.noMatches') : route === 'today' ? t('tasks.noToday') : t('tasks.inboxEmpty')}</Text><Text style={[styles.emptyBody, { color: theme.secondary }]}>{searching ? t('tasks.tryAnotherSearch') : route === 'today' ? t('tasks.timeForYourself') : t('tasks.captureAnything')}</Text></View>;
+  return <View style={styles.empty}>
+    <NativeSymbol name={searching ? 'magnifyingglass' : 'checkmark.circle'} color={theme.tertiary} size={34} containerSize={48} />
+    <Text style={[styles.emptyTitle, { color: theme.text }]}>{searching ? t('tasks.noMatches') : route === 'today' ? t('tasks.noToday') : t('tasks.inboxEmpty')}</Text>
+    <Text style={[styles.emptyBody, { color: theme.secondary }]}>{searching ? t('tasks.tryAnotherSearch') : route === 'today' ? t('tasks.timeForYourself') : t('tasks.captureAnything')}</Text>
+  </View>;
 }
 
+function compareTasks(a: TempoTask, b: TempoTask, holding: ReadonlySet<string>) {
+  const aDone = a.status === 'completed' && !holding.has(a.id);
+  const bDone = b.status === 'completed' && !holding.has(b.id);
+  if (aDone !== bDone) return aDone ? 1 : -1;
+  // Most recently completed first, matching the native task screens.
+  if (aDone) return (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt);
+  const aOrder = a.order ?? Date.parse(a.createdAt);
+  const bOrder = b.order ?? Date.parse(b.createdAt);
+  return aOrder - bOrder || a.createdAt.localeCompare(b.createdAt);
+}
+
+/** Matches the native "tasks on a day" rule: a start or a deadline on that day. */
+function isOnDay(task: TempoTask, date: Date) { return sameDay(task.startAt, date) || sameDay(task.deadlineAt, date); }
+function isOverdue(task: TempoTask, todayStart: Date) {
+  const dates = [task.startAt, task.deadlineAt].filter((value): value is string => !!value).map((value) => new Date(value));
+  return dates.length > 0 && dates.every((date) => date < todayStart);
+}
 function sameDay(value: string | Date | null | undefined, compare: Date) { if (!value) return false; const date = typeof value === 'string' ? new Date(value) : value; return date.getFullYear() === compare.getFullYear() && date.getMonth() === compare.getMonth() && date.getDate() === compare.getDate(); }
+function sameOptionalDay(a: Date | null, b: Date | null) { return a === null || b === null ? a === b : sameDay(a, b); }
+function startOfDay(date: Date) { return new Date(date.getFullYear(), date.getMonth(), date.getDate()); }
 function addDays(date: Date, count: number) { const result = new Date(date); result.setDate(result.getDate() + count); return result; }
-function startOfWeek(date: Date) { return addDays(date, -((date.getDay() + 6) % 7)); }
+function startOfWeek(date: Date, mondayFirst: boolean) { return addDays(startOfDay(date), -(mondayFirst ? (date.getDay() + 6) % 7 : date.getDay())); }
 function shiftMonth(date: Date, amount: number) { const next = new Date(date.getFullYear(), date.getMonth() + amount, 1); next.setDate(Math.min(date.getDate(), new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate())); return next; }
+function dayKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; }
+function dayOffset(date: Date) { return Math.round((startOfDay(date).getTime() - startOfDay(new Date()).getTime()) / 864e5); }
+function relativeDayLabel(date: Date) {
+  const offset = dayOffset(date);
+  return offset === 0 ? t('tasks.today') : offset === 1 ? t('tasks.tomorrow') : offset === -1 ? t('tasks.yesterday') : undefined;
+}
+/** Chrome title: one date meaning only, with the month left to the list header. */
+function dayTitle(date: Date) { return relativeDayLabel(date) ?? formatDate(date, { weekday: 'long' }); }
 function fullDate(date: Date) { return formatDate(date, { month: 'long', day: 'numeric', weekday: 'long' }); }
-function shortDate(value: string) { return formatDate(value, { month: 'numeric', day: 'numeric' }); }
+function shortDate(date: Date) { return formatDate(date, { month: 'numeric', day: 'numeric' }); }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
@@ -527,10 +837,13 @@ const styles = StyleSheet.create({
   weekdayRow: { height: 28, flexDirection: 'row', alignItems: 'center' },
   weekday: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '500' },
   calendarGridViewport: { overflow: 'hidden' },
-  weekRow: { height: 42, flexDirection: 'row' },
+  weekRow: { flexDirection: 'row' },
   dateCell: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  dateDot: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  dateNumber: { fontSize: 15, fontWeight: '500' },
+  dateDot: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  dateNumber: { fontSize: 15, fontWeight: '500', fontVariant: ['tabular-nums'] },
+  dateMeta: { height: 11, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  festival: { fontSize: 8.5, lineHeight: 11, fontWeight: '500' },
+  taskMark: { width: 4, height: 4, borderRadius: 2 },
   calendarHandleTouch: { height: 22, alignItems: 'center', justifyContent: 'center' },
   calendarHandleButton: { width: 104, height: 22, alignItems: 'center', justifyContent: 'center' },
   calendarHandle: { width: 34, height: 4, borderRadius: 2, opacity: .38 },
@@ -538,48 +851,51 @@ const styles = StyleSheet.create({
   listContent: { paddingHorizontal: 18, paddingBottom: 18 },
   emptyContent: { flexGrow: 1, paddingHorizontal: 18 },
   groupHeader: { minHeight: 46, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, gap: 12 },
+  groupHeaderSpaced: { marginTop: 14 },
   groupTitle: { flex: 1, fontSize: 15, fontWeight: '600', letterSpacing: -.12 },
-  groupCount: { minWidth: 26, height: 24, borderRadius: 12, textAlign: 'center', textAlignVertical: 'center', fontSize: 12, fontWeight: '600' },
+  groupCount: { minWidth: 26, textAlign: 'right', fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
   groupTop: { borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
   groupBottom: { borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
-  deleteBehind: { minHeight: 62, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingRight: 6, overflow: 'hidden' },
-  deleteBubble: { width: 64, height: 44, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  deletePressable: { flex: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  deletePressed: { opacity: .64, transform: [{ scale: .95 }] },
-  deleteLabel: { fontSize: 11, lineHeight: 15, fontWeight: '600', marginTop: 1 },
+  behind: { minHeight: 62, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 6, overflow: 'hidden' },
+  actionBubble: { width: 64, height: 44, borderRadius: radius.medium, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  actionPressable: { flex: 1, borderRadius: radius.medium, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  actionPressed: { opacity: .64, transform: [{ scale: .95 }] },
+  actionLabel: { fontSize: 11, lineHeight: 15, fontWeight: '600', marginTop: 1 },
   taskRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', paddingLeft: 15 },
-  checkbox: { width: 20, height: 20, borderWidth: 1.5, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  check: { color: '#fff', fontWeight: '800' },
-  taskMain: { minHeight: 62, flex: 1, flexDirection: 'row', alignItems: 'center', paddingRight: 15, borderRadius: 12 },
+  // 24pt plus a 10pt hit slop on each side meets the 44pt touch target.
+  checkbox: { width: 24, height: 24, borderWidth: 1.5, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  taskMain: { minHeight: 62, flex: 1, flexDirection: 'row', alignItems: 'center', paddingRight: 15, borderRadius: radius.small },
   taskText: { flex: 1, paddingVertical: 9 },
   titleLine: { flexDirection: 'row', alignItems: 'center' },
-  priorityDot: { width: 4, height: 4, borderRadius: 2, marginRight: 7 },
+  priorityDot: { width: 6, height: 6, borderRadius: 3, marginRight: 7 },
   taskTitle: { flexShrink: 1, fontSize: 16, fontWeight: '500', lineHeight: 20 },
   taskNotes: { fontSize: 12.5, lineHeight: 17, marginTop: 2 },
   taskDate: { fontSize: 11.5, lineHeight: 16, fontWeight: '600', marginLeft: 12 },
-  rowDivider: { position: 'absolute', height: StyleSheet.hairlineWidth, left: 47, right: 15, bottom: 0 },
+  rowDivider: { position: 'absolute', height: StyleSheet.hairlineWidth, left: 51, right: 15, bottom: 0 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 26, paddingVertical: 20 },
-  emptyIcon: { fontSize: 38, lineHeight: 44, fontWeight: '200' },
   emptyTitle: { fontSize: 18, fontWeight: '600', marginTop: 10 },
   emptyBody: { fontSize: 14, marginTop: 5 },
-  undoBanner: { position: 'absolute', left: 18, right: 18, zIndex: 20, minHeight: 58, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', shadowColor: '#000000', shadowOpacity: .1, shadowRadius: 16, shadowOffset: { width: 0, height: 7 }, elevation: 5 },
+  undoBanner: { position: 'absolute', left: 18, right: 18, zIndex: 20, minHeight: 58, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', shadowColor: '#000000', shadowOpacity: .1, shadowRadius: 16, shadowOffset: { width: 0, height: 7 }, elevation: 5 },
   undoText: { flex: 1, minWidth: 0, paddingVertical: 9 },
   undoTitle: { fontSize: 14.5, lineHeight: 19, fontWeight: '600' },
   undoTask: { fontSize: 12.5, lineHeight: 17, marginTop: 1 },
-  undoButton: { minWidth: 56, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, marginLeft: 8 },
+  undoButton: { minWidth: 56, height: 42, borderRadius: radius.small, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, marginLeft: 8 },
   undoButtonText: { fontSize: 14.5, lineHeight: 19, fontWeight: '700' },
-  sheetBody: { flex: 1, paddingTop: 18 },
+  sheetBody: { paddingTop: 18, paddingBottom: 32 },
   sheetTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -.45, paddingHorizontal: 24, marginBottom: 20 },
-  titleInput: { marginHorizontal: 20, height: 60, borderRadius: 24, paddingHorizontal: 20, fontSize: 17 },
-  notesInput: { marginHorizontal: 20, minHeight: 116, borderRadius: 24, padding: 20, fontSize: 16, lineHeight: 22, marginTop: 12 },
-  destination: { fontSize: 13, lineHeight: 18, marginHorizontal: 22, marginTop: 12, marginBottom: 20 },
+  titleInput: { marginHorizontal: 20, height: 56, borderRadius: radius.card, paddingHorizontal: 18, fontSize: 17 },
+  notesInput: { marginHorizontal: 20, minHeight: 104, borderRadius: radius.card, padding: 18, fontSize: 16, lineHeight: 22, marginTop: 12 },
+  fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '500', marginHorizontal: 28, marginTop: 20, marginBottom: 8 },
+  chips: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20 },
+  datePickerHost: { marginLeft: 4 },
+  destination: { fontSize: 13, lineHeight: 18, marginHorizontal: 22, marginTop: 20, marginBottom: 20 },
   aiBody: { paddingTop: 18, paddingBottom: 44 },
   aiTitle: { paddingHorizontal: 0, marginHorizontal: 24, marginBottom: 5 },
   aiDescription: { fontSize: 14, lineHeight: 20, marginHorizontal: 24, marginBottom: 16 },
-  aiInput: { minHeight: 96, borderRadius: 18, marginHorizontal: 18, paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, lineHeight: 22, textAlignVertical: 'top', marginBottom: 12 },
+  aiInput: { minHeight: 96, borderRadius: radius.card, marginHorizontal: 18, paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, lineHeight: 22, textAlignVertical: 'top', marginBottom: 12 },
   aiError: { fontSize: 13, lineHeight: 18, marginHorizontal: 24, marginTop: 10 },
   aiSummary: { fontSize: 14, lineHeight: 20, marginHorizontal: 24, marginTop: 20, marginBottom: 9 },
-  aiSuggestions: { borderRadius: 18, overflow: 'hidden', marginHorizontal: 18, marginBottom: 14 },
+  aiSuggestions: { borderRadius: radius.card, overflow: 'hidden', marginHorizontal: 18, marginBottom: 14 },
   aiSuggestion: { minHeight: 62, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 9 },
   aiSuggestionPressed: { opacity: .62 },
   aiSuggestionText: { flex: 1, marginLeft: 8 },

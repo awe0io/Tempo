@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { NativeSymbol, NativeTimerDirectionControl, type NativeSymbolName } from '../components/NativeControls';
 import { Screen, Sheet } from '../components/Primitives';
 import { SlidingSegmentedControl } from '../components/SlidingSegmentedControl';
 import { t } from '../i18n';
-import type { TempoTheme } from '../theme';
+import { radius, type TempoTheme } from '../theme';
 import type { PomodoroState, TempoCommand } from '../types';
 
 export function FocusScreen({ theme, pomodoro, remaining, command, consumeCommand, perform }: {
@@ -26,6 +26,11 @@ export function FocusScreen({ theme, pomodoro, remaining, command, consumeComman
   const progress = state.timerDirection === 'countUp'
     ? Math.min(1, remaining / totalSeconds)
     : Math.min(1, Math.max(0, remaining / totalSeconds));
+  // completedFocusSessions only drives the long-break cycle and never resets;
+  // "today" comes from the history, as in the widget and Live Activity.
+  const completedToday = completedFocusCountOn(state.focusHistory, new Date());
+  const { width } = useWindowDimensions();
+  const dialSize = Math.max(220, Math.min(300, width - 72));
   return (
     <Screen theme={theme}>
       <View style={styles.timerChrome}>
@@ -35,11 +40,11 @@ export function FocusScreen({ theme, pomodoro, remaining, command, consumeComman
         />
       </View>
       <View style={styles.timerBody}>
-        <TimerDial theme={theme} progress={progress}>
+        <ProgressRing theme={theme} progress={progress} size={dialSize} label={modeTitle(state.mode)}>
           <Text style={[styles.mode, { color: theme.secondary }]}>{modeTitle(state.mode)}</Text>
-          <Text style={[styles.time, { color: theme.text }]}>{formatTime(remaining)}</Text>
-          <Text style={[styles.status, { color: theme.secondary }]}>{state.status === 'running' ? t('focus.running') : state.status === 'paused' ? t('focus.paused') : t('focus.todayProgress', { completed: state.completedFocusSessions, goal: state.dailyFocusGoal })}</Text>
-        </TimerDial>
+          <Text style={[styles.time, { color: theme.text, fontSize: Math.round(dialSize * .2), lineHeight: Math.round(dialSize * .23) }]}>{formatTime(remaining)}</Text>
+          <Text style={[styles.status, { color: theme.secondary }]}>{state.status === 'running' ? t('focus.running') : state.status === 'paused' ? t('focus.paused') : t('focus.todayProgress', { completed: completedToday, goal: state.dailyFocusGoal })}</Text>
+        </ProgressRing>
         {state.status === 'idle' ? (
           <Pressable accessibilityRole="button" accessibilityLabel={t('focus.start')} onPress={() => perform('pomodoro.toggle')} style={({ pressed }) => [styles.startButton, { backgroundColor: theme.accentFill }, pressed && styles.buttonPressed]}><NativeSymbol name="play.fill" color={theme.onAccent} size={16} /><Text style={[styles.startText, { color: theme.onAccent }]}>{t('focus.start')}</Text></Pressable>
         ) : (
@@ -58,12 +63,36 @@ export function FocusScreen({ theme, pomodoro, remaining, command, consumeComman
     </Screen>
   );
 }
-function TimerDial({ theme, progress, children }: { theme: TempoTheme; progress: number; children: React.ReactNode }) { const progressWidth = `${Math.round(progress * 100)}%` as `${number}%`; return <View style={[styles.timerDial, { borderColor: theme.separator }]}>{children}<View style={[styles.dialTrack, { backgroundColor: theme.surfaceMuted }]}><View style={[styles.dialFill, { width: progressWidth, backgroundColor: theme.accent }]} /></View></View>; }
+/**
+ * The dial itself is the progress indicator, drawn without SVG: a "half ring"
+ * is a circle with only its top and right borders painted, which, rotated 45°,
+ * covers exactly the right half. Each half of the dial clips one such ring and
+ * rotates it into view, so 0–180° fills the right side and 180–360° the left.
+ */
+function ProgressRing({ theme, progress, size, label, children }: { theme: TempoTheme; progress: number; size: number; label: string; children: React.ReactNode }) {
+  const clamped = Math.max(0, Math.min(1, progress));
+  const degrees = clamped * 360;
+  const half = size / 2;
+  const stroke = 6;
+  const ring = { width: size, height: size, borderRadius: half, borderWidth: stroke };
+  const halfRing = [ring, styles.halfRing, { borderTopColor: theme.accent, borderRightColor: theme.accent }];
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }} style={[styles.ring, { width: size, height: size }]}>
+    <View style={[ring, styles.ringTrack, { borderColor: theme.surfaceMuted }]} />
+    <View style={[styles.ringClip, { left: half, width: half, height: size }]}>
+      <View style={[halfRing, { left: -half, transform: [{ rotate: `${225 + Math.min(degrees, 180)}deg` }] }]} />
+    </View>
+    <View style={[styles.ringClip, { left: 0, width: half, height: size }]}>
+      <View style={[halfRing, { left: 0, transform: [{ rotate: `${45 + Math.max(0, degrees - 180)}deg` }] }]} />
+    </View>
+    {children}
+  </View>;
+}
 function TimerActionButton({ theme, label, symbol, primary = false, onPress }: { theme: TempoTheme; label: string; symbol: NativeSymbolName; primary?: boolean; onPress: () => void }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.actionButton, { backgroundColor: primary ? theme.accentFill : theme.surface, borderColor: primary ? theme.accentFill : theme.separator }, pressed && styles.buttonPressed]}><NativeSymbol name={symbol} color={primary ? theme.onAccent : theme.secondary} size={15} /><Text numberOfLines={1} style={[styles.actionLabel, { color: primary ? theme.onAccent : theme.text }]}>{label}</Text></Pressable>; }
 function FocusStatistics({ theme, state }: { theme: TempoTheme; state: PomodoroState }) {
   const completedHistory = state.focusHistory.filter((item) => item.completed);
   const totalSeconds = completedHistory.reduce((sum, item) => sum + item.durationSeconds, 0);
-  const goalProgress = Math.min(1, state.completedFocusSessions / Math.max(1, state.dailyFocusGoal));
+  const completedToday = completedFocusCountOn(state.focusHistory, new Date());
+  const goalProgress = Math.min(1, completedToday / Math.max(1, state.dailyFocusGoal));
   const goalWidth = `${Math.round(goalProgress * 100)}%` as `${number}%`;
   return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.stats}>
     <Text style={[styles.statsTitle, { color: theme.text }]}>{t('focus.statistics')}</Text>
@@ -71,7 +100,7 @@ function FocusStatistics({ theme, state }: { theme: TempoTheme; state: PomodoroS
       <View style={styles.summaryTop}>
         <View>
           <Text style={[styles.summaryLabel, { color: theme.secondary }]}>{t('focus.todayPomodoros')}</Text>
-          <Text style={[styles.summaryValue, { color: theme.text }]}>{state.completedFocusSessions}<Text style={[styles.summaryGoal, { color: theme.tertiary }]}> / {state.dailyFocusGoal}</Text></Text>
+          <Text style={[styles.summaryValue, { color: theme.text }]}>{completedToday}<Text style={[styles.summaryGoal, { color: theme.tertiary }]}> / {state.dailyFocusGoal}</Text></Text>
         </View>
         <View style={styles.totalFocus}>
           <Text style={[styles.summaryLabel, { color: theme.secondary }]}>{t('focus.totalFocus')}</Text>
@@ -105,17 +134,19 @@ function OptionRow({ theme, label, values, selected, accessibilityLabel, onSelec
 function modeTitle(mode: PomodoroState['mode']) { return mode === 'focus' ? t('focus.focus') : mode === 'shortBreak' ? t('focus.shortBreak') : t('focus.longBreak'); }
 function formatTime(seconds: number) { const safe = Math.max(0, seconds); return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`; }
 function formatFocusDuration(seconds: number) { return seconds < 3600 ? t('focus.minutes', { count: Math.round(seconds / 60) }) : t('focus.hours', { count: Math.round(seconds / 360) / 10 }); }
+function completedFocusCountOn(history: PomodoroState['focusHistory'], date: Date) { return history.filter((item) => item.completed && sameDate(new Date(item.endedAt), date)).length; }
 function addDays(date: Date, count: number) { const result = new Date(date); result.setDate(result.getDate() + count); return result; }
 function sameDate(a: Date, b: Date) { return a.toDateString() === b.toDateString(); }
 const styles = StyleSheet.create({
   timerChrome: { height: 58, alignItems: 'center', justifyContent: 'center' },
   timerBody: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 26 },
-  timerDial: { width: 300, height: 300, borderRadius: 150, borderWidth: 5, alignItems: 'center', justifyContent: 'center', marginBottom: 44 },
+  ring: { alignItems: 'center', justifyContent: 'center', marginBottom: 44 },
+  ringTrack: { position: 'absolute', top: 0, left: 0 },
+  ringClip: { position: 'absolute', top: 0, overflow: 'hidden' },
+  halfRing: { position: 'absolute', top: 0, borderColor: 'transparent' },
   mode: { fontSize: 14, fontWeight: '600', letterSpacing: .1, marginBottom: 8 },
-  time: { fontSize: 61, lineHeight: 70, fontWeight: '500', letterSpacing: -2.2, fontVariant: ['tabular-nums'] },
+  time: { fontWeight: '500', letterSpacing: -2.2, fontVariant: ['tabular-nums'] },
   status: { fontSize: 14, marginTop: 5 },
-  dialTrack: { width: 132, height: 4, borderRadius: 2, overflow: 'hidden', marginTop: 18 },
-  dialFill: { height: 4, borderRadius: 2 },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   actionButton: { width: 136, height: 54, borderRadius: 27, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   actionLabel: { maxWidth: 88, fontSize: 14, fontWeight: '600' },
@@ -125,7 +156,7 @@ const styles = StyleSheet.create({
   stats: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 50 },
   timerSettingsBody: { flex: 1, paddingHorizontal: 18, paddingTop: 8 },
   statsTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -.45, marginBottom: 16 },
-  summaryCard: { borderRadius: 18, padding: 16 },
+  summaryCard: { borderRadius: radius.card, padding: 16 },
   summaryTop: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   summaryLabel: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
   summaryValue: { fontSize: 42, lineHeight: 48, fontWeight: '600', letterSpacing: -1.5, fontVariant: ['tabular-nums'] },
@@ -135,13 +166,13 @@ const styles = StyleSheet.create({
   progressTrack: { height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 15 },
   progressFill: { height: 6, borderRadius: 3 },
   sectionTitle: { fontSize: 13, lineHeight: 18, fontWeight: '500', marginTop: 22, marginBottom: 8, paddingHorizontal: 4 },
-  trendCard: { height: 138, borderRadius: 18, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  trendCard: { height: 138, borderRadius: radius.card, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   trendColumn: { flex: 1, height: 118, alignItems: 'center', justifyContent: 'flex-end' },
   trendValue: { height: 18, fontSize: 11, lineHeight: 16, fontVariant: ['tabular-nums'] },
   barTrack: { width: 12, height: 74, borderRadius: 6, overflow: 'hidden', justifyContent: 'flex-end', marginVertical: 4 },
   barFill: { width: 12, borderRadius: 6 },
   dayLabel: { fontSize: 11, lineHeight: 16 },
-  settingsGroup: { borderRadius: 18, overflow: 'hidden' },
+  settingsGroup: { borderRadius: radius.card, overflow: 'hidden' },
   optionRow: { minHeight: 60, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   optionLabel: { fontSize: 16, lineHeight: 22, fontWeight: '500', flexShrink: 1 },
   optionControl: { flex: 1, minWidth: 168, maxWidth: 204 },

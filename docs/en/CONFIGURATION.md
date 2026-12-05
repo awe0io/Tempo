@@ -6,9 +6,10 @@ The paths below describe the current iOS client. Layouts and options may differ 
 
 ## Tasks and calendar
 
-- **Inbox:** capture tasks first, then add notes and dates.
-- **Today:** select a date to view its tasks. Expand the calendar to a month or collapse it to a week.
-- **Complete and delete:** completed tasks retain their completed state. Swipe left to delete; use Undo in the notification if you change your mind.
+- **Inbox:** capture tasks first, then add notes and dates. When creating or editing a task, choose today, tomorrow, next week or any date, and mark it as high priority.
+- **Today:** select a date to view its tasks. Expand the calendar to a month or collapse it to a week; days with tasks show a dot, and Chinese holidays appear when the app language is Chinese. Unfinished tasks from earlier days are grouped under Overdue.
+- **Complete and delete:** completed tasks retain their completed state. Swipe left to delete and use Undo in the notification if you change your mind; swipe right to move a task to tomorrow (tasks in Inbox or Overdue move to today).
+- **Calendar settings:** in Settings → Calendar, choose whether weeks start on Monday or Sunday, and whether to show holidays and task dots.
 
 Tasks are saved on the device first, including while offline.
 
