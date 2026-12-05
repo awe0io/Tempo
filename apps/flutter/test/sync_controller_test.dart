@@ -29,8 +29,8 @@ void main() {
       final secureTokenStorage = MemorySecureTokenStorage(configured.token);
       final client = FakeSyncClient(
         onSync: (tasks) {
-          final newer = tasks.firstWhere((task) => task.id == 'seed-quick');
-          final older = tasks.firstWhere((task) => task.id == 'seed-focus');
+          final newer = tasks.firstWhere((task) => task.id.startsWith('seed-quick-'));
+          final older = tasks.firstWhere((task) => task.id.startsWith('seed-focus-'));
           return SyncResponse(
             tasks: [
               newer.copyWith(
@@ -59,11 +59,11 @@ void main() {
       expect(client.lastSettings?.deviceName, '测试设备');
       expect(client.lastTasks, hasLength(4));
       expect(
-        controller.tasks.firstWhere((task) => task.id == 'seed-quick').title,
+        controller.tasks.firstWhere((task) => task.id.startsWith('seed-quick-')).title,
         '来自服务器的新版本',
       );
       expect(
-        controller.tasks.firstWhere((task) => task.id == 'seed-focus').title,
+        controller.tasks.firstWhere((task) => task.id.startsWith('seed-focus-')).title,
         '整理今天真正重要的三件事',
       );
       expect(controller.lastServerTime, '2026-08-22T12:00:00.000Z');
@@ -80,7 +80,7 @@ void main() {
       );
       await restored.initialize();
       expect(
-        restored.tasks.firstWhere((task) => task.id == 'seed-quick').title,
+        restored.tasks.firstWhere((task) => task.id.startsWith('seed-quick-')).title,
         '来自服务器的新版本',
       );
     },
@@ -303,7 +303,7 @@ void main() {
         secureTokenStorage: MemorySecureTokenStorage(configured.token),
         syncClient: FakeSyncClient(
           onSync: (tasks) {
-            final live = tasks.firstWhere((task) => task.id == 'seed-quick');
+            final live = tasks.firstWhere((task) => task.id.startsWith('seed-quick-'));
             return SyncResponse(
               tasks: [live.copyWith(deletedAt: live.updatedAt)],
               serverTime: '2026-08-22T12:00:00.000Z',
@@ -316,7 +316,7 @@ void main() {
       expect(await controller.syncNow(), isTrue);
       expect(
         controller.tasks
-            .firstWhere((task) => task.id == 'seed-quick')
+            .firstWhere((task) => task.id.startsWith('seed-quick-'))
             .deletedAt,
         isNotNull,
       );
@@ -335,7 +335,7 @@ void main() {
     );
     await controller.initialize();
     final original = controller.tasks.firstWhere(
-      (task) => task.id == 'seed-quick',
+      (task) => task.id.startsWith('seed-quick-'),
     );
 
     final oldSync = controller.syncNow();

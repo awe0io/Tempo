@@ -22,6 +22,8 @@ const (
 	maxStoredJSONSize = 8 << 20
 	maxDiskFileSize   = 10 << 20
 	readinessCacheTTL = 10 * time.Second
+	// maxFocusHistory matches the cap every client applies locally.
+	maxFocusHistory = 730
 )
 
 var ErrCapacityExceeded = errors.New("sync store capacity exceeded")
@@ -388,11 +390,25 @@ func (s *Store) MergeAll(incoming []Task, incomingPomodoro *Pomodoro, incomingRS
 			changed = true
 		}
 	}
-	if incomingPomodoro != nil &&
-		(nextPomodoro == nil || incomingPomodoro.UpdatedAt.After(nextPomodoro.UpdatedAt)) {
-		copy := *incomingPomodoro
-		nextPomodoro = &copy
-		changed = true
+	if incomingPomodoro != nil {
+		if nextPomodoro == nil {
+			copy := *incomingPomodoro
+			nextPomodoro = &copy
+			changed = true
+		} else {
+			// The timer state stays last-write-wins, but focus records are an
+			// append-only set: a session finished on an offline device must
+			// survive even when another device later wrote a newer timer state.
+			winner, loser := *nextPomodoro, *incomingPomodoro
+			if incomingPomodoro.UpdatedAt.After(nextPomodoro.UpdatedAt) {
+				winner, loser = *incomingPomodoro, *nextPomodoro
+			}
+			merged := mergeFocusHistory(winner, loser)
+			if !bytes.Equal(merged.JSON, nextPomodoro.JSON) {
+				nextPomodoro = &merged
+				changed = true
+			}
+		}
 	}
 	if incomingRSS != nil && (nextRSS == nil || incomingRSS.UpdatedAt.After(nextRSS.UpdatedAt)) {
 		copy := *incomingRSS
@@ -481,6 +497,115 @@ func shouldReplace(current, incoming Task) bool {
 	// A delete and an edit can share the same client clock tick. Giving the
 	// tombstone priority prevents an equal-time live copy from resurrecting it.
 	return current.DeletedAt == nil && incoming.DeletedAt != nil
+}
+
+type focusRecordMetadata struct {
+	ID              string          `json:"id"`
+	EndedAt         string          `json:"endedAt"`
+	DurationSeconds json.RawMessage `json:"durationSeconds"`
+}
+
+type focusRecord struct {
+	key     string
+	endedAt time.Time
+	raw     json.RawMessage
+}
+
+// mergeFocusHistory returns winner with any focus records that only loser
+// knows about. Records are identified by id (older clients may have written an
+// empty id, so endedAt plus duration is the fallback identity). The winner's
+// JSON is returned byte-for-byte when nothing new survives, which keeps repeated
+// syncs idempotent and avoids spurious revision bumps.
+func mergeFocusHistory(winner, loser Pomodoro) Pomodoro {
+	winnerRecords, winnerFields, ok := decodeFocusHistory(winner.JSON)
+	if !ok {
+		return winner
+	}
+	loserRecords, _, ok := decodeFocusHistory(loser.JSON)
+	if !ok || len(loserRecords) == 0 {
+		return winner
+	}
+
+	known := make(map[string]struct{}, len(winnerRecords))
+	for _, record := range winnerRecords {
+		known[record.key] = struct{}{}
+	}
+	added := make(map[string]struct{})
+	combined := append([]focusRecord(nil), winnerRecords...)
+	for _, record := range loserRecords {
+		if _, exists := known[record.key]; exists {
+			continue
+		}
+		known[record.key] = struct{}{}
+		added[record.key] = struct{}{}
+		combined = append(combined, record)
+	}
+	if len(added) == 0 {
+		return winner
+	}
+
+	sort.SliceStable(combined, func(i, j int) bool {
+		return combined[i].endedAt.After(combined[j].endedAt)
+	})
+	if len(combined) > maxFocusHistory {
+		combined = combined[:maxFocusHistory]
+	}
+	survivors := 0
+	for _, record := range combined {
+		if _, ok := added[record.key]; ok {
+			survivors++
+		}
+	}
+	if survivors == 0 {
+		return winner
+	}
+
+	history := make([]json.RawMessage, len(combined))
+	for index, record := range combined {
+		history[index] = record.raw
+	}
+	encodedHistory, err := json.Marshal(history)
+	if err != nil {
+		return winner
+	}
+	winnerFields["focusHistory"] = encodedHistory
+	encoded, err := json.Marshal(winnerFields)
+	if err != nil {
+		return winner
+	}
+	return Pomodoro{UpdatedAt: winner.UpdatedAt, JSON: encoded}
+}
+
+// decodeFocusHistory reports ok=false when the document is not an object or
+// its focusHistory is present but not an array; the caller then leaves the
+// document untouched rather than guessing.
+func decodeFocusHistory(raw json.RawMessage) ([]focusRecord, map[string]json.RawMessage, bool) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return nil, nil, false
+	}
+	value, exists := fields["focusHistory"]
+	if !exists || string(bytes.TrimSpace(value)) == "null" {
+		return nil, fields, true
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(value, &items); err != nil {
+		return nil, nil, false
+	}
+	records := make([]focusRecord, 0, len(items))
+	for _, item := range items {
+		var metadata focusRecordMetadata
+		if err := json.Unmarshal(item, &metadata); err != nil {
+			continue
+		}
+		endedAt, _ := time.Parse(time.RFC3339Nano, metadata.EndedAt)
+		key := "id:" + metadata.ID
+		if strings.TrimSpace(metadata.ID) == "" {
+			key = "at:" + endedAt.UTC().Format(time.RFC3339Nano) + "/" + string(metadata.DurationSeconds)
+		}
+		records = append(records, focusRecord{key: key, endedAt: endedAt, raw: item})
+	}
+	return records, fields, true
 }
 
 func validateCapacity(tasks map[string]Task) error {

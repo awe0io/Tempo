@@ -161,6 +161,36 @@ class PomodoroState {
   final List<FocusSessionRecord> focusHistory;
   final DateTime updatedAt;
 
+  /// Matches the server cap so every device trims history identically.
+  static const maxFocusHistory = 730;
+
+  /// The timer state is last-write-wins, but focus records form an
+  /// append-only set. Keeps this state and adds the records only [other]
+  /// knows about. Mirrors `mergeFocusHistory` in the sync service.
+  PomodoroState mergingFocusHistory(PomodoroState other) {
+    String keyOf(FocusSessionRecord record) => record.id.isEmpty
+        ? 'at:${record.endedAt.toUtc().toIso8601String()}/${record.durationSeconds}'
+        : 'id:${record.id}';
+    final known = focusHistory.map(keyOf).toSet();
+    final missing = other.focusHistory
+        .where((record) => known.add(keyOf(record)))
+        .toList(growable: false);
+    if (missing.isEmpty) return this;
+    final merged = [...focusHistory, ...missing];
+    // List.sort is not stable; the index tiebreak keeps equal times in order.
+    final indexed = merged.asMap().entries.toList()
+      ..sort((left, right) {
+        final byTime = right.value.endedAt.compareTo(left.value.endedAt);
+        return byTime != 0 ? byTime : left.key.compareTo(right.key);
+      });
+    return copyWith(
+      focusHistory: indexed
+          .map((entry) => entry.value)
+          .take(maxFocusHistory)
+          .toList(growable: false),
+    );
+  }
+
   int completedFocusCountOn(DateTime date) {
     final localDate = date.toLocal();
     return focusHistory.where((record) {

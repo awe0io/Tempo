@@ -178,7 +178,7 @@ Pomodoro is a singleton LWW document, also compared by `updatedAt`. Running stat
 
 - `phaseID`: refreshed on each start, resume, or automatic phase transition so system Live Activities do not reuse the previous phase's countdown view.
 - `dailyFocusGoal`: a daily goal of 1–24 Pomodoros, shared by iOS, Android, and desktop clients.
-- `focusHistory`: completed or manually ended focus records, used to calculate daily progress and GitHub-style annual heatmaps.
+- `focusHistory`: completed or manually ended focus records, used to calculate daily progress and GitHub-style annual heatmaps. It does not follow document-level LWW: records are unioned by `id` (older records with an empty `id` are matched by `endedAt` plus `durationSeconds`) and the newest 730 by `endedAt` are kept. A session finished on an offline device therefore survives even when a newer document wins the timer state. Server and clients apply the same rule, and resubmitting known records does not advance the revision.
 
 New fields remain backward compatible: if older clients omit them, the server preserves the existing Pomodoro document. Newer clients reading an old document use a default goal of 4 and generate a local phase identifier.
 

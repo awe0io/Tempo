@@ -90,6 +90,12 @@ struct FocusSessionRecord: Codable, Equatable, Identifiable {
     self.durationSeconds = max(0, durationSeconds)
     self.completed = completed
   }
+
+  /// Older Windows builds may have written an empty id; end time plus
+  /// duration identifies those records instead.
+  var mergeKey: String {
+    id.isEmpty ? "at:\(endedAt.timeIntervalSince1970)/\(durationSeconds)" : "id:\(id)"
+  }
 }
 
 struct PomodoroState: Codable, Equatable {
@@ -149,6 +155,32 @@ struct PomodoroState: Codable, Equatable {
 
   func completedFocusCount(on date: Date = .now, calendar: Calendar = .autoupdatingCurrent) -> Int {
     focusHistory.filter { $0.completed && calendar.isDate($0.endedAt, inSameDayAs: date) }.count
+  }
+
+  /// Matches the server cap so every device trims history identically.
+  static let maxFocusHistory = 730
+
+  /// The timer state is last-write-wins, but focus records form an append-only
+  /// set. Keeps this state and adds the records only `other` knows about, so a
+  /// session finished while offline is not dropped when a newer remote timer
+  /// state is adopted. Mirrors `mergeFocusHistory` in the sync service.
+  func mergingFocusHistory(from other: PomodoroState) -> PomodoroState {
+    var known = Set(focusHistory.map(\.mergeKey))
+    let missing = other.focusHistory.filter { known.insert($0.mergeKey).inserted }
+    guard !missing.isEmpty else { return self }
+    var merged = self
+    merged.focusHistory = Array(
+      (focusHistory + missing)
+        .enumerated()
+        .sorted { left, right in
+          left.element.endedAt == right.element.endedAt
+            ? left.offset < right.offset
+            : left.element.endedAt > right.element.endedAt
+        }
+        .map { $0.element }
+        .prefix(Self.maxFocusHistory)
+    )
+    return merged
   }
 
   enum CodingKeys: String, CodingKey {

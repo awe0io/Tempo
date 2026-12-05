@@ -56,4 +56,33 @@ void main() {
     expect(legacy.dailyFocusGoal, 4);
     expect(legacy.remainingSeconds, 5 * 60);
   });
+
+  test('adopting a newer remote timer keeps focus records only held locally', () {
+    FocusSessionRecord record(String id, int hour) => FocusSessionRecord(
+      id: id,
+      startedAt: DateTime.utc(2026, 8, 22, hour),
+      endedAt: DateTime.utc(2026, 8, 22, hour, 25),
+      durationSeconds: 1500,
+      completed: true,
+    );
+    final local = PomodoroState.initial(
+      DateTime.utc(2026, 8, 22, 10),
+    ).copyWith(focusHistory: [record('offline', 10), record('shared', 8)]);
+    final remote = PomodoroState.initial(DateTime.utc(2026, 8, 22, 11))
+        .copyWith(
+          status: PomodoroStatus.running,
+          focusHistory: [record('remote', 9), record('shared', 8)],
+        );
+
+    final merged = remote.mergingFocusHistory(local);
+
+    expect(merged.status, PomodoroStatus.running);
+    expect(merged.updatedAt, remote.updatedAt);
+    expect(merged.focusHistory.map((item) => item.id), [
+      'offline',
+      'remote',
+      'shared',
+    ]);
+    expect(identical(remote.mergingFocusHistory(remote), remote), isTrue);
+  });
 }

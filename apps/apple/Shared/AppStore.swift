@@ -391,8 +391,12 @@ final class AppStore: ObservableObject {
       serverOffset = response.serverTime.timeIntervalSinceNow
 
       tasks = merge(remoteTasks: response.tasks, into: tasks)
-      if let remote = response.pomodoro, remote.updatedAt >= pomodoro.updatedAt {
-        pomodoro = remote
+      if let remote = response.pomodoro {
+        // Adopt the newer timer state, but never lose a focus record that only
+        // this device has (for example one finished while offline).
+        pomodoro = remote.updatedAt >= pomodoro.updatedAt
+          ? remote.mergingFocusHistory(from: pomodoro)
+          : pomodoro.mergingFocusHistory(from: remote)
       }
 
       for (id, sentVersion) in sentTaskVersions
@@ -609,8 +613,8 @@ final class AppStore: ObservableObject {
       completed: completed
     )
     pomodoro.focusHistory.insert(record, at: 0)
-    if pomodoro.focusHistory.count > 730 {
-      pomodoro.focusHistory.removeLast(pomodoro.focusHistory.count - 730)
+    if pomodoro.focusHistory.count > PomodoroState.maxFocusHistory {
+      pomodoro.focusHistory.removeLast(pomodoro.focusHistory.count - PomodoroState.maxFocusHistory)
     }
   }
 
