@@ -28,7 +28,7 @@ export function GroupedNavigationRow({ theme, icon, title, detail, onPress, disa
       <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
       {detail ? <Text style={[styles.detail, { color: theme.secondary }]}>{detail}</Text> : null}
     </View>
-    {right ?? <Text style={[styles.chevron, { color: theme.tertiary }]}>›</Text>}
+    {right ?? <View style={styles.chevron}><NativeSymbol name="chevron.right" color={theme.tertiary} size={13} containerSize={20} /></View>}
   </Pressable>;
 }
 
@@ -38,5 +38,5 @@ const styles = StyleSheet.create({
   copy: { flex: 1, minWidth: 0 },
   title: { fontSize: 16.5, lineHeight: 22, fontWeight: '400', letterSpacing: -.18 },
   detail: { fontSize: 12.5, lineHeight: 17, marginTop: 1 },
-  chevron: { fontSize: 25, fontWeight: '300', marginLeft: 8 },
+  chevron: { marginLeft: 8 },
 });

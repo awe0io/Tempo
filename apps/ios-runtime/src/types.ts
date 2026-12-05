@@ -12,6 +12,7 @@ export type TempoTask = {
   startAt?: string | null;
   deadlineAt?: string | null;
   completedAt?: string | null;
+  order?: number;
   createdAt: string;
   updatedAt: string;
 };

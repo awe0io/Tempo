@@ -66,7 +66,10 @@ final class TempoNativeRegistry {
       "locale": Locale.current.identifier,
       "colorScheme": scheme,
       "revision": revision,
-      "capabilities": ["feedback.selection", "navigation.tools", "navigation.toolChromeProgress", "sync.qrPairing"],
+      "capabilities": [
+        "feedback.selection", "feedback.taskToggle", "navigation.tools", "navigation.toolChromeProgress",
+        "sync.qrPairing", "calendar.festivals", "task.addPriority",
+      ],
       "preferences": [
         "appearance": appearance,
         "haptics": defaults.object(forKey: TempoPreferenceKey.haptics) as? Bool ?? true,
@@ -112,7 +115,10 @@ final class TempoNativeRegistry {
       result["rss"] = [
         "subscriptions": jsonObject(rssStore.subscriptions),
         "folders": jsonObject(rssStore.folders),
-        "articles": rssStore.articles.prefix(300).map(articleSummary),
+        // The newest 300 plus every older starred article, so the Starred
+        // filter still finds favorites the native cache keeps while trimming.
+        "articles": (Array(rssStore.articles.prefix(300))
+          + rssStore.articles.dropFirst(300).filter(\.isStarred)).map(articleSummary),
         "unreadCount": rssStore.unreadCount,
         "phase": rssPhase(rssStore.phase),
       ]
@@ -148,12 +154,17 @@ final class TempoNativeRegistry {
       guard let task = store.addTask(title: title, notes: notes, forToday: forToday) else {
         throw BridgeError.invalidPayload("任务标题不能为空")
       }
-      if let date = payload.date("scheduledAt") {
+      let priority = TaskPriority(rawValue: payload.string("priority"))
+      let scheduledAt = payload.date("scheduledAt")
+      if scheduledAt != nil || priority != nil {
         var updated = task
-        updated.startAt = Calendar.autoupdatingCurrent.startOfDay(for: date)
+        if let scheduledAt {
+          updated.startAt = Calendar.autoupdatingCurrent.startOfDay(for: scheduledAt)
+        }
+        updated.priority = priority ?? updated.priority
         store.updateTask(updated)
       }
-      return ["ok": true]
+      return ["ok": true, "id": task.id]
 
     case "task.update":
       guard var task = task(payload.string("id"), in: store) else { throw BridgeError.notFound }
@@ -170,6 +181,7 @@ final class TempoNativeRegistry {
 
     case "task.toggle":
       guard let task = task(payload.string("id"), in: store) else { throw BridgeError.notFound }
+      taskToggleFeedback(completing: task.status != .completed)
       store.toggleTask(task)
       return ["ok": true]
 
@@ -351,6 +363,8 @@ final class TempoNativeRegistry {
     case "developer.open":
       NotificationCenter.default.post(name: .tempoOpenDeveloperTools, object: nil)
       return ["ok": true]
+    case "calendar.festivals":
+      return festivals(from: payload.string("from"), days: payload.int("days", fallback: 42))
     case "url.open":
       guard let url = URL(string: payload.string("url")) else {
         throw BridgeError.invalidPayload("链接无效")
@@ -533,6 +547,28 @@ final class TempoNativeRegistry {
     feedback.selectionChanged()
   }
 
+  /// Completing a task gets a light confirmation; reopening one stays quiet.
+  private func taskToggleFeedback(completing: Bool) {
+    let defaults = UserDefaults.standard
+    guard completing, defaults.object(forKey: TempoPreferenceKey.haptics) as? Bool ?? true else { return }
+    let feedback = UIImpactFeedbackGenerator(style: .light)
+    feedback.prepare()
+    feedback.impactOccurred(intensity: 0.8)
+  }
+
+  /// Festival labels keyed by local `yyyy-MM-dd` for the calendar grid.
+  private func festivals(from start: String, days: Int) -> [String: String] {
+    let calendar = Calendar.autoupdatingCurrent
+    guard let first = festivalDayFormatter.date(from: start) else { return [:] }
+    var result: [String: String] = [:]
+    for offset in 0..<min(max(days, 0), 62) {
+      guard let date = calendar.date(byAdding: .day, value: offset, to: first),
+            let title = TempoFestivalCalendar.title(for: date) else { continue }
+      result[festivalDayFormatter.string(from: date)] = title
+    }
+    return result
+  }
+
   private func taskDeleteFeedback() {
     let defaults = UserDefaults.standard
     guard defaults.object(forKey: TempoPreferenceKey.haptics) as? Bool ?? true else { return }
@@ -574,6 +610,15 @@ private func jsonObject<T: Encodable>(_ value: T) -> Any {
 }
 
 private func isoString(_ date: Date) -> String { date.ISO8601Format() }
+
+private let festivalDayFormatter: DateFormatter = {
+  let formatter = DateFormatter()
+  formatter.calendar = Calendar(identifier: .gregorian)
+  formatter.locale = Locale(identifier: "en_US_POSIX")
+  formatter.timeZone = .autoupdatingCurrent
+  formatter.dateFormat = "yyyy-MM-dd"
+  return formatter
+}()
 
 private let bridgeDateFormatter: ISO8601DateFormatter = {
   let formatter = ISO8601DateFormatter()

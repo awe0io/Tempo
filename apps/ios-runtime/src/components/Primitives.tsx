@@ -2,6 +2,7 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import BottomSheet, { BottomSheetView } from '@expo/ui/community/bottom-sheet';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { NativeSymbol } from './NativeControls';
 import { radius, spacing, type TempoTheme } from '../theme';
 
 export function Screen({ children, theme, scroll = false, backgroundColor }: PropsWithChildren<{ theme: TempoTheme; scroll?: boolean; backgroundColor?: string }>) {
@@ -56,7 +57,7 @@ export function Row({
         <Text style={[styles.rowTitle, { color: destructive ? theme.danger : theme.text }]}>{title}</Text>
         {detail ? <Text style={[styles.rowDetail, { color: theme.secondary }]}>{detail}</Text> : null}
       </View>
-      {right ?? (onPress ? <Text style={[styles.chevron, { color: theme.tertiary }]}>›</Text> : null)}
+      {right ?? (onPress ? <NativeSymbol name="chevron.right" color={theme.tertiary} size={13} containerSize={20} /> : null)}
     </View>
   );
   return onPress ? <Pressable onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>{body}</Pressable> : body;
@@ -124,10 +125,9 @@ const styles = StyleSheet.create({
   rowText: { flex: 1 },
   rowTitle: { fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },
   rowDetail: { fontSize: 14, lineHeight: 19, marginTop: 3 },
-  chevron: { fontSize: 28, fontWeight: '300' },
   pill: { height: 38, paddingHorizontal: spacing.lg, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   pillText: { fontSize: 15, fontWeight: '600' },
-  primary: { height: 52, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginHorizontal: 18 },
+  primary: { height: 52, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center', marginHorizontal: 18 },
   primaryText: { fontSize: 17, fontWeight: '600' },
   sheet: { flex: 1 },
   pressed: { opacity: .62 },

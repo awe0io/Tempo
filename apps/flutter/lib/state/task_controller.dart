@@ -146,10 +146,11 @@ class TaskController extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
-    await _loadTasks();
+    final storageReadable = await _loadTasks();
     await _loadPomodoro();
     await _loadSyncSettings();
-    if (_tasks.isEmpty) _seed();
+    // Never write demo tasks over a task file that exists but failed to load.
+    if (_tasks.isEmpty && storageReadable) _seed();
 
     if (syncSupported && _syncSettings.autoSync && _syncSettings.isConfigured) {
       unawaited(syncNow());
@@ -171,21 +172,29 @@ class TaskController extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadTasks() async {
+  /// Returns false when a task file exists but cannot be parsed at all, so
+  /// the caller does not overwrite it.
+  Future<bool> _loadTasks() async {
     final encoded = await _storage.load();
-    if (encoded == null || encoded.isEmpty) return;
+    if (encoded == null || encoded.isEmpty) return true;
+    final List<dynamic> decoded;
     try {
-      final decoded = jsonDecode(encoded) as List<dynamic>;
-      _tasks.addAll(
-        decoded.map(
-          (value) => TaskItem.fromJson(
+      decoded = jsonDecode(encoded) as List<dynamic>;
+    } on Object {
+      return false;
+    }
+    for (final value in decoded) {
+      try {
+        _tasks.add(
+          TaskItem.fromJson(
             Map<String, Object?>.from(value as Map<dynamic, dynamic>),
           ),
-        ),
-      );
-    } on Object {
-      _tasks.clear();
+        );
+      } on Object {
+        // One unreadable task must not discard the whole list.
+      }
     }
+    return true;
   }
 
   Future<void> _loadSyncSettings() async {
@@ -456,7 +465,11 @@ class TaskController extends ChangeNotifier {
     final history = <FocusSessionRecord>[
       if (countFocus)
         FocusSessionRecord(
-          id: '${now.microsecondsSinceEpoch}-focus',
+          // The phase id is shared through sync, so devices finishing the
+          // same timer offline write one record id and the union keeps one.
+          id: _pomodoro.phaseId.isEmpty || _pomodoro.phaseId == 'initial'
+              ? '${now.microsecondsSinceEpoch}-focus'
+              : 'phase-${_pomodoro.phaseId}',
           startedAt: now.subtract(
             _pomodoro.configuredDurationFor(PomodoroMode.focus),
           ),
@@ -482,7 +495,9 @@ class TaskController extends ChangeNotifier {
         phaseId: '${now.microsecondsSinceEpoch}-${nextMode.name}',
         timerDirection: _pomodoro.timerDirection,
         endsAt: now.add(_pomodoro.configuredDurationFor(nextMode)),
-        focusHistory: history.take(730).toList(growable: false),
+        focusHistory: history
+            .take(PomodoroState.maxFocusHistory)
+            .toList(growable: false),
         updatedAt: now,
       ),
     );
@@ -617,10 +632,12 @@ class TaskController extends ChangeNotifier {
         _serverClockOffset = serverTime.difference(DateTime.now().toUtc());
       }
       final remotePomodoro = response.pomodoro;
-      if (remotePomodoro != null &&
-          (remotePomodoro.updatedAt.isAfter(_pomodoro.updatedAt) ||
-              remotePomodoro.updatedAt.isAtSameMomentAs(_pomodoro.updatedAt))) {
-        _pomodoro = remotePomodoro;
+      if (remotePomodoro != null) {
+        // Adopt the newer timer state, but never lose a focus record that
+        // only this device has (for example one finished while offline).
+        _pomodoro = remotePomodoro.updatedAt.isBefore(_pomodoro.updatedAt)
+            ? _pomodoro.mergingFocusHistory(remotePomodoro)
+            : remotePomodoro.mergingFocusHistory(_pomodoro);
       }
       await Future.wait([
         _persistTasks(),
@@ -809,11 +826,22 @@ class TaskController extends ChangeNotifier {
     final today = DateTime(now.year, now.month, now.day, 9).toUtc();
     final tomorrow = today.add(const Duration(days: 1));
     final created = DateTime.now().toUtc();
+    // Demo tasks sync like any other task, so their ids must be unique per
+    // install. A fixed id would let a later install's fresh copy outrank the
+    // tombstone left when the user deleted it, resurrecting it everywhere.
+    final suffix = created.microsecondsSinceEpoch;
     _tasks.addAll([
-      _seedTask('seed-quick', '体验快速新增任务', 1000, today, null, created),
-      _seedTask('seed-focus', '整理今天真正重要的三件事', 2000, today, 'personal', created),
+      _seedTask('seed-quick-$suffix', '体验快速新增任务', 1000, today, null, created),
       _seedTask(
-        'seed-offline',
+        'seed-focus-$suffix',
+        '整理今天真正重要的三件事',
+        2000,
+        today,
+        'personal',
+        created,
+      ),
+      _seedTask(
+        'seed-offline-$suffix',
         '确认离线保存正常',
         3000,
         today,
@@ -821,7 +849,14 @@ class TaskController extends ChangeNotifier {
         created,
         notes: '新增任务后刷新页面，内容仍然保留。',
       ),
-      _seedTask('seed-sync', '配置你的多端同步', 4000, tomorrow, 'tempo', created),
+      _seedTask(
+        'seed-sync-$suffix',
+        '配置你的多端同步',
+        4000,
+        tomorrow,
+        'tempo',
+        created,
+      ),
     ]);
     unawaited(_persistTasks().catchError((Object _) {}));
   }

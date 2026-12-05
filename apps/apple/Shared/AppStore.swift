@@ -391,8 +391,12 @@ final class AppStore: ObservableObject {
       serverOffset = response.serverTime.timeIntervalSinceNow
 
       tasks = merge(remoteTasks: response.tasks, into: tasks)
-      if let remote = response.pomodoro, remote.updatedAt >= pomodoro.updatedAt {
-        pomodoro = remote
+      if let remote = response.pomodoro {
+        // Adopt the newer timer state, but never lose a focus record that only
+        // this device has (for example one finished while offline).
+        pomodoro = remote.updatedAt >= pomodoro.updatedAt
+          ? remote.mergingFocusHistory(from: pomodoro)
+          : pomodoro.mergingFocusHistory(from: remote)
       }
 
       for (id, sentVersion) in sentTaskVersions
@@ -602,15 +606,18 @@ final class AppStore: ObservableObject {
     completed: Bool
   ) {
     guard durationSeconds > 0 else { return }
+    // The phase id is shared through sync, so two devices finishing the same
+    // timer offline produce one record id and the history union keeps one.
     let record = FocusSessionRecord(
+      id: pomodoro.phaseID.isEmpty ? UUID().uuidString : "phase-\(pomodoro.phaseID)",
       startedAt: endedAt.addingTimeInterval(-TimeInterval(durationSeconds)),
       endedAt: endedAt,
       durationSeconds: durationSeconds,
       completed: completed
     )
     pomodoro.focusHistory.insert(record, at: 0)
-    if pomodoro.focusHistory.count > 730 {
-      pomodoro.focusHistory.removeLast(pomodoro.focusHistory.count - 730)
+    if pomodoro.focusHistory.count > PomodoroState.maxFocusHistory {
+      pomodoro.focusHistory.removeLast(pomodoro.focusHistory.count - PomodoroState.maxFocusHistory)
     }
   }
 

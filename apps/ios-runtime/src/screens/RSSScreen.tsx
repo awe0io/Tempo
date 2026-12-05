@@ -1,17 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
-import { NativeChromeGap, PrimaryButton, Screen, Sheet } from '../components/Primitives';
+import { NativeSymbol, type NativeSymbolName } from '../components/NativeControls';
+import { NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
 import { relativeTime, t } from '../i18n';
 import { radius, type TempoTheme } from '../theme';
 import type { RSSArticle, RSSFolder, RSSSubscription, TempoCommand } from '../types';
 
+type Perform = <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
+type StatusFilter = 'all' | 'unread' | 'starred';
+type Scope = { kind: 'feed' | 'folder'; id: string };
+
 export function RSSScreen({ theme, articles, subscriptions, folders, phase, command, consumeCommand, perform }: {
   theme: TempoTheme; articles: RSSArticle[]; subscriptions: RSSSubscription[]; folders: RSSFolder[]; phase: string;
-  command?: TempoCommand; consumeCommand: () => void; perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
+  command?: TempoCommand; consumeCommand: () => void; perform: Perform;
 }) {
-  const [query, setQuery] = useState(''); const [searchActive, setSearchActive] = useState(false); const [feed, setFeed] = useState<string>(); const [article, setArticle] = useState<RSSArticle>(); const [adding, setAdding] = useState(false); const [url, setURL] = useState('');
+  const [query, setQuery] = useState('');
+  const [searchActive, setSearchActive] = useState(false);
+  const [status, setStatus] = useState<StatusFilter>('all');
+  const [scope, setScope] = useState<Scope>();
+  const [article, setArticle] = useState<RSSArticle>();
+  const [adding, setAdding] = useState(false);
+  const [url, setURL] = useState('');
+
+  const scopedFeedIDs = useMemo(() => {
+    if (!scope) return undefined;
+    if (scope.kind === 'feed') return new Set([scope.id]);
+    return new Set(subscriptions.filter((feed) => feed.folderID === scope.id).map((feed) => feed.id));
+  }, [scope, subscriptions]);
+
   useEffect(() => {
     if (command?.type === 'search') {
       setQuery(command.query ?? '');
@@ -19,11 +37,29 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, comm
     }
     if (command?.type === 'addFeed') setAdding(true);
     if (command?.type === 'refreshFeeds') void perform('rss.refresh');
-    if (command?.type === 'markAllRead') void perform('rss.markAllRead', feed ? { feedID: feed } : undefined);
+    if (command?.type === 'markAllRead') {
+      if (!scopedFeedIDs) void perform('rss.markAllRead');
+      else for (const feedID of scopedFeedIDs) void perform('rss.markAllRead', { feedID });
+    }
     if (command) consumeCommand();
   }, [command, consumeCommand]);
-  const shown = useMemo(() => articles.filter((item) => !feed || item.feedID === feed).filter((item) => `${item.title} ${item.feedTitle} ${item.summary}`.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => (b.publishedAt ?? b.fetchedAt).localeCompare(a.publishedAt ?? a.fetchedAt)), [articles, feed, query]);
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const shown = useMemo(() => articles
+    .filter((item) => !scopedFeedIDs || scopedFeedIDs.has(item.feedID))
+    .filter((item) => status === 'all' || (status === 'unread' ? !item.isRead : item.isStarred))
+    .filter((item) => !normalizedQuery || `${item.title} ${item.feedTitle} ${item.summary}`.toLowerCase().includes(normalizedQuery))
+    .sort((a, b) => (b.publishedAt ?? b.fetchedAt).localeCompare(a.publishedAt ?? a.fetchedAt)), [articles, scopedFeedIDs, status, normalizedQuery]);
   const unreadCount = articles.filter((item) => !item.isRead).length;
+  // The reader shows live flags from the snapshot, not the copy taken on open.
+  const live = article ? articles.find((item) => item.id === article.id) : undefined;
+  const readerArticle = article ? { ...article, isRead: live?.isRead ?? article.isRead, isStarred: live?.isStarred ?? article.isStarred } : undefined;
+  const filtered = articles.length > 0;
+
+  function selectScope(next: Scope) {
+    setScope((current) => current?.kind === next.kind && current.id === next.id ? undefined : next);
+  }
+
   return <Screen theme={theme}>
     <NativeChromeGap title={searchActive ? undefined : 'RSS'} theme={theme} />
     <FlatList
@@ -37,22 +73,77 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, comm
           <Text numberOfLines={1} style={[styles.statusText, { color: theme.secondary }]}>{t('rss.sources', { count: subscriptions.length })}{folders.length ? ` · ${t('rss.folders', { count: folders.length })}` : ''}{unreadCount ? ` · ${t('rss.unread', { count: unreadCount })}` : ''}</Text>
           {phase === 'refreshing' ? <ActivityIndicator size="small" color={theme.accent} /> : null}
         </View>
-        <FlatList horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} data={[{ id: '', title: t('common.all') }, ...subscriptions]} keyExtractor={(item) => item.id} renderItem={({ item }) => { const selected = feed === (item.id || undefined); return <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setFeed(item.id || undefined)} style={({ pressed }) => [styles.filter, { backgroundColor: selected ? theme.accentSoft : theme.surfaceMuted }, pressed && styles.filterPressed]}><Text style={{ color: selected ? theme.accent : theme.secondary, fontWeight: '600' }}>{item.title}</Text></Pressable>; }} />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+          <FilterChip theme={theme} label={t('common.all')} selected={status === 'all' && !scope} onPress={() => { setStatus('all'); setScope(undefined); }} />
+          <FilterChip theme={theme} label={t('rss.filterUnread')} selected={status === 'unread'} onPress={() => setStatus((current) => current === 'unread' ? 'all' : 'unread')} />
+          <FilterChip theme={theme} label={t('rss.filterStarred')} selected={status === 'starred'} onPress={() => setStatus((current) => current === 'starred' ? 'all' : 'starred')} />
+          {folders.length || subscriptions.length ? <View style={[styles.filterDivider, { backgroundColor: theme.separator }]} /> : null}
+          {folders.map((folder) => <FilterChip key={`folder-${folder.id}`} theme={theme} icon="folder" label={folder.title} selected={scope?.kind === 'folder' && scope.id === folder.id} onPress={() => selectScope({ kind: 'folder', id: folder.id })} />)}
+          {subscriptions.map((feed) => <FilterChip key={`feed-${feed.id}`} theme={theme} label={feed.title} selected={scope?.kind === 'feed' && scope.id === feed.id} onPress={() => selectScope({ kind: 'feed', id: feed.id })} />)}
+        </ScrollView>
       </View>}
-      ListEmptyComponent={<View style={styles.emptyState}><Text style={[styles.emptyText, { color: theme.secondary }]}>{t('rss.empty')}</Text></View>}
+      ListEmptyComponent={<View style={styles.emptyState}><Text style={[styles.emptyText, { color: theme.secondary }]}>{filtered ? t('rss.emptyFiltered') : t('rss.empty')}</Text></View>}
       renderItem={({ item, index }) => <ArticleRow theme={theme} article={item} first={index === 0} last={index === shown.length - 1} onPress={async () => { const full = await perform<RSSArticle>('rss.article', { id: item.id }); setArticle(full); }} />}
     />
-    <Sheet visible={!!article} onClose={() => setArticle(undefined)} theme={theme} snapPoints={['92%']}>{article ? <Reader theme={theme} article={article} perform={perform} /> : null}</Sheet>
+    <Sheet visible={!!article} onClose={() => setArticle(undefined)} theme={theme} snapPoints={['92%']}>{readerArticle ? <Reader theme={theme} article={readerArticle} perform={perform} onClose={() => setArticle(undefined)} /> : null}</Sheet>
     <Sheet visible={adding} onClose={() => setAdding(false)} theme={theme} snapPoints={['48%', '82%']}><View style={styles.addBody}><Text style={[styles.sheetTitle, { color: theme.text }]}>{t('rss.addTitle')}</Text><TextInput autoCapitalize="none" keyboardType="url" value={url} onChangeText={setURL} placeholder="https://example.com/feed.xml" placeholderTextColor={theme.tertiary} style={[styles.urlInput, { color: theme.text, backgroundColor: theme.surfaceMuted }]} /><PrimaryButton theme={theme} label={t('rss.add')} disabled={!url.trim()} onPress={async () => { await perform('rss.add', { url: url.trim() }); setURL(''); setAdding(false); }} /></View></Sheet>
   </Screen>;
 }
-function ArticleRow({ theme, article, first, last, onPress }: { theme: TempoTheme; article: RSSArticle; first: boolean; last: boolean; onPress: () => void }) { return <Pressable onPress={onPress} style={({ pressed }) => [styles.article, first && styles.articleFirst, last && styles.articleLast, { backgroundColor: pressed ? theme.surfaceMuted : theme.surface }]}><View style={styles.articleMeta}><View style={styles.feedLine}>{!article.isRead ? <View style={[styles.unreadDot, { backgroundColor: theme.accent }]} /> : null}<Text style={[styles.feed, { color: theme.secondary }]}>{article.feedTitle}</Text></View><Text style={[styles.date, { color: theme.tertiary }]}>{relativeTime(article.publishedAt ?? article.fetchedAt)}</Text></View><Text numberOfLines={2} style={[styles.articleTitle, { color: theme.text, fontWeight: article.isRead ? '500' : '600' }]}>{article.title}</Text><Text numberOfLines={2} style={[styles.summary, { color: theme.secondary }]}>{stripHTML(article.summary)}</Text>{!last ? <View style={[styles.articleDivider, { backgroundColor: theme.separator }]} /> : null}</Pressable>; }
-function Reader({ theme, article, perform }: { theme: TempoTheme; article: RSSArticle; perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T> }) {
+
+function FilterChip({ theme, label, selected, icon, onPress }: { theme: TempoTheme; label: string; selected: boolean; icon?: NativeSymbolName; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={({ pressed }) => [styles.filter, { backgroundColor: selected ? theme.accentSoft : theme.surfaceMuted }, pressed && styles.filterPressed]}>
+    {icon ? <NativeSymbol name={icon} color={selected ? theme.accent : theme.secondary} size={12} containerSize={16} /> : null}
+    <Text numberOfLines={1} style={[styles.filterText, { color: selected ? theme.accent : theme.secondary }]}>{label}</Text>
+  </Pressable>;
+}
+
+function ArticleRow({ theme, article, first, last, onPress }: { theme: TempoTheme; article: RSSArticle; first: boolean; last: boolean; onPress: () => void }) {
+  return <Pressable onPress={onPress} style={({ pressed }) => [styles.article, first && styles.articleFirst, last && styles.articleLast, { backgroundColor: pressed ? theme.surfaceMuted : theme.surface }]}>
+    <View style={styles.articleMeta}>
+      <View style={styles.feedLine}>
+        {!article.isRead ? <View style={[styles.unreadDot, { backgroundColor: theme.accent }]} /> : null}
+        <Text style={[styles.feed, { color: theme.secondary }]}>{article.feedTitle}</Text>
+      </View>
+      <View style={styles.dateLine}>
+        {article.isStarred ? <NativeSymbol name="star.fill" color={theme.warning} size={10} containerSize={14} /> : null}
+        <Text style={[styles.date, { color: theme.tertiary }]}>{relativeTime(article.publishedAt ?? article.fetchedAt)}</Text>
+      </View>
+    </View>
+    <Text numberOfLines={2} style={[styles.articleTitle, { color: theme.text, fontWeight: article.isRead ? '500' : '600' }]}>{article.title}</Text>
+    <Text numberOfLines={2} style={[styles.summary, { color: theme.secondary }]}>{stripHTML(article.summary)}</Text>
+    {!last ? <View style={[styles.articleDivider, { backgroundColor: theme.separator }]} /> : null}
+  </Pressable>;
+}
+
+function ReaderIcon({ theme, symbol, label, active = false, onPress }: { theme: TempoTheme; symbol: NativeSymbolName; label: string; active?: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }} onPress={onPress} hitSlop={4} style={({ pressed }) => [styles.readerIcon, pressed && { opacity: .5 }]}>
+    <NativeSymbol name={symbol} color={active ? theme.accent : theme.secondary} size={17} containerSize={24} />
+  </Pressable>;
+}
+
+function Reader({ theme, article, perform, onClose }: { theme: TempoTheme; article: RSSArticle; perform: Perform; onClose: () => void }) {
   const web = useRef<WebView>(null); const [loading, setLoading] = useState(false); const [summary, setSummary] = useState('');
   async function translate() { setLoading(true); web.current?.injectJavaScript(EXTRACT_SCRIPT); }
   async function message(event: { nativeEvent: { data: string } }) { try { const data = JSON.parse(event.nativeEvent.data) as { type: string; segments: string[] }; if (data.type !== 'tempoTranslate') return; const translated = await perform<string[]>('rss.translate', { segments: data.segments }); web.current?.injectJavaScript(`window.__tempoApply(${JSON.stringify(translated)});true;`); } finally { setLoading(false); } }
+  async function summarize() { setLoading(true); try { setSummary(await perform<string>('rss.summarize', { id: article.id })); } finally { setLoading(false); } }
   const appearanceScript = readerAppearanceScript(theme);
-  return <View style={styles.reader}><View style={[styles.readerToolbar, { backgroundColor: theme.surface }]}><Pressable onPress={async () => { setLoading(true); try { setSummary(await perform<string>('rss.summarize', { id: article.id })); } finally { setLoading(false); } }}><Text style={[styles.tool, { color: theme.accent }]}>{t('rss.aiSummary')}</Text></Pressable><Pressable onPress={translate}><Text style={[styles.tool, { color: theme.accent }]}>{t('rss.translate')}</Text></Pressable>{loading ? <ActivityIndicator color={theme.accent} /> : null}</View>{summary ? <View style={[styles.summaryBox, { backgroundColor: theme.surface }]}><Text style={[styles.summaryText, { color: theme.text }]}>{summary}</Text></View> : null}<WebView key={theme.dark ? 'dark' : 'light'} ref={web} source={article.link ? { uri: article.link } : { html: article.content ?? article.summary }} onMessage={message} injectedJavaScriptBeforeContentLoaded={appearanceScript} injectedJavaScript={appearanceScript} sharedCookiesEnabled allowsBackForwardNavigationGestures style={{ backgroundColor: theme.background }} /></View>;
+  return <View style={styles.reader}>
+    <View style={styles.readerHeader}>
+      <ReaderIcon theme={theme} symbol="xmark" label={t('rss.close')} onPress={onClose} />
+      <View style={styles.flex} />
+      <ReaderIcon theme={theme} symbol={article.isStarred ? 'star.fill' : 'star'} label={article.isStarred ? t('rss.unstar') : t('rss.star')} active={article.isStarred} onPress={() => void perform('rss.toggleStar', { id: article.id }).catch(() => undefined)} />
+      <ReaderIcon theme={theme} symbol={article.isRead ? 'envelope.badge' : 'envelope.open'} label={article.isRead ? t('rss.markUnread') : t('rss.markRead')} onPress={() => void perform('rss.toggleRead', { id: article.id }).catch(() => undefined)} />
+      {article.link ? <ReaderIcon theme={theme} symbol="safari" label={t('rss.openInSafari')} onPress={() => void perform('url.open', { url: article.link }).catch(() => undefined)} /> : null}
+      {article.link ? <ReaderIcon theme={theme} symbol="square.and.arrow.up" label={t('rss.share')} onPress={() => void Share.share({ url: article.link, message: article.title }).catch(() => undefined)} /> : null}
+    </View>
+    <View style={styles.readerActions}>
+      <Pill theme={theme} label={t('rss.aiSummary')} onPress={() => void summarize()} />
+      <Pill theme={theme} label={t('rss.translate')} onPress={() => void translate()} />
+      {loading ? <ActivityIndicator color={theme.accent} /> : null}
+    </View>
+    {summary ? <View style={[styles.summaryBox, { backgroundColor: theme.surface }]}><Text style={[styles.summaryText, { color: theme.text }]}>{summary}</Text></View> : null}
+    <WebView key={theme.dark ? 'dark' : 'light'} ref={web} source={article.link ? { uri: article.link } : { html: article.content ?? article.summary }} onMessage={message} injectedJavaScriptBeforeContentLoaded={appearanceScript} injectedJavaScript={appearanceScript} sharedCookiesEnabled allowsBackForwardNavigationGestures style={{ backgroundColor: theme.background }} />
+  </View>;
 }
 function readerAppearanceScript(theme: TempoTheme) {
   const mode = theme.dark ? 'dark' : 'light';
@@ -60,4 +151,40 @@ function readerAppearanceScript(theme: TempoTheme) {
 }
 const EXTRACT_SCRIPT = `(function(){var n=[].slice.call(document.querySelectorAll('article p,article li,main p,main li')).filter(function(x){return x.innerText.trim().length>2});window.ReactNativeWebView.postMessage(JSON.stringify({type:'tempoTranslate',segments:n.map(function(x){return x.innerText.trim()}).slice(0,120)}))})();true;`;
 function stripHTML(value: string) { return value.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); }
-const styles = StyleSheet.create({ headerControls: { paddingTop: 14 }, statusRow: { minHeight: 28, paddingHorizontal: 4, flexDirection: 'row', alignItems: 'center' }, statusText: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18 }, filters: { paddingTop: 8, paddingBottom: 16, gap: 8 }, filter: { height: 32, borderRadius: 16, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center' }, filterPressed: { opacity: .7, transform: [{ scale: .94 }] }, articleList: { flex: 1, marginHorizontal: 20 }, articles: { paddingBottom: 106 }, article: { paddingHorizontal: 16, paddingVertical: 14 }, articleFirst: { borderTopLeftRadius: 22, borderTopRightRadius: 22 }, articleLast: { borderBottomLeftRadius: 22, borderBottomRightRadius: 22 }, articleDivider: { position: 'absolute', height: StyleSheet.hairlineWidth, left: 16, right: 16, bottom: 0 }, articleMeta: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 5 }, feedLine: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 }, unreadDot: { width: 6, height: 6, borderRadius: 3, marginRight: 7 }, feed: { fontSize: 12.5, fontWeight: '500', flexShrink: 1 }, date: { fontSize: 12, marginLeft: 12 }, articleTitle: { fontSize: 16, lineHeight: 21, letterSpacing: -.16 }, summary: { fontSize: 13.5, lineHeight: 18, marginTop: 4 }, empty: { flexGrow: 1, paddingBottom: 106 }, emptyState: { flex: 1, minHeight: 320, alignItems: 'center', justifyContent: 'center', paddingBottom: 46 }, emptyText: { textAlign: 'center', fontSize: 15, lineHeight: 22, paddingHorizontal: 20 }, addBody: { flex: 1, paddingTop: 12 }, sheetTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -.45, paddingHorizontal: 24, marginBottom: 20 }, urlInput: { marginHorizontal: 20, borderRadius: radius.large, height: 60, paddingHorizontal: 20, marginBottom: 18, fontSize: 17 }, reader: { flex: 1, paddingTop: 12 }, readerToolbar: { height: 54, marginHorizontal: 20, marginBottom: 12, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 24 }, tool: { fontSize: 16, fontWeight: '500' }, summaryBox: { marginHorizontal: 20, borderRadius: 24, padding: 18, marginBottom: 12 }, summaryText: { fontSize: 15, lineHeight: 22 }, });
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  headerControls: { paddingTop: 14 },
+  statusRow: { minHeight: 28, paddingHorizontal: 4, flexDirection: 'row', alignItems: 'center' },
+  statusText: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18 },
+  filters: { paddingTop: 8, paddingBottom: 16, gap: 8, alignItems: 'center' },
+  filter: { height: 32, borderRadius: radius.pill, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, maxWidth: 180 },
+  filterText: { fontWeight: '600', flexShrink: 1 },
+  filterPressed: { opacity: .7, transform: [{ scale: .94 }] },
+  filterDivider: { width: StyleSheet.hairlineWidth, height: 18, marginHorizontal: 2 },
+  articleList: { flex: 1, marginHorizontal: 20 },
+  articles: { paddingBottom: 106 },
+  article: { paddingHorizontal: 16, paddingVertical: 14 },
+  articleFirst: { borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
+  articleLast: { borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
+  articleDivider: { position: 'absolute', height: StyleSheet.hairlineWidth, left: 16, right: 16, bottom: 0 },
+  articleMeta: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 5 },
+  feedLine: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 },
+  dateLine: { flexDirection: 'row', alignItems: 'center', marginLeft: 12, gap: 2 },
+  unreadDot: { width: 6, height: 6, borderRadius: 3, marginRight: 7 },
+  feed: { fontSize: 12.5, fontWeight: '500', flexShrink: 1 },
+  date: { fontSize: 12 },
+  articleTitle: { fontSize: 16, lineHeight: 21, letterSpacing: -.16 },
+  summary: { fontSize: 13.5, lineHeight: 18, marginTop: 4 },
+  empty: { flexGrow: 1, paddingBottom: 106 },
+  emptyState: { flex: 1, minHeight: 320, alignItems: 'center', justifyContent: 'center', paddingBottom: 46 },
+  emptyText: { textAlign: 'center', fontSize: 15, lineHeight: 22, paddingHorizontal: 20 },
+  addBody: { flex: 1, paddingTop: 12 },
+  sheetTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -.45, paddingHorizontal: 24, marginBottom: 20 },
+  urlInput: { marginHorizontal: 20, borderRadius: radius.card, height: 56, paddingHorizontal: 18, marginBottom: 18, fontSize: 17 },
+  reader: { flex: 1, paddingTop: 8 },
+  readerHeader: { height: 48, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center' },
+  readerIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  readerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, marginBottom: 12 },
+  summaryBox: { marginHorizontal: 20, borderRadius: radius.card, padding: 18, marginBottom: 12 },
+  summaryText: { fontSize: 15, lineHeight: 22 },
+});
