@@ -4,7 +4,7 @@ import test from 'node:test';
 import { makeTheme } from '../src/theme.ts';
 
 const launchColors = JSON.parse(readFileSync(new URL(
-  '../../flutter/ios/Runner/Assets.xcassets/TempoLaunchBackground.colorset/Contents.json',
+  '../../apple/Resources/Assets.xcassets/TempoLaunchBackground.colorset/Contents.json',
   import.meta.url,
 ), 'utf8')).colors;
 

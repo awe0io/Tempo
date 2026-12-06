@@ -6,10 +6,8 @@
 
 | 目录 | 内容 |
 | --- | --- |
-| `apps/apple` | SwiftUI iOS 容器、macOS 客户端与 Apple 共享数据层 |
+| `apps/apple` | SwiftUI iOS 容器、小组件与数据层 |
 | `apps/ios-runtime` | iOS 的 React Native / TypeScript 页面与 Expo OTA |
-| `apps/android` | 独立 Flutter Android 客户端 |
-| `apps/flutter` | Flutter Windows 客户端，另保留 Apple 工程复用的资源和扩展源码 |
 | `services/sync` | Go 同步服务与可选 AI 代理 |
 | `deploy/tempo-services` | 1Panel 服务器编排 |
 | `docs` | 使用、部署、设计与开发文档 |
@@ -30,9 +28,9 @@ npm run export:ios
 
 Swift 是数据与凭据的唯一来源。页面通过桥接读取快照、提交业务动作，不另建一份任务数据库。参见 [iOS 架构与 OTA](architecture/ios-ota.md)。
 
-## Apple 客户端
+## iOS 原生工程
 
-需要 macOS、Xcode 和 XcodeGen。生成 Brownfield 包后再生成 Apple 工程：
+需要一台 Mac、Xcode 和 XcodeGen。生成 Brownfield 包后再生成 Xcode 工程：
 
 ```bash
 brew install xcodegen
@@ -45,19 +43,7 @@ xcodegen generate
 open TempoApple.xcodeproj
 ```
 
-选择 `TempoiOS` 或 `TempomacOS` scheme。工程配置修改 `apps/apple/project.yml`，不要仅修改生成的 Xcode 工程。真机签名参见 [iOS 签名](IOS_PRIVATE_SIGNING.md)。
-
-## Android 与 Windows
-
-Android 使用 `apps/android`，Windows 使用 `apps/flutter`。分别进入对应目录执行：
-
-```bash
-flutter pub get
-flutter analyze
-flutter test
-```
-
-运行 Android 使用 `flutter run` 并选择设备；运行 Windows 使用 `flutter run -d windows`。Windows 构建还需要 Visual Studio 的 C++ 桌面开发工作负载。
+选择 `TempoiOS` scheme。工程配置修改 `apps/apple/project.yml`，不要仅修改生成的 Xcode 工程。真机签名参见 [iOS 签名](IOS_PRIVATE_SIGNING.md)。
 
 ## 同步服务
 

@@ -24,9 +24,9 @@ Basic tasks and timers do not require an account or server. Fetching articles, A
 
 ## Downloads and feedback
 
-Platforms may be updated separately. If the latest release does not include your platform, find its most recent package in the [release list](https://github.com/awe0io/Tempo/releases).
+Tempo currently ships for iPhone and iPad only; packages are in the [release list](https://github.com/awe0io/Tempo/releases).
 
-For help, open a [GitHub issue](https://github.com/awe0io/Tempo/issues) with your platform, app version, and steps to reproduce. Never include keys, signing files, or private content.
+For help, open a [GitHub issue](https://github.com/awe0io/Tempo/issues) with your iOS version, app version, and steps to reproduce. Never include keys, signing files, or private content.
 
 ## Contribute
 

@@ -6,10 +6,8 @@ This page is for source changes, client builds, and release maintenance. For ins
 
 | Directory | Purpose |
 | --- | --- |
-| `apps/apple` | SwiftUI iOS shell, macOS client, shared Apple data layer |
+| `apps/apple` | SwiftUI iOS shell, widgets, and data layer |
 | `apps/ios-runtime` | React Native / TypeScript iOS pages and Expo OTA |
-| `apps/android` | Independent Flutter Android client |
-| `apps/flutter` | Flutter Windows client, plus resources and extension source reused by Apple builds |
 | `services/sync` | Go sync service and optional AI proxy |
 | `deploy/tempo-services` | 1Panel server Compose project |
 | `docs` | User, deployment, design, and development documentation |
@@ -30,9 +28,9 @@ npm run export:ios
 
 Swift owns persisted data and credentials. Pages consume snapshots and submit actions through the bridge; they do not maintain a second task database. See [iOS architecture and OTA](architecture/ios-ota.md).
 
-## Apple clients
+## iOS native project
 
-Use macOS, Xcode, and XcodeGen. Generate the Brownfield package before the Apple project:
+Use a Mac with Xcode and XcodeGen. Generate the Brownfield package before the Xcode project:
 
 ```bash
 brew install xcodegen
@@ -45,19 +43,7 @@ xcodegen generate
 open TempoApple.xcodeproj
 ```
 
-Choose `TempoiOS` or `TempomacOS`. Edit `apps/apple/project.yml` rather than only editing the generated Xcode project. See [iOS signing](IOS_PRIVATE_SIGNING.md) for device builds.
-
-## Android and Windows
-
-Use `apps/android` for Android and `apps/flutter` for Windows. In the relevant directory, run:
-
-```bash
-flutter pub get
-flutter analyze
-flutter test
-```
-
-Use `flutter run` for an Android device or `flutter run -d windows` for Windows. Windows builds require Visual Studio's Desktop development with C++ workload.
+Choose `TempoiOS`. Edit `apps/apple/project.yml` rather than only editing the generated Xcode project. See [iOS signing](IOS_PRIVATE_SIGNING.md) for device builds.
 
 ## Sync service
 

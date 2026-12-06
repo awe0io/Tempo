@@ -1,6 +1,6 @@
-# Tempo Apple 原生客户端
+# Tempo iOS 原生客户端
 
-`apps/apple` 包含 Tempo 的 Apple 客户端。iOS 的原生壳、系统权限、WidgetKit、ActivityKit 与 Keychain 由 Swift 管理，可热更新页面通过 Expo/React Native Brownfield 嵌入；macOS 保持 SwiftUI。两者均不包含 Flutter 引擎。
+`apps/apple` 包含 Tempo 的 Apple 客户端。iOS 的原生壳、系统权限、WidgetKit、ActivityKit 与 Keychain 由 Swift 管理，可热更新页面通过 Expo/React Native Brownfield 嵌入。
 
 返回：[项目首页](../../README.md) · [设计规范](../../docs/DESIGN.md) · [系统架构](../../docs/ARCHITECTURE.md) · [iOS 签名](../../docs/IOS_PRIVATE_SIGNING.md)
 
@@ -9,21 +9,20 @@
 | 目标 | 最低系统 | Scheme | 主要能力 |
 | --- | --- | --- | --- |
 | iOS / iPadOS | 17.0 | `TempoiOS` | 原生容器、OTA 内容层、RSS、WidgetKit、ActivityKit、Keychain |
-| macOS | 15.0 | `TempomacOS` | SwiftUI 桌面界面、原生设置与同步 |
 | iOS 扩展 | 17.0 | `TempoWidgets` | 主屏幕/锁屏小组件、Live Activity、灵动岛 |
 
 ## 目录
 
 ```text
-Shared/         跨 Apple 平台的模型、状态、视图、存储和网络实现
+Shared/         模型、状态、存储和网络实现
 iOS/            iOS 应用入口与平台桥接
-macOS/          macOS 应用入口
+Widgets/        主屏幕、锁屏小组件与灵动岛
+ActivityShared/ 主应用与小组件共用的实时活动定义
+Resources/      图标、开屏色、Tab 图标与本地化资源
 Configuration/  entitlements、扩展 Info.plist 与权限配置
 Generated/      XcodeGen 生成的 Info.plist
 project.yml     XcodeGen 工程定义和版本信息
 ```
-
-工程还复用 `apps/flutter/ios` 中的品牌 Assets 和 ActivityAttributes 定义，保证主应用与 Widget 扩展使用同一份实时活动协议。这不是 Flutter iOS 客户端。
 
 ## 品牌名与兼容标识
 
@@ -36,7 +35,7 @@ project.yml     XcodeGen 工程定义和版本信息
 
 ## 环境要求
 
-- macOS 与当前稳定版 Xcode。
+- 一台 Mac 与当前稳定版 Xcode。
 - XcodeGen 2.42.0 或更高版本。
 - Node.js 与 npm（用于生成 Expo Brownfield Swift Package）。
 - 真机运行所需的 Apple 签名身份和描述文件。
@@ -69,16 +68,6 @@ xcodebuild \
   build
 ```
 
-macOS 构建：
-
-```bash
-xcodebuild \
-  -project TempoApple.xcodeproj \
-  -scheme TempomacOS \
-  -configuration Debug \
-  build
-```
-
 设备型号以本机 `xcrun simctl list devices available` 为准。
 
 ## 签名与系统扩展
@@ -93,7 +82,7 @@ App Group：group.one.darker.qingxu
 
 `TempoiOS` 依赖并嵌入 `TempoWidgets`。真机签名时必须为两个 target 选择同一 Team，并让两份描述文件都授权 App Group。本项目不在云端读取个人私钥，详细步骤见 [iOS 本机签名文档](../../docs/IOS_PRIVATE_SIGNING.md)。
 
-工程通过 Swift Package Manager 嵌入 `TempoRuntimePackage-release`。最低系统版本以 `project.yml` 为准（当前 iOS 17.0、macOS 15.0），GitHub Actions 使用稳定 Xcode 环境构建。
+工程通过 Swift Package Manager 嵌入 `TempoRuntimePackage-release`。最低系统版本以 `project.yml` 为准（当前 iOS 17.0），GitHub Actions 使用稳定 Xcode 环境构建。
 
 ## OTA 的实际边界
 
@@ -106,18 +95,14 @@ App Group：group.one.darker.qingxu
 ## 数据位置
 
 - iOS：沿用 `Documents/Qingxu` 数据目录，兼容早期客户端数据。
-- macOS：`Application Support/Qingxu`。
 - 同步密钥与客户端直连 AI Key：Apple Keychain。
 - Widget/Live Activity 快照：App Group 共享容器；阶段标识确保专注与休息切换时不复用旧倒计时。
 
-导航顺序等设备偏好不参与同步。任务、番茄钟和 RSS 阅读状态使用与 Flutter 客户端相同的协议。
+导航顺序等设备偏好不参与同步。任务、番茄钟和 RSS 阅读状态使用 [同步协议](../../docs/SYNC_PROTOCOL.md) 与服务器交换。
 
 ## 发布
 
-公开版本提供：
-
-- 包含扩展但未签名的 iOS IPA。
-- 未签名、未公证的 macOS ZIP 与 DMG。
+公开版本提供包含扩展但未签名的 iOS IPA。
 
 个人签名只在本机 Xcode 中完成。证书和描述文件不得提交到本目录，也不由 GitHub Actions 读取。
 
@@ -125,9 +110,8 @@ App Group：group.one.darker.qingxu
 
 提交 Apple 客户端改动前至少确认：
 
-1. iOS 专用 API 使用 `#if os(iOS)` 或可用性检查隔离，不破坏 macOS 编译。
-2. App Group 快照字段与 Widget 读取保持兼容。
-3. Live Activity 使用绝对结束时间和唯一阶段标识，不依赖后台逐秒刷新；展开态显示今日目标进度。
-4. `project.yml` 可以重新生成工程。
+1. App Group 快照字段与 Widget 读取保持兼容。
+2. Live Activity 使用绝对结束时间和唯一阶段标识，不依赖后台逐秒刷新；展开态显示今日目标进度。
+3. `project.yml` 可以重新生成工程。
 5. `apps/ios-runtime` 可以生成 Brownfield Swift Package。
 6. GitHub Actions 的 `apple-ios` 与 `apple-macos` 作业通过。

@@ -1,6 +1,6 @@
 # Tempo cross-platform design guidelines
 
-Tempo shares one character across all four platforms: quiet, light, and restrained without feeling cold. Visual rules prioritize readable tasks and time information, then use native materials to communicate hierarchy. Platform differences belong in system navigation, windows, touch, and desktop interaction, not four unrelated interfaces.
+Tempo's character: quiet, light, and restrained without feeling cold. Visual rules prioritize readable tasks and time information, then use native iOS materials to communicate hierarchy.
 
 Back to: [Documentation home](index.md) · [Product scope](PRODUCT.md) · [Architecture](ARCHITECTURE.md)
 
@@ -35,21 +35,6 @@ Back to: [Documentation home](index.md) · [Product scope](PRODUCT.md) · [Archi
 - Compact Dynamic Island shows only mode and remaining time. The expanded view shows progress, current phase, daily goal, and recent focus activity without long text.
 - Home Screen and Lock Screen widgets read App Group snapshots. Deep links return complex editing to the main app.
 
-### Android
-
-- Retain Android back gestures, notifications, and incremental update paths. Match the iOS visual hierarchy without imitating iOS navigation controls.
-- Tasks, calendar, Pomodoro, RSS, weather, and the daily quote use the same radii and spacing scale.
-
-### Windows
-
-- The default timer is an unobtrusive circular floating window with readable remaining time.
-- A click expands it smoothly into a horizontal capsule in the available screen direction, then optionally into a vertical Today task list. Hovering must not cause major shape changes.
-- Coordinate native window-boundary animation with internal app animation. No teleporting, flashing, or single-frame expansion.
-
-### macOS
-
-- Follow macOS window and menu conventions. Desktop widgets share information density with the Windows floating window, but use WidgetKit and system materials.
-- Widget radii, type hierarchy, and data semantics match iOS.
 
 ## Data states
 
@@ -62,8 +47,8 @@ Back to: [Documentation home](index.md) · [Product scope](PRODUCT.md) · [Archi
 
 For every interface change, check at least the following:
 
-1. Radii, spacing, type hierarchy, and accent color still belong to the same system on all four platforms.
+1. Radii, spacing, type hierarchy, and accent color still belong to the same system.
 2. There are no duplicate titles, inactive controls, double glass layers, or oversized full-row filter controls.
 3. Long lists, dynamic text, light/dark appearance, and window resizing do not clip content.
 4. Animation follows one continuous state rather than competing scroll and gesture states.
-5. Previews come from the actual apps at the current commit, with all four platforms recorded at the same Git SHA.
+5. Previews come from the actual app at the current commit; the `iOS Screenshots` workflow keeps the README screenshots current.

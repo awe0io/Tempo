@@ -24,9 +24,9 @@ Tempo 把待办、日历、专注计时和 RSS 阅读放在一起。先在本机
 
 ## 下载与反馈
 
-不同平台可能分批更新。最新发布页没有对应安装包时，请在 [Release 列表](https://github.com/awe0io/Tempo/releases) 中查找最近一个包含该平台的版本。
+Tempo 目前只提供 iPhone 和 iPad 版，安装包在 [Release 列表](https://github.com/awe0io/Tempo/releases) 中。
 
-遇到问题可在 [GitHub Issues](https://github.com/awe0io/Tempo/issues) 反馈，附上平台、版本和复现步骤。请勿上传密钥、签名材料或私人内容。
+遇到问题可在 [GitHub Issues](https://github.com/awe0io/Tempo/issues) 反馈，附上 iOS 版本、应用版本和复现步骤。请勿上传密钥、签名材料或私人内容。
 
 ## 参与开发
 

@@ -2,7 +2,7 @@
 
 本页面向开发者。用户只需阅读 [使用指南中的更新说明](../CONFIGURATION.md#更新应用)。
 
-Tempo iOS 使用 SwiftUI 原生壳和 Expo Brownfield 嵌入的 React Native / TypeScript 内容层，macOS 仍使用独立 SwiftUI 界面。
+Tempo iOS 使用 SwiftUI 原生壳和 Expo Brownfield 嵌入的 React Native / TypeScript 内容层。
 
 ## 所有权边界
 

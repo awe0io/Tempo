@@ -1,6 +1,6 @@
 # Tempo系统架构
 
-Tempo 采用“三套客户端工程、一份同步协议、一个轻量服务端”的结构。iOS 使用 SwiftUI 原生壳与 React Native/TypeScript 内容层，macOS 保持 SwiftUI；Android 使用独立的 Flowtime 衍生 Flutter 工程；Windows 保留独立 Flutter 工程；所有客户端共享 Go 服务端的 JSON 协议。
+Tempo 采用“一个 iOS 客户端、一份同步协议、一个轻量服务端”的结构。iOS 使用 SwiftUI 原生壳与 React Native/TypeScript 内容层，通过 Go 服务端的 JSON 协议在 iPhone 与 iPad 之间同步。早期的 macOS、Android 和 Windows 客户端已经移除，协议仍保持对它们写入数据的兼容。
 
 返回：[文档首页](index.md) · [产品范围](PRODUCT.md) · [设计规范](DESIGN.md) · [同步协议](SYNC_PROTOCOL.md)
 
@@ -9,16 +9,10 @@ Tempo 采用“三套客户端工程、一份同步协议、一个轻量服务�
 ```mermaid
 flowchart LR
   subgraph Clients[客户端]
-    IOS[iOS / SwiftUI Shell + OTA Content]
-    MAC[macOS / SwiftUI]
-    AND[Android / Flutter]
-    WIN[Windows / Flutter]
+    IOS[iPhone / iPad: SwiftUI Shell + OTA Content]
   end
 
   IOS -->|HTTPS + Bearer| PROXY
-  MAC -->|HTTPS + Bearer| PROXY
-  AND -->|HTTPS + Bearer| PROXY
-  WIN -->|HTTPS + Bearer| PROXY
 
   subgraph Server[自托管服务器]
     PROXY[Nginx / Caddy / 1Panel]
@@ -36,9 +30,6 @@ flowchart LR
 | 平台 | 目录 | UI 技术 | 本地状态管理 | 安全存储 |
 | --- | --- | --- | --- | --- |
 | iOS | `apps/apple` + `apps/ios-runtime` | SwiftUI、React Native、WidgetKit、ActivityKit | `AppStore` | Keychain |
-| macOS | `apps/apple` | SwiftUI | `AppStore` | Keychain |
-| Android | `apps/android` | Flutter | `AppProvider` | Hive / SharedPreferences |
-| Windows | `apps/flutter` | Flutter、托盘与窗口插件 | `TaskController` | `flutter_secure_storage` |
 
 任务数据使用平台应用数据目录中的 JSON 文件。主题、模块顺序等设备偏好留在本机；任务、番茄钟和 RSS 阅读状态进入同步文档。
 
@@ -95,7 +86,7 @@ Docker 默认以非 root 用户运行，根文件系统只读，移除 Linux cap
 客户端支持两种模式：
 
 1. **自托管代理**：客户端使用同步地址与同步密钥调用 `/v1/ai`，模型密钥只存在服务器 `.env`。
-2. **客户端直连**：iOS/macOS 直接调用 OpenAI、DeepSeek 或兼容 Chat Completions 接口，API Key 写入 Keychain。
+2. **客户端直连**：iOS 直接调用 OpenAI、DeepSeek 或兼容 Chat Completions 接口，API Key 写入 Keychain。
 
 服务端和客户端都提供内置默认提示词；用户只需选择连接方式、填写必要凭据并测试连接。AI 失败不会影响任务、本地 RSS 或同步功能。
 
@@ -103,23 +94,17 @@ Docker 默认以非 root 用户运行，根文件系统只读，移除 Linux cap
 
 ```mermaid
 flowchart LR
-  PUSH[推送 main] --> PATH[识别受影响平台]
+  PUSH[推送 main] --> PATH[识别受影响范围]
   PUSH --> OTA[iOS OTA 内容验证]
   PATH -->|iOS 变化| IOS[iOS 构建]
-  PATH -->|macOS 变化| MAC[macOS 构建]
-  PATH -->|Android 变化| AND[Android 构建]
-  PATH -->|Windows 变化| WIN[Windows 构建]
   PATH -->|服务端变化| DOCKER[Docker 镜像]
   IOS --> RELEASE[GitHub Release]
-  MAC --> RELEASE
-  AND --> RELEASE
-  WIN --> RELEASE
   RELEASE --> SUM[SHA-256 + 来源证明]
-  SUM --> VERSION[四端版本元数据回写]
+  SUM --> VERSION[版本号回写 project.yml]
   OTA --> PRODUCTION[Production 内容更新]
 ```
 
-公开版本只使用 `x.y.z` 数字格式。一次发布只编译受影响的平台，其他平台不重复构建；客户端从 Release 列表中选择最近一个包含本平台资产的版本。TypeScript OTA 不改变安装包版本号。
+公开版本只使用 `x.y.z` 数字格式。只有 iOS 客户端或品牌资源变化时才编译新的 IPA，服务端变化只构建 Docker 镜像。版本号以 `apps/apple/project.yml` 的 `MARKETING_VERSION` 为准。TypeScript OTA 不改变安装包版本号。
 
 公开工作流只生成未签名 iOS IPA；个人证书不进入 GitHub Actions，真机包使用自己的本机签名流程安装。
 

@@ -22,8 +22,9 @@ or Chromium binary; set `CHROME` if it is not found automatically):
 node scripts/generate_brand_assets.mjs
 ```
 
-The dark master supplies Android, macOS and Windows application icons. iOS uses
-the light master by default and the dark master in its system dark icon slot.
+iOS uses the light master by default and the dark master in its system dark
+icon slot. `assets/tempo-icon.png` and `tempo-icon-light.png` are the 1024 px
+renders used by the README.
 
 The iOS launch animation (`apps/apple/iOS/TempoLaunchExperience.swift`) draws
 the same geometry natively: the ring is traced clockwise from 12 o'clock like a

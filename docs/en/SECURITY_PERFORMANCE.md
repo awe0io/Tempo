@@ -71,7 +71,7 @@ The service deliberately uses one token and one personal dataset, not multi-user
 - Repository secret scanning.
 - Dependency audit against the official npm registry and VitePress static build.
 - Go unit and HTTP API tests.
-- iOS/macOS compilation on GitHub macOS runners.
+- iOS compilation on GitHub macOS runners.
 - Physical iPhone checks for navigation reordering, sync recovery, and Reduce Motion.
 
 The last two require Apple build infrastructure and a physical device. They are complete only after both workflow and installation tests pass.

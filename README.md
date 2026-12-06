@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="apps/flutter/assets/branding/tempo-icon-master-black.png">
-    <img src="apps/flutter/assets/branding/tempo-icon-master-white.png" width="112" alt="Tempo 应用图标">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/tempo-icon.png">
+    <img src="assets/tempo-icon-light.png" width="112" alt="Tempo 应用图标">
   </picture>
 </p>
 
@@ -17,7 +17,7 @@
   <a href="https://github.com/awe0io/Tempo/issues">反馈问题</a>
 </p>
 
-Tempo 是一个安静的个人效率应用：把随手想到的事记进收集箱，在日历上安排今天，用番茄钟专注做完，空下来再读读订阅的文章。支持 iOS、macOS、Android 和 Windows。
+Tempo 是一个安静的个人效率应用：把随手想到的事记进收集箱，在日历上安排今天，用番茄钟专注做完，空下来再读读订阅的文章。目前专注做好 iPhone 和 iPad 版。
 
 **不需要注册账号，也不必先搭服务器。** 数据默认只存在你的设备上；需要多设备同步时，再连接自己部署的同步服务。
 
@@ -72,20 +72,11 @@ Tempo 是一个安静的个人效率应用：把随手想到的事记进收集�
 - **多端同步**：通过自己的服务器同步任务、专注状态和 RSS 阅读状态。
 - **贴合系统**：浅色与深色外观；iOS 支持简体中文和英语，并可通过小组件、锁屏实时活动和灵动岛查看专注状态。
 
-各平台的布局和可用功能有所不同，以对应客户端为准。
-
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/awe0io/Tempo/releases)，选择名称中带有自己平台的文件。
+Tempo 支持 iOS 17 及以上的 iPhone 和 iPad。前往 [GitHub Releases](https://github.com/awe0io/Tempo/releases) 下载以 `iOS-unsigned.ipa` 结尾的文件，用自己的签名方式安装，见 [iOS 安装说明](docs/IOS_PRIVATE_SIGNING.md)。
 
-| 平台 | 下载文件 | 安装方式 |
-| --- | --- | --- |
-| iPhone / iPad（iOS 17+） | 以 `iOS-unsigned.ipa` 结尾 | 使用自己的签名方式安装，见 [iOS 安装说明](docs/IOS_PRIVATE_SIGNING.md) |
-| Mac（macOS 15+） | `macOS` 的 `.dmg` 或便携 `.zip` | 打开磁盘映像或解压后安装 |
-| Android | 以 `Android.apk` 结尾 | 在系统中确认安装 |
-| Windows | `Windows-Setup.exe` 或 `Windows-Portable.zip` | 运行安装程序，或解压完整便携包 |
-
-不同平台可能分批更新。如果最新发布页没有你的平台，请在发布列表中查找最近一次包含它的版本。
+早期版本还提供过 macOS、Android 和 Windows 客户端，现已停止维护；它们的最后一个安装包仍保留在历史发布中。
 
 ## 开始使用
 
@@ -104,7 +95,7 @@ Tempo 是一个安静的个人效率应用：把随手想到的事记进收集�
 
 ## 获取更新
 
-在“设置 → 关于 Tempo”检查适合当前平台的新版本。iOS 的兼容页面更新会自动下载，并在下次重新启动应用时生效；原生功能更新仍需安装新版 IPA。
+在“设置 → 关于 Tempo”检查新版本。iOS 的兼容页面更新会自动下载，并在下次重新启动应用时生效；原生功能更新仍需安装新版 IPA。
 
 覆盖安装前请保留原来的签名方式和本地数据，不要为了更新先卸载应用。
 
@@ -115,8 +106,8 @@ Tempo 是一个安静的个人效率应用：把随手想到的事记进收集�
 - [iOS 安装与签名](docs/IOS_PRIVATE_SIGNING.md)
 - [报告问题或提出建议](https://github.com/awe0io/Tempo/issues)
 
-反馈时请附上平台、应用版本、复现步骤和必要截图，不要上传同步密钥、API 密钥或私人任务内容。
+反馈时请附上 iOS 版本、应用版本、复现步骤和必要截图，不要上传同步密钥、API 密钥或私人任务内容。
 
 ## 许可
 
-Tempo 采用 [GNU GPL v3](LICENSE)。第三方组件及 Android 所基于的 Flowtime 项目保留各自许可，详见 [第三方软件声明](THIRD_PARTY_NOTICES.md)。
+Tempo 采用 [GNU GPL v3](LICENSE)。第三方组件保留各自许可，详见 [第三方软件声明](THIRD_PARTY_NOTICES.md)。

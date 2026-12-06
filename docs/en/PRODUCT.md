@@ -8,7 +8,7 @@ Back to: [Documentation home](index.md) · [Design guidelines](DESIGN.md) · [Ar
 
 - Capture tasks, plan the day, focus, and read with a quiet, direct interface.
 - Complete local actions immediately. Network access and AI must not be prerequisites for basic features.
-- Share one data model and sync protocol across four platforms while retaining native platform behavior.
+- Get iPhone and iPad right first: one data model and sync protocol, making full use of native iOS capabilities.
 - Make self-hosting understandable and maintainable on a regular Docker server or in 1Panel.
 
 ## Current capabilities
@@ -22,19 +22,17 @@ Back to: [Documentation home](index.md) · [Design guidelines](DESIGN.md) · [Ar
 | RSS | Source folders, unread and saved articles, search, OPML, offline cache, reading progress, article view, translation, and AI summaries |
 | AI | Self-hosted proxy or direct compatible API; RSS summaries and translation, lightweight task planning, and connection tests |
 | Apple integration | Home Screen and Lock Screen widgets, Live Activities, Dynamic Island, Keychain, and App Groups |
-| Distribution | iOS IPA, macOS ZIP/DMG, Android APK, Windows ZIP/EXE, and Docker images |
+| Distribution | iOS IPA and the sync server Docker image |
 
 ## Platform roles
 
 - **iOS:** a native SwiftUI shell with React Native / TypeScript content, retaining native navigation, WidgetKit, and ActivityKit.
-- **macOS:** a SwiftUI desktop client with native windows and settings.
-- **Android:** a Flutter client for tasks, focus, sync, and basic settings.
-- **Windows:** a lightweight Flutter desktop client centered on a floating timer capsule, today's tasks, and tray actions.
+- **macOS, Android, Windows:** shipped in earlier releases; no longer maintained and removed from the repository.
 - **Web:** `todo.darker.one` provides usage and self-hosting guides, with development references in a separate section. It is not a browser-based task editor.
 
 ## Module rules
 
-iOS currently has four primary destinations: Inbox, Today, Tools, and Settings. Pomodoro and RSS open from Tools. Feature-module settings allow reordering the bottom navigation. Other clients use their own platform layouts; the iOS destination count does not describe every platform.
+iOS currently has four primary destinations: Inbox, Today, Tools, and Settings. Pomodoro and RSS open from Tools. Feature-module settings allow reordering the bottom navigation.
 
 ## Interaction principles
 
@@ -69,6 +67,5 @@ A feature is deliverable only when all of the following are true:
 
 - Offline use does not damage existing data.
 - Sync fields remain compatible with older clients.
-- Product semantics agree across iOS/macOS and Android/Windows.
 - Automated checks pass and the relevant package is available from GitHub Releases.
 - User instructions, deployment guidance, or protocol documentation have been updated as needed.

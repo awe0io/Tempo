@@ -1,6 +1,6 @@
 # Tempo system architecture
 
-Tempo uses three client projects, one sync protocol, and one lightweight server. iOS combines a native SwiftUI shell with React Native/TypeScript content, while macOS remains SwiftUI. Android uses a separate Flowtime-derived Flutter project; Windows retains its own Flutter project. All clients share the Go server's JSON protocol.
+Tempo uses one iOS client, one sync protocol, and one lightweight server. iOS combines a native SwiftUI shell with React Native/TypeScript content and syncs between iPhone and iPad through the Go server's JSON protocol. The earlier macOS, Android, and Windows clients have been removed; the protocol still accepts data they wrote.
 
 Back to: [Documentation home](index.md) · [Product scope](PRODUCT.md) · [Design guidelines](DESIGN.md) · [Sync protocol](SYNC_PROTOCOL.md)
 
@@ -10,15 +10,9 @@ Back to: [Documentation home](index.md) · [Product scope](PRODUCT.md) · [Desig
 flowchart LR
   subgraph Clients[Clients]
     IOS[iOS / SwiftUI Shell + OTA Content]
-    MAC[macOS / SwiftUI]
-    AND[Android / Flutter]
-    WIN[Windows / Flutter]
   end
 
   IOS -->|HTTPS + Bearer| PROXY
-  MAC -->|HTTPS + Bearer| PROXY
-  AND -->|HTTPS + Bearer| PROXY
-  WIN -->|HTTPS + Bearer| PROXY
 
   subgraph Server[Self-hosted server]
     PROXY[Nginx / Caddy / 1Panel]
@@ -36,9 +30,6 @@ flowchart LR
 | Platform | Directory | UI technology | Local state | Secure storage |
 | --- | --- | --- | --- | --- |
 | iOS | `apps/apple` + `apps/ios-runtime` | SwiftUI, React Native, WidgetKit, ActivityKit | `AppStore` | Keychain |
-| macOS | `apps/apple` | SwiftUI | `AppStore` | Keychain |
-| Android | `apps/android` | Flutter | `AppProvider` | Hive / SharedPreferences |
-| Windows | `apps/flutter` | Flutter, tray and window plugins | `TaskController` | `flutter_secure_storage` |
 
 Tasks use JSON files in the platform's app-data directory. Device preferences such as appearance and module order remain local; tasks, Pomodoro, and RSS reading state enter the sync document.
 
@@ -95,7 +86,7 @@ Docker defaults to a non-root user, a read-only root filesystem, dropped Linux c
 Clients support two modes:
 
 1. **Self-hosted proxy:** the client calls `/v1/ai` using the sync address and token. Model credentials exist only in the server's `.env`.
-2. **Direct client connection:** iOS/macOS call OpenAI, DeepSeek, or a compatible Chat Completions API directly, storing the API key in Keychain.
+2. **Direct client connection:** iOS calls OpenAI, DeepSeek, or a compatible Chat Completions API directly, storing the API key in Keychain.
 
 Both server and client include default prompts. Users choose a connection mode, provide the required credentials, and test the connection. AI failure does not affect tasks, local RSS, or sync.
 
@@ -103,23 +94,17 @@ Both server and client include default prompts. Users choose a connection mode, 
 
 ```mermaid
 flowchart LR
-  PUSH[Push to main] --> PATH[Identify affected platforms]
+  PUSH[Push to main] --> PATH[Identify affected areas]
   PUSH --> OTA[iOS OTA content validation]
   PATH -->|iOS change| IOS[iOS build]
-  PATH -->|macOS change| MAC[macOS build]
-  PATH -->|Android change| AND[Android build]
-  PATH -->|Windows change| WIN[Windows build]
   PATH -->|Server change| DOCKER[Docker image]
   IOS --> RELEASE[GitHub Release]
-  MAC --> RELEASE
-  AND --> RELEASE
-  WIN --> RELEASE
   RELEASE --> SUM[SHA-256 + provenance]
-  SUM --> VERSION[Write back four-platform version metadata]
+  SUM --> VERSION[Write the version back to project.yml]
   OTA --> PRODUCTION[Production content update]
 ```
 
-Public versions use only numeric `x.y.z` formatting. A release compiles affected platforms only; other platforms are not rebuilt. Clients select the most recent release containing their platform's assets. TypeScript OTA updates do not change the installed package version.
+Public versions use only numeric `x.y.z` formatting. A new IPA is built only when the iOS client or brand assets change; server changes build only the Docker image. The version comes from `MARKETING_VERSION` in `apps/apple/project.yml`. TypeScript OTA updates do not change the installed package version.
 
 Public workflows generate unsigned iOS IPAs only. Personal certificates do not enter GitHub Actions; device installations use your own local signing process.
 

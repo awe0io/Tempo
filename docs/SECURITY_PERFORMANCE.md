@@ -73,7 +73,7 @@ Tempo同步服务有意采用单令牌、单个人数据集，不是多用户租
 - 仓库敏感信息扫描；
 - npm 官方源依赖审计与 VitePress 静态构建；
 - Go 单元测试与 HTTP API 测试；
-- GitHub macOS Runner 上的 iOS/macOS 编译；
+- GitHub macOS Runner 上的 iOS 编译；
 - iPhone 真机验证五项导航排序、同步恢复和减少动态效果。
 
 最后两项依赖 Apple 构建环境与真机，只有工作流和安装测试通过后才算完成。

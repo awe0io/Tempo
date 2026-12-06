@@ -12,7 +12,10 @@ on:
       - apps/apple/iOS/**
       - apps/apple/Shared/**
       - apps/apple/Tests/Screenshots/**
-      - apps/flutter/ios/Runner/Assets.xcassets/**
+      - apps/apple/Resources/**
+      - apps/apple/Widgets/**
+      - apps/apple/ActivityShared/**
+      - apps/apple/project.yml
       - assets/branding/**
       - .github/workflows/screenshots.yml
 

@@ -1,6 +1,6 @@
 # 第三方软件声明
 
-TEMPO 的当前依赖与版本以各客户端的锁文件为准。Android 客户端基于 FelixZoe/flowtime 的 MIT 许可源码，许可原文保存在 `apps/android/FLOWTIME_LICENSE`。
+TEMPO 的当前依赖与版本以 `apps/ios-runtime/package-lock.json` 和 `services/sync/go.sum` 为准。
 
 各依赖版权归原作者所有，具体条款以对应仓库与锁文件中的许可信息为准。
 
