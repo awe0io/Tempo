@@ -85,7 +85,7 @@ Run `npm run build` before submitting. Keep every Chinese page and its English c
 ## Icons and screenshots
 
 - The icon's only sources are `assets/branding/tempo-icon-dark.svg` and `tempo-icon-light.svg`. After changing them, run `node scripts/generate_brand_assets.mjs`; every platform size is rendered straight from vector (needs Chrome or Chromium).
-- The iOS screenshots in the README come from the `iOS Screenshots` workflow. It installs the app in a macOS simulator, writes the demo data from `apps/apple/Tests/Screenshots/seed.mjs`, opens each screen through `tempo://` deep links, captures Chinese and English in light and dark, and commits the result to `docs/screenshots/ios`. It runs on pull requests that change the iOS interface, and can be started by hand from the Actions page.
+- The iOS screenshots in the README come from the `ios-screenshots` job of the Build and Release workflow. It reuses the runtime package `apple-runtime` built in the same run, installs the app in a macOS simulator, writes the demo data from `apps/apple/Tests/Screenshots/seed.mjs`, opens each screen through `tempo://` deep links, captures Chinese and English in light and dark, and commits the result to `docs/screenshots/ios` on the pull request branch. It runs on pull requests that change iOS; to run it by hand, start Build and Release on a branch other than main with platform `ios`.
 
 ## Releases
 
