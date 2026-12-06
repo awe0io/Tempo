@@ -51,7 +51,9 @@ private struct TempoStartupView: View {
   @State private var showingLaunchExperience = true
   @State private var contentVisibility = 0.0
   @State private var runtimeReady = false
-  @State private var selection = AppTab.today
+  // `-TempoInitialTab <tab>` opens a tab directly. The screenshot script
+  // uses it: tempo:// links from simctl stop at an "Open in Tempo?" prompt.
+  @State private var selection = AppTab(destination: UserDefaults.standard.string(forKey: "TempoInitialTab"))
   @AppStorage(TempoPreferenceKey.appearance) private var appearance = "system"
 
   var body: some View {
@@ -85,15 +87,7 @@ private struct TempoStartupView: View {
     }
     // Cold-launch URLs may arrive before services/content are mounted.
     .onOpenURL { url in
-      switch url.host {
-      case "today": selection = .today
-      case "inbox": selection = .inbox
-      case "pomodoro": selection = .pomodoro
-      case "rss": selection = .rss
-      case "tools": selection = .tools
-      case "settings": selection = .settings
-      default: selection = .today
-      }
+      selection = AppTab(destination: url.host)
     }
     .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
   }
@@ -369,5 +363,19 @@ private struct TempoNativeTabBar: UIViewRepresentable {
       shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool { true }
 
+  }
+}
+
+private extension AppTab {
+  /// The tab a tempo:// host or launch argument names; Today otherwise.
+  init(destination: String?) {
+    switch destination {
+    case "inbox": self = .inbox
+    case "pomodoro": self = .pomodoro
+    case "rss": self = .rss
+    case "tools": self = .tools
+    case "settings": self = .settings
+    default: self = .today
+    }
   }
 }
