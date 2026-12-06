@@ -3,7 +3,6 @@ import Foundation
 import SwiftUI
 import SafariServices
 import UniformTypeIdentifiers
-import UserNotifications
 
 struct RSSFolder: Codable, Identifiable, Hashable {
   var id: String
@@ -21,8 +20,6 @@ struct RSSSubscription: Codable, Identifiable, Hashable {
   var lastFetchedAt: Date?
   var folderID: String?
   var iconURL: String?
-  var notificationsEnabled: Bool?
-  var notificationKeywords: [String]?
   var lastError: String?
   var updatedAt: Date?
 }
@@ -62,22 +59,6 @@ private struct RSSParsedItem {
   var author: String?
   var publishedAt: Date?
   var content: String
-}
-
-enum RSSArticleFilter: String, CaseIterable, Identifiable {
-  case unread
-  case all
-  case starred
-
-  var id: String { rawValue }
-
-  var title: String {
-    switch self {
-    case .unread: TempoL10n.string("未读")
-    case .all: TempoL10n.string("全部")
-    case .starred: TempoL10n.string("收藏")
-    }
-  }
 }
 
 struct RSSArticleSyncState: Codable, Hashable {
@@ -151,10 +132,6 @@ final class RSSStore: ObservableObject {
 
   var unreadCount: Int { articles.lazy.filter { !$0.isRead }.count }
 
-  var cacheSizeBytes: Int {
-    (try? TempoCoding.encoder.encode(articles).count) ?? 0
-  }
-
   func unreadCount(for feedID: String?) -> Int {
     articles.lazy.filter { article in
       !article.isRead && (feedID == nil || article.feedID == feedID)
@@ -192,8 +169,6 @@ final class RSSStore: ObservableObject {
         lastFetchedAt: now,
         folderID: nil,
         iconURL: document.siteURL.flatMap { RSSStore.faviconURL(for: $0) },
-        notificationsEnabled: false,
-        notificationKeywords: [],
         lastError: nil,
         updatedAt: now
       )
@@ -219,8 +194,7 @@ final class RSSStore: ObservableObject {
       do {
         let document = try await client.loadFeed(from: url)
         let now = Date()
-        let newArticles = merge(document.items, into: subscription, fetchedAt: now)
-        scheduleNewArticleNotification(newArticles, for: subscription)
+        merge(document.items, into: subscription, fetchedAt: now)
         if let index = subscriptions.firstIndex(where: { $0.id == subscription.id }) {
           subscriptions[index].title = document.title
           subscriptions[index].siteURL = document.siteURL
@@ -268,13 +242,6 @@ final class RSSStore: ObservableObject {
     cloudStateChanged()
   }
 
-  func setReadingProgress(_ progress: Double, articleID: String) {
-    guard let index = articles.firstIndex(where: { $0.id == articleID }) else { return }
-    articles[index].readingProgress = min(1, max(0, progress))
-    persist()
-    cloudStateChanged()
-  }
-
   func markAllRead(feedID: String? = nil) {
     for index in articles.indices where feedID == nil || articles[index].feedID == feedID {
       articles[index].isRead = true
@@ -291,12 +258,6 @@ final class RSSStore: ObservableObject {
     cloudStateChanged()
   }
 
-  func clearReadCache() {
-    articles.removeAll { $0.isRead && !$0.isStarred }
-    persist()
-    cloudStateChanged()
-  }
-
   func createFolder(title: String) {
     let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !clean.isEmpty,
@@ -309,117 +270,12 @@ final class RSSStore: ObservableObject {
     cloudStateChanged()
   }
 
-  func deleteFolder(_ folder: RSSFolder) {
-    folders.removeAll { $0.id == folder.id }
-    for index in subscriptions.indices where subscriptions[index].folderID == folder.id {
-      subscriptions[index].folderID = nil
-      subscriptions[index].updatedAt = .now
-    }
-    persist()
-    cloudStateChanged()
-  }
-
   func move(_ subscription: RSSSubscription, to folderID: String?) {
     guard let index = subscriptions.firstIndex(where: { $0.id == subscription.id }) else { return }
     subscriptions[index].folderID = folderID
     subscriptions[index].updatedAt = .now
     persist()
     cloudStateChanged()
-  }
-
-  func updateNotificationSettings(
-    for subscription: RSSSubscription,
-    enabled: Bool,
-    keywords: [String]
-  ) async -> Bool {
-    guard let index = subscriptions.firstIndex(where: { $0.id == subscription.id }) else { return false }
-    if enabled {
-      let center = UNUserNotificationCenter.current()
-      let settings = await center.notificationSettings()
-      var allowed = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
-      if settings.authorizationStatus == .notDetermined {
-        await TempoPermissionGate.shared.waitUntilAppReady()
-        allowed = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-      }
-      guard allowed else { return false }
-    }
-    subscriptions[index].notificationsEnabled = enabled
-    subscriptions[index].notificationKeywords = keywords
-    subscriptions[index].updatedAt = .now
-    persist()
-    cloudStateChanged()
-    return true
-  }
-
-  func filteredArticles(
-    filter: RSSArticleFilter,
-    query: String,
-    feedID: String?,
-    folderID: String?
-  ) -> [RSSArticle] {
-    let cleanQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    let folderFeedIDs = folderID.map { id in
-      Set(subscriptions.lazy.filter { $0.folderID == id }.map(\.id))
-    }
-    let matches = articles.filter { article in
-      if let feedID, article.feedID != feedID { return false }
-      if let folderFeedIDs, !folderFeedIDs.contains(article.feedID) { return false }
-      switch filter {
-      case .unread where article.isRead: return false
-      case .starred where !article.isStarred: return false
-      default: break
-      }
-      guard !cleanQuery.isEmpty else { return true }
-      return [article.title, article.summary, article.feedTitle, article.author ?? ""]
-        .contains { $0.localizedCaseInsensitiveContains(cleanQuery) }
-    }
-    var seen = Set<String>()
-    return matches.filter { article in
-      let key = article.link.isEmpty ? article.title.lowercased() : article.link.lowercased()
-      return seen.insert(key).inserted
-    }
-  }
-
-  func exportOPML() -> String {
-    let outlines = subscriptions.map { subscription in
-      let title = xmlEscaped(subscription.title)
-      let feedURL = xmlEscaped(subscription.feedURL)
-      let siteURL = subscription.siteURL.map(xmlEscaped) ?? ""
-      return "    <outline type=\"rss\" text=\"\(title)\" title=\"\(title)\" xmlUrl=\"\(feedURL)\" htmlUrl=\"\(siteURL)\"/>"
-    }.joined(separator: "\n")
-    return """
-    <?xml version="1.0" encoding="UTF-8"?>
-    <opml version="2.0">
-      <head><title>Tempo RSS 订阅</title></head>
-      <body>
-    \(outlines)
-      </body>
-    </opml>
-    """
-  }
-
-  func importOPML(_ data: Data) async -> Int {
-    guard let text = String(data: data, encoding: .utf8),
-          let regex = try? NSRegularExpression(
-            pattern: #"xmlUrl\s*=\s*[\"']([^\"']+)[\"']"#,
-            options: [.caseInsensitive]
-          )
-    else { return 0 }
-    let range = NSRange(text.startIndex..., in: text)
-    let addresses = regex.matches(in: text, range: range).compactMap { match -> String? in
-      guard let valueRange = Range(match.range(at: 1), in: text) else { return nil }
-      return String(text[valueRange])
-        .replacingOccurrences(of: "&amp;", with: "&")
-        .replacingOccurrences(of: "&quot;", with: "\"")
-    }
-    var imported = 0
-    for address in addresses where !subscriptions.contains(where: { $0.feedURL == address }) {
-      do {
-        try await addSubscription(address)
-        imported += 1
-      } catch { continue }
-    }
-    return imported
   }
 
   @discardableResult
@@ -571,40 +427,6 @@ final class RSSStore: ObservableObject {
     return components.url?.absoluteString
   }
 
-  private func xmlEscaped(_ value: String) -> String {
-    value
-      .replacingOccurrences(of: "&", with: "&amp;")
-      .replacingOccurrences(of: "\"", with: "&quot;")
-      .replacingOccurrences(of: "<", with: "&lt;")
-      .replacingOccurrences(of: ">", with: "&gt;")
-  }
-
-  private func scheduleNewArticleNotification(
-    _ newArticles: [RSSArticle],
-    for subscription: RSSSubscription
-  ) {
-    guard subscription.notificationsEnabled == true, !newArticles.isEmpty else { return }
-    let keywords = subscription.notificationKeywords ?? []
-    let matching = keywords.isEmpty ? newArticles : newArticles.filter { article in
-      keywords.contains { keyword in
-        article.title.localizedCaseInsensitiveContains(keyword)
-          || article.summary.localizedCaseInsensitiveContains(keyword)
-      }
-    }
-    guard let newest = matching.first else { return }
-
-    let content = UNMutableNotificationContent()
-    content.title = subscription.title
-    content.body = matching.count == 1 ? newest.title : "有 \(matching.count) 篇新文章，最新：\(newest.title)"
-    content.sound = .default
-    content.userInfo = ["url": newest.link]
-    let request = UNNotificationRequest(
-      identifier: "rss.\(subscription.id).\(Int(Date().timeIntervalSince1970))",
-      content: content,
-      trigger: nil
-    )
-    UNUserNotificationCenter.current().add(request)
-  }
 }
 
 private struct RSSClient {

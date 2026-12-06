@@ -33,7 +33,7 @@ Back to: [Documentation home](index.md) · [Architecture](ARCHITECTURE.md) · [D
 | --- | --- | --- | --- |
 | `GET` | `/health` | None | Check the process and data-directory writability |
 | `GET` | `/v1/ping` | Bearer token | Test the address and token without accessing data |
-| `POST` | `/v1/sync` | Bearer token | Merge and return tasks, Pomodoro, RSS, and migration-workspace state |
+| `POST` | `/v1/sync` | Bearer token | Merge and return tasks, Pomodoro, and RSS state |
 | `GET` | `/v1/changes?since=<revision>` | Bearer token | Wait up to 25 seconds for a revision change |
 | `POST` | `/v1/ai` | Bearer token | Optional RSS summary, translation, and task-planning proxy |
 | `POST` | `/v1/pairing/create` | Bearer token, local only | Generate a one-time invitation from the server terminal |
@@ -113,11 +113,6 @@ Example request:
     "folders": [],
     "articleStates": [],
     "updatedAt": "2026-08-28T08:30:00.000Z"
-  },
-  "workspace": {
-    "schema": 1,
-    "updatedAt": "2026-08-28T08:30:00.000Z",
-    "data": {}
   }
 }
 ```
@@ -144,11 +139,6 @@ The response contains the complete merged server state:
     "articleStates": [],
     "updatedAt": "2026-08-28T08:30:00.000Z"
   },
-  "workspace": {
-    "schema": 1,
-    "updatedAt": "2026-08-28T08:30:00.000Z",
-    "data": {}
-  },
   "serverTime": "2026-08-28T08:30:01.123Z",
   "revision": 1787905801123
 }
@@ -156,9 +146,8 @@ The response contains the complete merged server state:
 
 `deviceId` is 1–128 characters and is used only for log identification. The server interprets task `id`, `updatedAt`, and `deletedAt`, preserving all other fields as complete JSON. Clients can therefore add ordinary task fields without a server-code migration.
 
-Clients may omit unsupported `pomodoro`, `rss`, or `workspace` fields. The server retains existing documents instead of clearing them when an older client omits a field.
+Clients may omit `pomodoro` or `rss`. The server retains existing documents instead of clearing them when a request omits a field.
 
-`workspace` is a transitional document from the earlier Android client, kept only for compatibility with existing data. It also uses singleton LWW merging by `updatedAt`; `schema` rejects incompatible snapshots. Before applying a pulled snapshot, clients must fully parse it and back up local data. Any write failure must restore the backup. An empty response must never erase a device. Once Android's shared-task migration is complete, the field may remain for older clients, but its business semantics should not keep expanding.
 
 ## Merge rules
 

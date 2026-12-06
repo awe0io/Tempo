@@ -19,7 +19,7 @@ Back to: [Documentation home](index.md) · [Design guidelines](DESIGN.md) · [Ar
 | Calendar | Week view, continuous expansion to month view, date selection, and holidays |
 | Focus | Pomodoro countdown, count-up timer, custom durations and daily goals, automatic break cycles, annual heatmap, and focus statistics |
 | Sync | Automatic sync of tasks, Pomodoro, and RSS reading state; low-latency foreground change notifications and reconnection fallback |
-| RSS | Source folders, unread and saved articles, search, OPML, offline cache, reading progress, article view, translation, and AI summaries |
+| RSS | Source folders, unread and saved articles, search, offline cache, article view, translation, and AI summaries |
 | AI | Self-hosted proxy or direct compatible API; RSS summaries and translation, lightweight task planning, and connection tests |
 | Apple integration | Home Screen and Lock Screen widgets, Live Activities, Dynamic Island, Keychain, and App Groups |
 | Distribution | iOS IPA and the sync server Docker image |

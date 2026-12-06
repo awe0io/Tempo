@@ -143,7 +143,6 @@ private struct iOSRootView: View {
     }
     .onChange(of: showingLaunchExperience) { _, showing in
       guard !showing else { return }
-      Task { await TempoPermissionGate.shared.markAppReady() }
       checkForUpdates()
     }
     .onChange(of: selection) { _ in
