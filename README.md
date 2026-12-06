@@ -1,8 +1,13 @@
-<p align="center"><img src="apps/flutter/assets/branding/tempo-icon-master-black.png" width="112" alt="Tempo 应用图标"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/flutter/assets/branding/tempo-icon-master-black.png">
+    <img src="apps/flutter/assets/branding/tempo-icon-master-white.png" width="112" alt="Tempo 应用图标">
+  </picture>
+</p>
 
 <h1 align="center">Tempo</h1>
 
-<p align="center">记录待办，安排今天，专注当下。</p>
+<p align="center">待办、日历、专注和阅读，按你自己的节奏。</p>
 
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
@@ -12,18 +17,60 @@
   <a href="https://github.com/awe0bit/Tempo/issues">反馈问题</a>
 </p>
 
-Tempo 把待办、日历、专注计时和 RSS 阅读放在一起，支持 iOS、macOS、Android 和 Windows。
+Tempo 是一个安静的个人效率应用：把随手想到的事记进收集箱，在日历上安排今天，用番茄钟专注做完，空下来再读读订阅的文章。支持 iOS、macOS、Android 和 Windows。
 
-**不需要注册账号，也不必先搭服务器。** 可以先在本机使用，需要多设备同步时，再连接自己的同步服务。
+**不需要注册账号，也不必先搭服务器。** 数据默认只存在你的设备上；需要多设备同步时，再连接自己部署的同步服务。
+
+<table>
+  <tr>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/zh/dark/today.png">
+        <img src="docs/screenshots/ios/zh/light/today.png" width="180" alt="iOS 界面：今天">
+      </picture>
+      <br><sub>今天</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/zh/dark/inbox.png">
+        <img src="docs/screenshots/ios/zh/light/inbox.png" width="180" alt="iOS 界面：收集箱">
+      </picture>
+      <br><sub>收集箱</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/zh/dark/pomodoro.png">
+        <img src="docs/screenshots/ios/zh/light/pomodoro.png" width="180" alt="iOS 界面：专注">
+      </picture>
+      <br><sub>专注</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/zh/dark/rss.png">
+        <img src="docs/screenshots/ios/zh/light/rss.png" width="180" alt="iOS 界面：阅读">
+      </picture>
+      <br><sub>阅读</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/zh/dark/settings.png">
+        <img src="docs/screenshots/ios/zh/light/settings.png" width="180" alt="iOS 界面：设置">
+      </picture>
+      <br><sub>设置</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>iOS 界面截图，会跟随你的系统深浅色切换。截图由 CI 在模拟器中自动生成。</sub></p>
 
 ## 可以做什么
 
-- **随手记录**：把想到的事情放进收集箱，再安排日期、补充备注或标记完成。
-- **安排今天**：结合日历查看当天任务，在周视图与月视图之间切换。
-- **专注计时**：使用番茄钟或正计时，调整专注时长和每日目标，查看专注记录。
+- **随手记录**：把想到的事情放进收集箱，再安排日期、补充备注、标记优先级或完成。
+- **安排今天**：结合日历查看当天任务，逾期未完成的事单独列出，不会悄悄消失。
+- **专注计时**：使用番茄钟或正计时，设定每日目标，查看一周的专注趋势。
 - **集中阅读**：订阅 RSS 来源，筛选、搜索和阅读文章；配置 AI 后可生成摘要、翻译正文。
 - **多端同步**：通过自己的服务器同步任务、专注状态和 RSS 阅读状态。
-- **按习惯使用**：切换浅色或深色外观；iOS 支持简体中文和英语，并可通过小组件、锁屏实时活动和灵动岛查看专注状态。
+- **贴合系统**：浅色与深色外观；iOS 支持简体中文和英语，并可通过小组件、锁屏实时活动和灵动岛查看专注状态。
 
 各平台的布局和可用功能有所不同，以对应客户端为准。
 

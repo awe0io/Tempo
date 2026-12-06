@@ -82,6 +82,11 @@ npm run dev
 
 提交前运行 `npm run build`，检查 Markdown 链接和站点构建。每篇中文页面与英文译文、导航和文内链接必须同步更新。构建会拒绝缺失译文的页面，避免语言切换指向不存在的地址。
 
+## 图标与截图
+
+- 图标的唯一来源是 `assets/branding/tempo-icon-dark.svg` 和 `tempo-icon-light.svg`。修改后运行 `node scripts/generate_brand_assets.mjs`，各平台尺寸都直接从矢量渲染（需要 Chrome 或 Chromium）。
+- README 中的 iOS 截图由 `iOS Screenshots` 工作流生成：在 macOS 模拟器中安装应用，写入 `apps/apple/Tests/Screenshots/seed.mjs` 的演示数据，通过 `tempo://` 深链接打开各页面，中英文、深浅色各截一套，并提交到 `docs/screenshots/ios`。改动 iOS 界面的 PR 会自动运行，也可以在 Actions 页面手动运行。
+
 ## 发布与更新边界
 
 - `build-release.yml`：按改动路径选择平台构建；公开安装包使用数字版本，成功发布后回写版本元数据。

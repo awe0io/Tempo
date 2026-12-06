@@ -1,8 +1,13 @@
-<p align="center"><img src="apps/flutter/assets/branding/tempo-icon-master-black.png" width="112" alt="Tempo app icon"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/flutter/assets/branding/tempo-icon-master-black.png">
+    <img src="apps/flutter/assets/branding/tempo-icon-master-white.png" width="112" alt="Tempo app icon">
+  </picture>
+</p>
 
 <h1 align="center">Tempo</h1>
 
-<p align="center">Capture tasks. Plan your day. Make time to focus.</p>
+<p align="center">Tasks, calendar, focus and reading, at your own tempo.</p>
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
@@ -12,18 +17,60 @@
   <a href="https://github.com/awe0bit/Tempo/issues">Feedback</a>
 </p>
 
-Tempo brings tasks, a calendar, focus timers, and RSS reading together in a personal app for iOS, macOS, Android, and Windows.
+Tempo is a calm personal productivity app. Drop whatever comes to mind into the Inbox, plan today on the calendar, finish it with a focus timer, and catch up on your feeds when you have a moment. It runs on iOS, macOS, Android, and Windows.
 
-**No account or server is required to get started.** Use it on one device first, then connect your own sync server when you need multiple devices.
+**No account or server is required to get started.** Your data stays on your device by default; connect a sync server you host yourself when you want more than one device.
+
+<table>
+  <tr>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/en/dark/today.png">
+        <img src="docs/screenshots/ios/en/light/today.png" width="180" alt="iOS screen: Today">
+      </picture>
+      <br><sub>Today</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/en/dark/inbox.png">
+        <img src="docs/screenshots/ios/en/light/inbox.png" width="180" alt="iOS screen: Inbox">
+      </picture>
+      <br><sub>Inbox</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/en/dark/pomodoro.png">
+        <img src="docs/screenshots/ios/en/light/pomodoro.png" width="180" alt="iOS screen: Focus">
+      </picture>
+      <br><sub>Focus</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/en/dark/rss.png">
+        <img src="docs/screenshots/ios/en/light/rss.png" width="180" alt="iOS screen: Reading">
+      </picture>
+      <br><sub>Reading</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/en/dark/settings.png">
+        <img src="docs/screenshots/ios/en/light/settings.png" width="180" alt="iOS screen: Settings">
+      </picture>
+      <br><sub>Settings</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>iOS screenshots follow your light or dark appearance. CI captures them automatically in the simulator.</sub></p>
 
 ## What you can do
 
-- **Capture tasks:** keep ideas in your Inbox, then add dates, notes, or mark them complete.
-- **Plan your day:** view tasks alongside the calendar and switch between week and month views.
-- **Focus:** use a Pomodoro or count-up timer, adjust session length and daily goals, and review your focus history.
+- **Capture tasks:** keep ideas in your Inbox, then add dates, notes, priority, or mark them complete.
+- **Plan your day:** view tasks alongside the calendar; overdue work gets its own list instead of quietly disappearing.
+- **Focus:** use a Pomodoro or count-up timer, set a daily goal, and see your focus trend for the week.
 - **Read in one place:** subscribe to RSS sources, filter, search, and read articles. Configure AI to summarize or translate them.
 - **Sync devices:** use your own server to sync tasks, focus state, and RSS reading state.
-- **Make it yours:** choose light or dark appearance. iOS supports Simplified Chinese and English, plus widgets, Lock Screen Live Activities, and Dynamic Island for focus status.
+- **Feel at home:** light and dark appearance. iOS supports Simplified Chinese and English, plus widgets, Lock Screen Live Activities, and Dynamic Island for focus status.
 
 Layouts and available features vary by platform.
 

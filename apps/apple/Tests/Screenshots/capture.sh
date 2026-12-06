@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Capture README screenshots of every main screen from a simulator build.
+#
+#   capture.sh <path/to/TEMPO.app> <output folder>
+#
+# For each language (zh, en) and appearance (light, dark) the app is installed
+# fresh, seeded with demo data, and opened on each screen through its tempo://
+# deep links. Output: <out>/<lang>/<appearance>/<screen>.png
+set -euo pipefail
+
+APP_PATH="$1"
+OUT="$2"
+BUNDLE_ID="one.darker.qingxu"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCREENS=(today inbox pomodoro rss settings)
+WIDTH="${SCREENSHOT_WIDTH:-590}"
+
+device_name="${SIMULATOR_NAME:-}"
+if [[ -z "$device_name" ]]; then
+  device_name="$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+devices = [d for runtime, items in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in items]
+names = [d["name"] for d in devices]
+for wanted in ("iPhone 17 Pro", "iPhone 16 Pro", "iPhone 17", "iPhone 16"):
+    if wanted in names:
+        print(wanted); break
+else:
+    print(next(n for n in names if n.startswith("iPhone")))
+')"
+fi
+echo "Using simulator: $device_name"
+xcrun simctl boot "$device_name" 2>/dev/null || true
+xcrun simctl bootstatus "$device_name" -b
+DEVICE="$device_name"
+
+xcrun simctl status_bar "$DEVICE" override \
+  --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+  --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+
+for lang in zh en; do
+  if [[ "$lang" == zh ]]; then languages="(zh-Hans)"; locale="zh_CN"; else languages="(en)"; locale="en_US"; fi
+  for appearance in light dark; do
+    echo "== $lang / $appearance"
+    xcrun simctl terminate "$DEVICE" "$BUNDLE_ID" 2>/dev/null || true
+    xcrun simctl uninstall "$DEVICE" "$BUNDLE_ID" 2>/dev/null || true
+    xcrun simctl install "$DEVICE" "$APP_PATH"
+    data="$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE_ID" data)"
+    node "$HERE/seed.mjs" "$lang" "$data/Documents/Qingxu"
+    xcrun simctl ui "$DEVICE" appearance "$appearance"
+
+    xcrun simctl launch "$DEVICE" "$BUNDLE_ID" -AppleLanguages "$languages" -AppleLocale "$locale"
+    # Launch animation, runtime start and first layout.
+    sleep 12
+
+    mkdir -p "$OUT/$lang/$appearance"
+    for screen in "${SCREENS[@]}"; do
+      xcrun simctl openurl "$DEVICE" "tempo://$screen"
+      sleep 3
+      file="$OUT/$lang/$appearance/$screen.png"
+      xcrun simctl io "$DEVICE" screenshot --type=png "$file"
+      sips --resampleWidth "$WIDTH" "$file" >/dev/null
+    done
+  done
+done
+
+xcrun simctl status_bar "$DEVICE" clear
+echo "Screenshots written to $OUT"
