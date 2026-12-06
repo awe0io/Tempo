@@ -369,6 +369,8 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+    outputs:
+      pushed_sha: ${{ steps.commit.outputs.pushed_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -415,6 +417,7 @@ jobs:
           path: docs/screenshots/ios
           retention-days: 14
       - name: Commit screenshots to the branch
+        id: commit
         run: |
           set -euo pipefail
           git add docs/screenshots/ios
@@ -426,6 +429,42 @@ jobs:
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
           git commit -m "docs: refresh iOS screenshots [skip ci]"
           git push origin "HEAD:${{ github.head_ref || github.ref_name }}"
+          echo "pushed_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  ci-gate:
+    # The one check that branch protection requires. Skipped jobs are fine;
+    # a failed or cancelled one blocks the merge. A push made with
+    # GITHUB_TOKEN starts no workflow, so the screenshot commit would never
+    # get this check: the gate copies its result onto that commit as a
+    # status of the same name, or auto-merge would wait forever.
+    if: always()
+    needs: [version, sync-server, apple-runtime, apple-ios, ios-screenshots]
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Check every job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "A required job ended as $result." >&2; exit 1 ;;
+            esac
+          done
+      - name: Pass the screenshot commit too
+        if: needs.ios-screenshots.outputs.pushed_sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.ios-screenshots.outputs.pushed_sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state=success \
+            -f context=ci-gate \
+            -f description="Screenshots only; checks passed on the commit before it" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   github-release:
     if: >-
