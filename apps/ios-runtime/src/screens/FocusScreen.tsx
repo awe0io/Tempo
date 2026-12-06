@@ -76,6 +76,16 @@ function ProgressRing({ theme, progress, size, label, children }: { theme: Tempo
   const stroke = 6;
   const ring = { width: size, height: size, borderRadius: half, borderWidth: stroke };
   const halfRing = [ring, styles.halfRing, { borderTopColor: theme.accent, borderRightColor: theme.accent }];
+  // The app icon's beat: a dot riding the leading edge of the progress, which
+  // also rounds the otherwise square end of the border-drawn arc.
+  const track = half - stroke / 2;
+  const radians = degrees * Math.PI / 180;
+  const beat = 16;
+  const beatHalo = 3;
+  const beatPosition = {
+    left: half + track * Math.sin(radians) - beat / 2 - beatHalo,
+    top: half - track * Math.cos(radians) - beat / 2 - beatHalo,
+  };
   return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }} style={[styles.ring, { width: size, height: size }]}>
     <View style={[ring, styles.ringTrack, { borderColor: theme.surfaceMuted }]} />
     <View style={[styles.ringClip, { left: half, width: half, height: size }]}>
@@ -84,6 +94,8 @@ function ProgressRing({ theme, progress, size, label, children }: { theme: Tempo
     <View style={[styles.ringClip, { left: 0, width: half, height: size }]}>
       <View style={[halfRing, { left: 0, transform: [{ rotate: `${45 + Math.max(0, degrees - 180)}deg` }] }]} />
     </View>
+    {clamped > 0 && clamped < 1 ? <View style={[styles.ringStartCap, { left: half - stroke / 2, width: stroke, height: stroke, borderRadius: stroke / 2, backgroundColor: theme.accent }]} /> : null}
+    <View style={[styles.beat, beatPosition, { width: beat + beatHalo * 2, height: beat + beatHalo * 2, borderRadius: beat / 2 + beatHalo, borderWidth: beatHalo, borderColor: theme.background, backgroundColor: theme.accent }]} />
     {children}
   </View>;
 }
@@ -144,9 +156,11 @@ const styles = StyleSheet.create({
   ringTrack: { position: 'absolute', top: 0, left: 0 },
   ringClip: { position: 'absolute', top: 0, overflow: 'hidden' },
   halfRing: { position: 'absolute', top: 0, borderColor: 'transparent' },
-  mode: { fontSize: 14, fontWeight: '600', letterSpacing: .1, marginBottom: 8 },
-  time: { fontWeight: '500', letterSpacing: -2.2, fontVariant: ['tabular-nums'] },
-  status: { fontSize: 14, marginTop: 5 },
+  ringStartCap: { position: 'absolute', top: 0 },
+  beat: { position: 'absolute' },
+  mode: { fontSize: 15, lineHeight: 20, fontWeight: '600', marginBottom: 6 },
+  time: { fontWeight: '300', letterSpacing: -1.6, fontVariant: ['tabular-nums'] },
+  status: { fontSize: 15, lineHeight: 20, marginTop: 6, fontVariant: ['tabular-nums'] },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   actionButton: { width: 136, height: 54, borderRadius: 27, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   actionLabel: { maxWidth: 88, fontSize: 14, fontWeight: '600' },
@@ -155,7 +169,7 @@ const styles = StyleSheet.create({
   buttonPressed: { opacity: .76, transform: [{ scale: .94 }] },
   stats: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 50 },
   timerSettingsBody: { flex: 1, paddingHorizontal: 18, paddingTop: 8 },
-  statsTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -.45, marginBottom: 16 },
+  statsTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.4, marginBottom: 16 },
   summaryCard: { borderRadius: radius.card, padding: 16 },
   summaryTop: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   summaryLabel: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
@@ -165,7 +179,7 @@ const styles = StyleSheet.create({
   totalValue: { fontSize: 18, lineHeight: 24, fontWeight: '600', marginTop: 3, fontVariant: ['tabular-nums'] },
   progressTrack: { height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 15 },
   progressFill: { height: 6, borderRadius: 3 },
-  sectionTitle: { fontSize: 13, lineHeight: 18, fontWeight: '500', marginTop: 22, marginBottom: 8, paddingHorizontal: 4 },
+  sectionTitle: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginTop: 24, marginBottom: 7, paddingHorizontal: 17 },
   trendCard: { height: 138, borderRadius: radius.card, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   trendColumn: { flex: 1, height: 118, alignItems: 'center', justifyContent: 'flex-end' },
   trendValue: { height: 18, fontSize: 11, lineHeight: 16, fontVariant: ['tabular-nums'] },
@@ -174,7 +188,7 @@ const styles = StyleSheet.create({
   dayLabel: { fontSize: 11, lineHeight: 16 },
   settingsGroup: { borderRadius: radius.card, overflow: 'hidden' },
   optionRow: { minHeight: 60, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  optionLabel: { fontSize: 16, lineHeight: 22, fontWeight: '500', flexShrink: 1 },
+  optionLabel: { fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2, flexShrink: 1 },
   optionControl: { flex: 1, minWidth: 168, maxWidth: 204 },
   settingDivider: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
 });

@@ -36,7 +36,7 @@ const styles = StyleSheet.create({
   row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 13, paddingRight: 15, paddingVertical: 6 },
   icon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', marginRight: 8 },
   copy: { flex: 1, minWidth: 0 },
-  title: { fontSize: 16.5, lineHeight: 22, fontWeight: '400', letterSpacing: -.18 },
-  detail: { fontSize: 12.5, lineHeight: 17, marginTop: 1 },
+  title: { fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },
+  detail: { fontSize: 13, lineHeight: 18, marginTop: 1 },
   chevron: { marginLeft: 8 },
 });

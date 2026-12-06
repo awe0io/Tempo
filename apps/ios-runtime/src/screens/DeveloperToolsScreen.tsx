@@ -152,12 +152,12 @@ function syncLabel(phase?: string, pending = 0) {
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: { paddingTop: 4, paddingBottom: 112 },
-  intro: { fontSize: 13.5, lineHeight: 19, marginHorizontal: 32, marginBottom: 14 },
+  intro: { fontSize: 13, lineHeight: 18, marginHorizontal: 32, marginBottom: 14 },
   progressBody: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 14 },
   progressHeader: { flexDirection: 'row', alignItems: 'center' },
   progressText: { flex: 1 },
   progressTitle: { fontSize: 16, lineHeight: 21, fontWeight: '600' },
-  progressDetail: { fontSize: 12.5, lineHeight: 18, marginTop: 2 },
+  progressDetail: { fontSize: 13, lineHeight: 18, marginTop: 2 },
   progressPercent: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'], marginLeft: 10 },
   progressStages: { flexDirection: 'row', gap: 1, height: 7, borderRadius: 4, overflow: 'hidden', marginTop: 16 },
   progressStage: { flex: 1, height: 7, overflow: 'hidden' },
@@ -167,6 +167,6 @@ const styles = StyleSheet.create({
   metricValue: { fontSize: 20, lineHeight: 25, fontWeight: '600', fontVariant: ['tabular-nums'] },
   metricLabel: { fontSize: 12, lineHeight: 16, marginTop: 2, textAlign: 'center' },
   metricVerticalDivider: { width: StyleSheet.hairlineWidth, marginVertical: 10 },
-  note: { fontSize: 12.5, lineHeight: 18, marginHorizontal: 30, marginTop: 2 },
-  versionMeta: { fontSize: 10.5, lineHeight: 15, textAlign: 'center', opacity: .62, marginHorizontal: 30, marginTop: 12 },
+  note: { fontSize: 13, lineHeight: 18, marginHorizontal: 30, marginTop: 2 },
+  versionMeta: { fontSize: 11, lineHeight: 15, textAlign: 'center', opacity: .62, marginHorizontal: 30, marginTop: 12 },
 });
