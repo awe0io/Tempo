@@ -74,12 +74,5 @@ render(masters.light, 160, at('docs/public/tempo-icon-light.png'));
 render(masters.light, 1024, at(`${catalog}/AppIcon.appiconset/Icon-App-1024x1024@1x.png`));
 render(masters.dark, 1024, at(`${catalog}/AppIcon.appiconset/Icon-App-1024x1024-dark.png`));
 
-// Static launch mark for anything that shows an image before the native
-// animation takes over.
-for (const [scale, size] of [['1x', 160], ['2x', 320], ['3x', 480]]) {
-  render(masters.dark, size, at(`${catalog}/TempoLaunchMark.imageset/TempoLaunchMark@${scale}.png`));
-  render(masters.light, size, at(`${catalog}/TempoLaunchMark.imageset/TempoLaunchMark-Light@${scale}.png`));
-}
-
 rmSync(work, { recursive: true, force: true });
 console.log(`Rendered ${counter} images with ${chrome}`);

@@ -115,8 +115,6 @@ const subscriptions = feeds.map(([title, feedURL, siteURL]) => ({
   createdAt: iso(created),
   // Fresh enough that the app skips its launch refresh and keeps this data.
   lastFetchedAt: iso(now),
-  notificationsEnabled: false,
-  notificationKeywords: [],
   updatedAt: iso(created),
 }));
 const articleCopy = zh ? [
