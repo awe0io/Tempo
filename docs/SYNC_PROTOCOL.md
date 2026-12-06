@@ -33,7 +33,7 @@
 | --- | --- | --- | --- |
 | `GET` | `/health` | 否 | 检查进程与数据目录可写性 |
 | `GET` | `/v1/ping` | 是 | 测试地址和密钥，不读写数据 |
-| `POST` | `/v1/sync` | 是 | 合并并返回任务、番茄钟、RSS 与迁移工作区状态 |
+| `POST` | `/v1/sync` | 是 | 合并并返回任务、番茄钟与 RSS 状态 |
 | `GET` | `/v1/changes?since=<revision>` | 是 | 等待修订号变化，最长 25 秒 |
 | `POST` | `/v1/ai` | 是 | 可选 RSS 摘要、翻译和任务规划代理 |
 | `POST` | `/v1/pairing/create` | 是，且仅本机 | 服务器终端生成一次性邀请 |
@@ -113,11 +113,6 @@ Content-Type: application/json
     "folders": [],
     "articleStates": [],
     "updatedAt": "2026-08-28T08:30:00.000Z"
-  },
-  "workspace": {
-    "schema": 1,
-    "updatedAt": "2026-08-28T08:30:00.000Z",
-    "data": {}
   }
 }
 ```
@@ -144,11 +139,6 @@ Content-Type: application/json
     "articleStates": [],
     "updatedAt": "2026-08-28T08:30:00.000Z"
   },
-  "workspace": {
-    "schema": 1,
-    "updatedAt": "2026-08-28T08:30:00.000Z",
-    "data": {}
-  },
   "serverTime": "2026-08-28T08:30:01.123Z",
   "revision": 1787905801123
 }
@@ -156,9 +146,8 @@ Content-Type: application/json
 
 `deviceId` 长度为 1–128 个字符，只用于日志识别。服务端解释任务的 `id`、`updatedAt` 与 `deletedAt`，其余字段作为完整 JSON 保存，因此客户端可以在不迁移服务端代码的情况下增加普通任务字段。
 
-客户端可以省略尚未支持的 `pomodoro`、`rss` 或 `workspace`。服务端会保留已有文档，不会因旧客户端缺少字段而清空数据。
+客户端可以省略 `pomodoro` 或 `rss`。服务端会保留已有文档，不会因请求缺少字段而清空数据。
 
-`workspace` 是 Android 完整替换共享任务模型期间使用的过渡文档。它同样按 `updatedAt` 做单例 LWW 合并，`schema` 用于拒绝不兼容快照。客户端拉取前必须先完整解析并备份本地数据；任何写入失败都要恢复备份，禁止用空响应清空设备。待 Android 完成共享任务模型迁移后，该字段可以保留用于兼容旧版本，但不应继续扩展业务语义。
 
 ## 合并规则
 
@@ -177,7 +166,7 @@ Content-Type: application/json
 番茄钟是单例 LWW 文档，同样比较 `updatedAt`。运行状态使用绝对 UTC `endsAt`；暂停或空闲时以 `remainingSeconds` 为权威值。
 
 - `phaseID`：每次开始、恢复或自动进入下一阶段时更新，防止系统实时活动复用上一阶段的倒计时视图。
-- `dailyFocusGoal`：1–24 的每日番茄目标，由 iOS、安卓和桌面端共享。
+- `dailyFocusGoal`：1–24 的每日番茄目标，在所有设备之间共享。
 - `focusHistory`：已完成或主动结束的专注记录；客户端据此计算当天进度与 GitHub 风格年度热力图。它不跟随文档整体 LWW，而是按记录 `id` 取并集（旧记录 `id` 为空时以 `endedAt` 加 `durationSeconds` 识别），按 `endedAt` 倒序保留最近 730 条。因此离线设备完成的专注，即使其计时状态被更新的文档覆盖，记录也会保留；服务端与客户端执行相同规则，重复提交不会改变修订号。
 
 新增字段保持向后兼容：旧客户端未发送这些字段时，服务端保留现有番茄文档；新客户端读取旧文档时使用默认目标 4，并生成本地阶段标识。

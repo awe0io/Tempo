@@ -4,7 +4,7 @@ Tempo combines tasks, a calendar, focus timers, and RSS reading. Start on one de
 
 ## First steps
 
-1. Install the package for your device from [GitHub Releases](https://github.com/awe0bit/Tempo/releases).
+1. Install the package for your device from [GitHub Releases](https://github.com/awe0io/Tempo/releases).
 2. Capture tasks in your Inbox and schedule them when you are ready.
 3. View tasks in Today. On iOS, Pomodoro and RSS are available under Tools.
 4. Adjust appearance, calendar options, and focus settings in Settings.
@@ -24,9 +24,9 @@ Basic tasks and timers do not require an account or server. Fetching articles, A
 
 ## Downloads and feedback
 
-Platforms may be updated separately. If the latest release does not include your platform, find its most recent package in the [release list](https://github.com/awe0bit/Tempo/releases).
+Tempo currently ships for iPhone and iPad only; packages are in the [release list](https://github.com/awe0io/Tempo/releases).
 
-For help, open a [GitHub issue](https://github.com/awe0bit/Tempo/issues) with your platform, app version, and steps to reproduce. Never include keys, signing files, or private content.
+For help, open a [GitHub issue](https://github.com/awe0io/Tempo/issues) with your iOS version, app version, and steps to reproduce. Never include keys, signing files, or private content.
 
 ## Contribute
 

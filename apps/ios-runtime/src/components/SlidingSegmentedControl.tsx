@@ -161,6 +161,6 @@ const styles = StyleSheet.create({
   indicator: { position: 'absolute', shadowColor: '#000000', shadowOpacity: .1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
   segment: { flex: 1, zIndex: 1 },
   segmentContent: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  label: { fontSize: 13.5, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  label: { fontSize: 13, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
   labelSelected: { fontWeight: '700' },
 });

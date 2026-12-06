@@ -2,7 +2,7 @@
 
 This page is for developers. Users only need the [app update instructions](../CONFIGURATION.md#data-and-updates).
 
-Tempo iOS combines a native SwiftUI shell with a React Native / TypeScript content layer embedded through Expo Brownfield. macOS retains a separate SwiftUI interface.
+Tempo iOS combines a native SwiftUI shell with a React Native / TypeScript content layer embedded through Expo Brownfield.
 
 ## Ownership boundaries
 

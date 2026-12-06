@@ -1,16 +1,11 @@
 node_modules/
 .expo/
 .expo-shared/
-__pycache__/
-*.pyc
-.next/
-out/
 dist/
 target/
-.dart_tool/
 build/
 artifacts/
-apps/ios/*.xcodeproj/
+apps/apple/*.xcodeproj/
 .DS_Store
 *.xcuserstate
 *.tsbuildinfo

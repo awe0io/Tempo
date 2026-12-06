@@ -95,4 +95,4 @@ Keep your app identity and signing setup for in-place updates. Do not uninstall 
 | Widgets or Dynamic Island are unavailable | System permissions and complete app/extension signing |
 | An update cannot replace the app | Compatible app identity and signing setup |
 
-For further help, open a [GitHub issue](https://github.com/awe0bit/Tempo/issues). Include your platform, version, and reproduction steps, but no keys or private content.
+For further help, open a [GitHub issue](https://github.com/awe0io/Tempo/issues). Include your platform, version, and reproduction steps, but no keys or private content.

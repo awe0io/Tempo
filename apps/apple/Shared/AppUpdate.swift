@@ -30,20 +30,8 @@ struct TempoRelease: Decodable, Identifiable, Equatable {
       $0.name.lowercased().contains("ios") && $0.name.lowercased().hasSuffix(".ipa")
     }
   }
-  var macOSAsset: Asset? {
-    assets.first {
-      let name = $0.name.lowercased()
-      return name.contains("macos") && (name.hasSuffix(".dmg") || name.hasSuffix(".zip"))
-    }
-  }
   var currentPlatformAsset: Asset? {
-    #if os(iOS)
     return iOSAsset
-    #elseif os(macOS)
-    return macOSAsset
-    #else
-    return nil
-    #endif
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -84,7 +72,7 @@ final class AppUpdateChecker: ObservableObject {
     state = .checking
     do {
       var request = URLRequest(
-        url: URL(string: "https://api.github.com/repos/awe0bit/TEMPO/releases?per_page=50")!
+        url: URL(string: "https://api.github.com/repos/awe0io/Tempo/releases?per_page=50")!
       )
       request.timeoutInterval = 15
       request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")

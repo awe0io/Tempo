@@ -1,4 +1,4 @@
-module github.com/FelixZoe/TEMPO/services/sync
+module github.com/awe0io/Tempo/services/sync
 
 go 1.23
 

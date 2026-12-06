@@ -31,7 +31,7 @@ These capabilities do not require App Store publication. Availability depends on
 
 For development on a personal device:
 
-1. Follow the [Apple client instructions](https://github.com/awe0bit/Tempo/blob/main/apps/apple/README.md) to generate the Expo Brownfield package and `apps/apple/TempoApple.xcodeproj`.
+1. Follow the [Apple client instructions](https://github.com/awe0io/Tempo/blob/main/apps/apple/README.md) to generate the Expo Brownfield package and `apps/apple/TempoApple.xcodeproj`.
 2. Select the same Team for `TempoiOS` and `TempoWidgets` in Xcode.
 3. Check that both Bundle IDs and the App Group have not been replaced with random values.
 4. Run on a physical device, or archive and export a package appropriate for your account.

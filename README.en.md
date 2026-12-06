@@ -1,44 +1,82 @@
-<p align="center"><img src="apps/flutter/assets/branding/tempo-icon-master-black.png" width="112" alt="Tempo app icon"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/tempo-icon.png">
+    <img src="assets/tempo-icon-light.png" width="112" alt="Tempo app icon">
+  </picture>
+</p>
 
 <h1 align="center">Tempo</h1>
 
-<p align="center">Capture tasks. Plan your day. Make time to focus.</p>
+<p align="center">Tasks, calendar, focus and reading, at your own tempo.</p>
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
 <p align="center">
-  <a href="https://github.com/awe0bit/Tempo/releases">Download</a> ·
+  <a href="https://github.com/awe0io/Tempo/releases">Download</a> ·
   <a href="https://todo.darker.one/en/">User guide</a> ·
-  <a href="https://github.com/awe0bit/Tempo/issues">Feedback</a>
+  <a href="https://github.com/awe0io/Tempo/issues">Feedback</a>
 </p>
 
-Tempo brings tasks, a calendar, focus timers, and RSS reading together in a personal app for iOS, macOS, Android, and Windows.
+Tempo is a calm personal productivity app. Drop whatever comes to mind into the Inbox, plan today on the calendar, finish it with a focus timer, and catch up on your feeds when you have a moment. Tempo is focused on iPhone and iPad.
 
-**No account or server is required to get started.** Use it on one device first, then connect your own sync server when you need multiple devices.
+**No account or server is required to get started.** Your data stays on your device by default; connect a sync server you host yourself when you want more than one device.
+
+<table>
+  <tr>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/en/dark/today.png">
+        <img src="docs/screenshots/ios/en/light/today.png" width="180" alt="iOS screen: Today">
+      </picture>
+      <br><sub>Today</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/en/dark/inbox.png">
+        <img src="docs/screenshots/ios/en/light/inbox.png" width="180" alt="iOS screen: Inbox">
+      </picture>
+      <br><sub>Inbox</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/en/dark/pomodoro.png">
+        <img src="docs/screenshots/ios/en/light/pomodoro.png" width="180" alt="iOS screen: Focus">
+      </picture>
+      <br><sub>Focus</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/en/dark/rss.png">
+        <img src="docs/screenshots/ios/en/light/rss.png" width="180" alt="iOS screen: Reading">
+      </picture>
+      <br><sub>Reading</sub>
+    </td>
+    <td align="center" width="20%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ios/en/dark/settings.png">
+        <img src="docs/screenshots/ios/en/light/settings.png" width="180" alt="iOS screen: Settings">
+      </picture>
+      <br><sub>Settings</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>iOS screenshots follow your light or dark appearance. CI captures them automatically in the simulator.</sub></p>
 
 ## What you can do
 
-- **Capture tasks:** keep ideas in your Inbox, then add dates, notes, or mark them complete.
-- **Plan your day:** view tasks alongside the calendar and switch between week and month views.
-- **Focus:** use a Pomodoro or count-up timer, adjust session length and daily goals, and review your focus history.
+- **Capture tasks:** keep ideas in your Inbox, then add dates, notes, priority, or mark them complete.
+- **Plan your day:** view tasks alongside the calendar; overdue work gets its own list instead of quietly disappearing.
+- **Focus:** use a Pomodoro or count-up timer, set a daily goal, and see your focus trend for the week.
 - **Read in one place:** subscribe to RSS sources, filter, search, and read articles. Configure AI to summarize or translate them.
 - **Sync devices:** use your own server to sync tasks, focus state, and RSS reading state.
-- **Make it yours:** choose light or dark appearance. iOS supports Simplified Chinese and English, plus widgets, Lock Screen Live Activities, and Dynamic Island for focus status.
-
-Layouts and available features vary by platform.
+- **Feel at home:** light and dark appearance. iOS supports Simplified Chinese and English, plus widgets, Lock Screen Live Activities, and Dynamic Island for focus status.
 
 ## Download and install
 
-Visit [GitHub Releases](https://github.com/awe0bit/Tempo/releases) and choose the file named for your platform.
+Tempo supports iPhone and iPad on iOS 17 or later. Download the file ending in `iOS-unsigned.ipa` from [GitHub Releases](https://github.com/awe0io/Tempo/releases) and install it with your own signing method; see [iOS installation](docs/en/IOS_PRIVATE_SIGNING.md).
 
-| Platform | File | Installation |
-| --- | --- | --- |
-| iPhone / iPad (iOS 17+) | Ends in `iOS-unsigned.ipa` | Install using your own signing setup; see the [iOS signing guide, in Chinese](docs/IOS_PRIVATE_SIGNING.md) |
-| Mac (macOS 15+) | `macOS` `.dmg` or portable `.zip` | Open the disk image or extract the archive to install |
-| Android | Ends in `Android.apk` | Confirm installation in Android |
-| Windows | `Windows-Setup.exe` or `Windows-Portable.zip` | Run the installer or extract the entire portable archive |
-
-Platforms may be updated separately. If the newest release does not include your platform, find its most recent package in the release list.
+Earlier releases also shipped macOS, Android, and Windows clients. They are no longer maintained; their last packages remain in older releases.
 
 ## Get started
 
@@ -57,7 +95,7 @@ Data is stored locally by default. With sync enabled, synced data is also stored
 
 ## Updates
 
-Open **Settings → About Tempo** to check for a new build for your platform. Compatible iOS page updates download automatically and take effect on the next app restart. Native feature updates still require a newer IPA.
+Open **Settings → About Tempo** to check for a new build. Compatible iOS page updates download automatically and take effect on the next app restart. Native feature updates still require a newer IPA.
 
 Keep your signing setup and local data when upgrading. Do not uninstall the app just to update it.
 
@@ -66,10 +104,10 @@ Keep your signing setup and local data when upgrading. Do not uninstall the app 
 - [Usage and settings](docs/en/CONFIGURATION.md)
 - [Self-hosted sync](docs/en/DEPLOYMENT.md)
 - [iOS installation and signing, in Chinese](docs/IOS_PRIVATE_SIGNING.md)
-- [Report an issue or suggest a feature](https://github.com/awe0bit/Tempo/issues)
+- [Report an issue or suggest a feature](https://github.com/awe0io/Tempo/issues)
 
-Include your platform, app version, steps to reproduce, and relevant screenshots. Do not share sync tokens, API keys, or private task content.
+Include your iOS version, app version, steps to reproduce, and relevant screenshots. Do not share sync tokens, API keys, or private task content.
 
 ## License
 
-Tempo uses the [GNU GPL v3](LICENSE). Third-party components, including the Flowtime project used by the Android client, retain their own licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md).
+Tempo uses the [GNU GPL v3](LICENSE). Third-party components retain their own licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md).

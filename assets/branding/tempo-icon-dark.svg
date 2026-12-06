@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 120 120">
+  <title>Tempo icon (dark)</title>
+  <desc>Beat ring: an open timer arc with a blue beat in its gap.</desc>
+  <rect width="120" height="120" fill="#1A1C1F"/>
+  <path d="M60 30A30 30 0 1 1 30.46 54.79" fill="none" stroke="#F4F4F2" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="40.7" cy="37" r="6.5" fill="#339CFF"/>
+</svg>

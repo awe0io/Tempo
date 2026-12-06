@@ -4,7 +4,7 @@ Tempo 把待办、日历、专注计时和 RSS 阅读放在一起。先在本机
 
 ## 第一次使用
 
-1. 从 [下载列表](https://github.com/awe0bit/Tempo/releases) 安装适合自己设备的版本。
+1. 从 [下载列表](https://github.com/awe0io/Tempo/releases) 安装适合自己设备的版本。
 2. 在收集箱记下待办，再把需要安排的事情放到对应日期。
 3. 在“今天”查看任务；iOS 的番茄钟与 RSS 位于“工具”中。
 4. 在设置中调整外观、日历和专注参数。
@@ -24,9 +24,9 @@ Tempo 把待办、日历、专注计时和 RSS 阅读放在一起。先在本机
 
 ## 下载与反馈
 
-不同平台可能分批更新。最新发布页没有对应安装包时，请在 [Release 列表](https://github.com/awe0bit/Tempo/releases) 中查找最近一个包含该平台的版本。
+Tempo 目前只提供 iPhone 和 iPad 版，安装包在 [Release 列表](https://github.com/awe0io/Tempo/releases) 中。
 
-遇到问题可在 [GitHub Issues](https://github.com/awe0bit/Tempo/issues) 反馈，附上平台、版本和复现步骤。请勿上传密钥、签名材料或私人内容。
+遇到问题可在 [GitHub Issues](https://github.com/awe0io/Tempo/issues) 反馈，附上 iOS 版本、应用版本和复现步骤。请勿上传密钥、签名材料或私人内容。
 
 ## 参与开发
 

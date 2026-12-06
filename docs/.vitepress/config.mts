@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitepress'
 
-const repository = 'https://github.com/awe0bit/Tempo'
+const repository = 'https://github.com/awe0io/Tempo'
 const downloads = `${repository}/releases/latest`
 
 const sharedTheme = {

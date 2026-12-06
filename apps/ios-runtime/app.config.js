@@ -4,9 +4,9 @@ const path = require('path');
 function resolveAppVersion() {
   if (process.env.TEMPO_APP_VERSION) return process.env.TEMPO_APP_VERSION;
 
-  const pubspec = fs.readFileSync(path.join(__dirname, '..', 'flutter', 'pubspec.yaml'), 'utf8');
-  const match = pubspec.match(/^version:\s*([0-9]+\.[0-9]+\.[0-9]+)/m);
-  if (!match) throw new Error('Unable to resolve Tempo version from apps/flutter/pubspec.yaml');
+  const project = fs.readFileSync(path.join(__dirname, '..', 'apple', 'project.yml'), 'utf8');
+  const match = project.match(/^\s*MARKETING_VERSION:\s*"?([0-9]+\.[0-9]+\.[0-9]+)"?/m);
+  if (!match) throw new Error('Unable to resolve Tempo version from apps/apple/project.yml');
   return match[1];
 }
 

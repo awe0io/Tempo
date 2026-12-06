@@ -13,7 +13,7 @@ This guide deploys Tempo's personal sync service on a Linux server. `todo.darker
 ## Start the service
 
 ```bash
-git clone https://github.com/awe0bit/Tempo.git
+git clone https://github.com/awe0io/Tempo.git
 cd Tempo/services/sync
 cp .env.example .env
 
@@ -30,7 +30,7 @@ echo "$TOKEN"
 
 The health endpoint should return `{"status":"ok"}`. Keep the token in a password manager. It is never printed in QR codes or logs; a device receives it over HTTPS only after confirming a one-time pairing invitation.
 
-The repository also includes [`deploy/tempo-services`](https://github.com/awe0bit/Tempo/tree/main/deploy/tempo-services) for the production server. It registers the sync service as the `tempo-services` Compose project in 1Panel.
+The repository also includes [`deploy/tempo-services`](https://github.com/awe0io/Tempo/tree/main/deploy/tempo-services) for the production server. It registers the sync service as the `tempo-services` Compose project in 1Panel.
 
 ## Environment
 

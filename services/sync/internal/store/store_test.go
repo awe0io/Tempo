@@ -169,7 +169,7 @@ func TestPomodoroMergePersistsNewestState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, merged, _, _, _, err := taskStore.MergeAll(nil, &first, nil, nil)
+	_, merged, _, _, err := taskStore.MergeAll(nil, &first, nil)
 	if err != nil || !strings.Contains(string(merged), `"status":"running"`) {
 		t.Fatalf("MergeAll(first) = %s, %v", merged, err)
 	}
@@ -178,7 +178,7 @@ func TestPomodoroMergePersistsNewestState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, merged, _, _, _, err = taskStore.MergeAll(nil, &stale, nil, nil)
+	_, merged, _, _, err = taskStore.MergeAll(nil, &stale, nil)
 	if err != nil || !strings.Contains(string(merged), `"status":"running"`) {
 		t.Fatalf("stale pomodoro won: %s, %v", merged, err)
 	}
@@ -187,7 +187,7 @@ func TestPomodoroMergePersistsNewestState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, merged, _, _, _, err = reopened.MergeAll(nil, nil, nil, nil)
+	_, merged, _, _, err = reopened.MergeAll(nil, nil, nil)
 	if err != nil || !strings.Contains(string(merged), `"status":"running"`) {
 		t.Fatalf("persisted pomodoro lost: %s, %v", merged, err)
 	}
@@ -229,13 +229,13 @@ func TestPomodoroMergeKeepsFocusRecordsFromStaleDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	mac := mustPomodoro(t, `{"status":"running","updatedAt":"2026-08-22T10:05:00Z","focusHistory":[{"id":"old","endedAt":"2026-08-21T09:00:00Z","durationSeconds":1500,"completed":true}]}`)
-	if _, _, _, _, _, err := taskStore.MergeAll(nil, mac, nil, nil); err != nil {
+	if _, _, _, _, err := taskStore.MergeAll(nil, mac, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := taskStore.Revision()
 
 	phone := mustPomodoro(t, `{"status":"idle","updatedAt":"2026-08-22T10:00:00Z","focusHistory":[{"id":"offline","endedAt":"2026-08-22T10:00:00Z","durationSeconds":1500,"completed":true},{"id":"old","endedAt":"2026-08-21T09:00:00Z","durationSeconds":1500,"completed":true}]}`)
-	_, merged, _, _, _, err := taskStore.MergeAll(nil, phone, nil, nil)
+	_, merged, _, _, err := taskStore.MergeAll(nil, phone, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestPomodoroMergeKeepsFocusRecordsFromStaleDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, persisted, _, _, _, err := reopened.MergeAll(nil, nil, nil, nil)
+	_, persisted, _, _, err := reopened.MergeAll(nil, nil, nil)
 	if err != nil || strings.Join(focusHistoryIDs(t, persisted), ",") != "offline,old" {
 		t.Fatalf("persisted focus history lost: %s, %v", persisted, err)
 	}
@@ -266,11 +266,11 @@ func TestPomodoroMergeNewerStateKeepsServerFocusRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := mustPomodoro(t, `{"status":"idle","updatedAt":"2026-08-22T10:00:00Z","focusHistory":[{"id":"a","endedAt":"2026-08-22T09:00:00Z","durationSeconds":60,"completed":true}]}`)
-	if _, _, _, _, _, err := taskStore.MergeAll(nil, first, nil, nil); err != nil {
+	if _, _, _, _, err := taskStore.MergeAll(nil, first, nil); err != nil {
 		t.Fatal(err)
 	}
 	newer := mustPomodoro(t, `{"status":"running","updatedAt":"2026-08-22T11:00:00Z","focusHistory":[]}`)
-	_, merged, _, _, _, err := taskStore.MergeAll(nil, newer, nil, nil)
+	_, merged, _, _, err := taskStore.MergeAll(nil, newer, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,13 +291,13 @@ func TestPomodoroMergeIsIdempotentForKnownFocusRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := `{"status":"running","updatedAt":"2026-08-22T11:00:00Z","focusHistory":[{"id":"a","endedAt":"2026-08-22T09:00:00Z","durationSeconds":60,"completed":true}]}`
-	if _, _, _, _, _, err := taskStore.MergeAll(nil, mustPomodoro(t, current), nil, nil); err != nil {
+	if _, _, _, _, err := taskStore.MergeAll(nil, mustPomodoro(t, current), nil); err != nil {
 		t.Fatal(err)
 	}
 	before := taskStore.Revision()
 	stale := mustPomodoro(t, `{"status":"idle","updatedAt":"2026-08-22T10:00:00Z","focusHistory":[{"id":"a","endedAt":"2026-08-22T09:00:00Z","durationSeconds":60,"completed":true}]}`)
 	for range 3 {
-		_, merged, _, _, _, err := taskStore.MergeAll(nil, stale, nil, nil)
+		_, merged, _, _, err := taskStore.MergeAll(nil, stale, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -318,11 +318,11 @@ func TestPomodoroMergeMatchesFocusRecordsWithoutID(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := mustPomodoro(t, `{"updatedAt":"2026-08-22T11:00:00Z","focusHistory":[{"id":"","endedAt":"2026-08-22T09:00:00Z","durationSeconds":60,"completed":true}]}`)
-	if _, _, _, _, _, err := taskStore.MergeAll(nil, first, nil, nil); err != nil {
+	if _, _, _, _, err := taskStore.MergeAll(nil, first, nil); err != nil {
 		t.Fatal(err)
 	}
 	stale := mustPomodoro(t, `{"updatedAt":"2026-08-22T10:00:00Z","focusHistory":[{"id":"","endedAt":"2026-08-22T09:00:00.000Z","durationSeconds":60,"completed":true},{"id":"","endedAt":"2026-08-22T08:00:00Z","durationSeconds":60,"completed":true}]}`)
-	_, merged, _, _, _, err := taskStore.MergeAll(nil, stale, nil, nil)
+	_, merged, _, _, err := taskStore.MergeAll(nil, stale, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,14 +346,14 @@ func TestPomodoroMergeCapsFocusHistory(t *testing.T) {
 		return strings.Join(parts, ",")
 	}
 	full := mustPomodoro(t, `{"updatedAt":"2026-08-22T11:00:00Z","focusHistory":[`+records("s", maxFocusHistory, 0)+`]}`)
-	if _, _, _, _, _, err := taskStore.MergeAll(nil, full, nil, nil); err != nil {
+	if _, _, _, _, err := taskStore.MergeAll(nil, full, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := taskStore.Revision()
 
 	// Older than everything kept: nothing survives the cap, nothing changes.
 	ancient := mustPomodoro(t, `{"updatedAt":"2026-08-22T10:00:00Z","focusHistory":[`+records("x", 2, -24*time.Hour)+`]}`)
-	_, merged, _, _, _, err := taskStore.MergeAll(nil, ancient, nil, nil)
+	_, merged, _, _, err := taskStore.MergeAll(nil, ancient, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestPomodoroMergeCapsFocusHistory(t *testing.T) {
 
 	// Newer than everything kept: it survives and the oldest record drops out.
 	recent := mustPomodoro(t, `{"updatedAt":"2026-08-22T10:00:00Z","focusHistory":[`+records("n", 1, time.Hour)+`]}`)
-	_, merged, _, _, _, err = taskStore.MergeAll(nil, recent, nil, nil)
+	_, merged, _, _, err = taskStore.MergeAll(nil, recent, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestRSSMergePersistsNewestState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, merged, _, _, err := taskStore.MergeAll(nil, nil, &first, nil)
+	_, _, merged, _, err := taskStore.MergeAll(nil, nil, &first)
 	if err != nil || !strings.Contains(string(merged), `"2026-08-25T01:00:00Z"`) {
 		t.Fatalf("MergeAll(first RSS) = %s, %v", merged, err)
 	}
@@ -392,7 +392,7 @@ func TestRSSMergePersistsNewestState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, merged, _, _, err = taskStore.MergeAll(nil, nil, &stale, nil)
+	_, _, merged, _, err = taskStore.MergeAll(nil, nil, &stale)
 	if err != nil || !strings.Contains(string(merged), `"2026-08-25T01:00:00Z"`) {
 		t.Fatalf("stale RSS won: %s, %v", merged, err)
 	}
@@ -401,43 +401,9 @@ func TestRSSMergePersistsNewestState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, merged, _, _, err = reopened.MergeAll(nil, nil, nil, nil)
+	_, _, merged, _, err = reopened.MergeAll(nil, nil, nil)
 	if err != nil || !strings.Contains(string(merged), `"2026-08-25T01:00:00Z"`) {
 		t.Fatalf("persisted RSS lost: %s, %v", merged, err)
-	}
-}
-
-func TestWorkspaceMergePersistsNewestState(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "store.json")
-	taskStore, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := ParseWorkspace(json.RawMessage(`{"schema":1,"data":{"events":{}},"updatedAt":"2026-08-25T01:00:00Z"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, _, merged, _, err := taskStore.MergeAll(nil, nil, nil, &first)
-	if err != nil || !strings.Contains(string(merged), `"2026-08-25T01:00:00Z"`) {
-		t.Fatalf("MergeAll(first workspace) = %s, %v", merged, err)
-	}
-
-	stale, err := ParseWorkspace(json.RawMessage(`{"schema":1,"data":{"events":{"stale":[]}},"updatedAt":"2026-08-25T00:59:00Z"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, _, merged, _, err = taskStore.MergeAll(nil, nil, nil, &stale)
-	if err != nil || strings.Contains(string(merged), `"stale"`) {
-		t.Fatalf("stale workspace won: %s, %v", merged, err)
-	}
-
-	reopened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, _, merged, _, err = reopened.MergeAll(nil, nil, nil, nil)
-	if err != nil || !strings.Contains(string(merged), `"2026-08-25T01:00:00Z"`) {
-		t.Fatalf("persisted workspace lost: %s, %v", merged, err)
 	}
 }
 

@@ -15,9 +15,6 @@ on:
         options:
           - auto
           - ios
-          - android
-          - windows
-          - macos
           - all
 
 permissions:
@@ -37,9 +34,6 @@ jobs:
       should_release: ${{ steps.resolve.outputs.should_release }}
       publish_server: ${{ steps.resolve.outputs.publish_server }}
       build_ios: ${{ steps.resolve.outputs.build_ios }}
-      build_android: ${{ steps.resolve.outputs.build_android }}
-      build_windows: ${{ steps.resolve.outputs.build_windows }}
-      build_macos: ${{ steps.resolve.outputs.build_macos }}
       build_server: ${{ steps.resolve.outputs.build_server }}
     steps:
       - uses: actions/checkout@v7
@@ -55,44 +49,26 @@ jobs:
         run: |
           set -euo pipefail
 
-          current="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' apps/flutter/pubspec.yaml)"
+          current="$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([0-9]+\.[0-9]+\.[0-9]+)"?.*/\1/p' apps/apple/project.yml | head -n 1)"
           if [[ ! "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid Flutter version in apps/flutter/pubspec.yaml: $current" >&2
+            echo "Invalid MARKETING_VERSION in apps/apple/project.yml: $current" >&2
             exit 1
           fi
 
           build_ios=false
-          build_android=false
-          build_windows=false
-          build_macos=false
           build_server=false
 
-          mark_all_clients() {
-            build_ios=true
-            build_android=true
-            build_windows=true
-            build_macos=true
-          }
-
           requested="${REQUESTED_PLATFORM:-auto}"
-          apple_scope="all"
           ota_only=false
           head_subject="$(git log -1 --pretty=%s "$GITHUB_SHA")"
-          case "$head_subject" in
-            *"(ios):"*|*"[ios-only]"*) apple_scope="ios" ;;
-            *"(macos):"*|*"[macos-only]"*) apple_scope="macos" ;;
-          esac
           if [[ "$head_subject" == *"[ota-only]"* ]]; then
             ota_only=true
           fi
           if [[ "$GITHUB_REF" == refs/tags/v* || "$requested" == "all" ]]; then
-            mark_all_clients
+            build_ios=true
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$requested" != "auto" ]]; then
             case "$requested" in
               ios) build_ios=true ;;
-              android) build_android=true ;;
-              windows) build_windows=true ;;
-              macos) build_macos=true ;;
               *) echo "Unknown platform: $requested" >&2; exit 1 ;;
             esac
           else
@@ -110,22 +86,8 @@ jobs:
               # Documentation does not change a platform binary or server image.
               case "$path" in *.md) continue ;; esac
               case "$path" in
-                apps/apple/Shared/*)
-                  case "$apple_scope" in
-                    ios) build_ios=true ;;
-                    macos) build_macos=true ;;
-                    *) build_ios=true; build_macos=true ;;
-                  esac ;;
-                apps/apple/iOS/*|apps/apple/Resources/MainApp/TempoTab-*.json|apps/apple/Tests/TabIcons/*|apps/apple/Tests/Pairing/*|apps/apple/Configuration/TempoiOS.entitlements|apps/apple/Configuration/TempoWidgets.entitlements)
+                apps/apple/Shared/*|apps/apple/Widgets/*|apps/apple/ActivityShared/*|apps/apple/Resources/*|apps/apple/project.yml|apps/apple/iOS/*|apps/apple/Resources/MainApp/TempoTab-*.json|apps/apple/Tests/TabIcons/*|apps/apple/Tests/Pairing/*|apps/apple/Tests/Screenshots/*|apps/apple/Configuration/TempoiOS.entitlements|apps/apple/Configuration/TempoWidgets.entitlements)
                   build_ios=true ;;
-                apps/apple/macOS/*|apps/apple/macOSWidgets/*|apps/apple/Configuration/TempomacOS.entitlements|apps/apple/Configuration/TempomacOSWidgets.entitlements)
-                  build_macos=true ;;
-                apps/apple/project.yml)
-                  case "$apple_scope" in
-                    ios) build_ios=true ;;
-                    macos) build_macos=true ;;
-                    *) build_ios=true; build_macos=true ;;
-                  esac ;;
                 apps/ios-runtime/package.json|apps/ios-runtime/package-lock.json)
                   # A pure-JavaScript package can ship inside the OTA bundle. The
                   # explicit marker prevents an unnecessary IPA while native
@@ -133,30 +95,15 @@ jobs:
                   if [[ "$ota_only" != true ]]; then build_ios=true; fi ;;
                 apps/ios-runtime/app.config.js|apps/ios-runtime/runtime-version.txt|apps/ios-runtime/scripts/*|apps/ios-runtime/babel.config.js|apps/ios-runtime/metro.config.js)
                   build_ios=true ;;
-                apps/flutter/ios/TempoWidgets/*|apps/flutter/ios/Shared/TempoPomodoroAttributes.swift)
-                  build_ios=true ;;
-                apps/flutter/ios/Runner/Assets.xcassets/*)
-                  build_ios=true ;;
-                apps/android/*)
-                  build_android=true ;;
-                apps/flutter/*|scripts/windows/*)
-                  build_windows=true ;;
                 services/sync/*)
                   build_server=true ;;
-                assets/*|scripts/generate_brand_assets.py)
-                  if [[ "$apple_scope" == "ios" ]]; then
-                    build_ios=true
-                  else
-                    mark_all_clients
-                  fi ;;
+                assets/*|scripts/generate_brand_assets.mjs)
+                  build_ios=true ;;
               esac
             done < <(git diff --name-only "$base" "$GITHUB_SHA")
           fi
 
-          client_changed=false
-          if [[ "$build_ios" == true || "$build_android" == true || "$build_windows" == true || "$build_macos" == true ]]; then
-            client_changed=true
-          fi
+          client_changed="$build_ios"
 
           should_release=false
           publish_server=false
@@ -183,7 +130,7 @@ jobs:
                     version="$current"
                   else
                     IFS=. read -r major minor patch <<< "$latest"
-                    # TEMPO uses one digit per segment. Legacy versions such as
+                    # Tempo uses one digit per segment. Legacy versions such as
                     # 0.1.61 migrate to the next minor release instead of becoming
                     # visually insignificant four- or five-digit patch streams.
                     if (( patch >= 10 )); then
@@ -233,30 +180,9 @@ jobs:
             echo "should_release=$should_release"
             echo "publish_server=$publish_server"
             echo "build_ios=$build_ios"
-            echo "build_android=$build_android"
-            echo "build_windows=$build_windows"
-            echo "build_macos=$build_macos"
             echo "build_server=$build_server"
           } >> "$GITHUB_OUTPUT"
-          echo "TEMPO v$version ($GITHUB_RUN_NUMBER): ios=$build_ios android=$build_android windows=$build_windows macos=$build_macos server=$build_server release=$should_release"
-
-  flutter-checks:
-    if: needs.version.outputs.build_windows == 'true'
-    needs: version
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/flutter
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.47.9
-          cache: true
-      - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
+          echo "Tempo v$version ($GITHUB_RUN_NUMBER): ios=$build_ios server=$build_server release=$should_release"
 
   sync-server:
     if: needs.version.outputs.build_server == 'true'
@@ -310,145 +236,8 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ needs.version.outputs.version }}
 
-  flutter-windows:
-    if: >-
-      always() &&
-      needs.version.outputs.build_windows == 'true' &&
-      needs.flutter-checks.result == 'success'
-    needs: [version, flutter-checks]
-    runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: apps/flutter
-    env:
-      APP_VERSION: ${{ needs.version.outputs.version }}
-      BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
-      WINDOWS_SIGNING_CERTIFICATE: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE }}
-      WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.47.9
-          cache: true
-      - run: flutter pub get
-      - run: flutter build windows --release --build-name "$env:APP_VERSION" --build-number "$env:BUILD_NUMBER"
-      - name: Add VC runtime and package portable ZIP
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $release = (Resolve-Path "build\windows\x64\runner\Release").Path
-          $runtime = $null
-
-          if ($env:VCToolsRedistDir) {
-            $candidate = Join-Path $env:VCToolsRedistDir "x64\Microsoft.VC143.CRT"
-            if (Test-Path $candidate) { $runtime = $candidate }
-          }
-
-          if (-not $runtime) {
-            $vswhere = Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio\Installer\vswhere.exe"
-            if (Test-Path $vswhere) {
-              $vsInstall = & $vswhere -latest -products * -property installationPath
-              if ($vsInstall) {
-                $redistRoot = Join-Path $vsInstall "VC\Redist\MSVC"
-                if (Test-Path $redistRoot) {
-                  $runtime = Get-ChildItem $redistRoot -Directory |
-                    Sort-Object Name -Descending |
-                    ForEach-Object { Join-Path $_.FullName "x64\Microsoft.VC143.CRT" } |
-                    Where-Object { Test-Path $_ } |
-                    Select-Object -First 1
-                }
-              }
-            }
-          }
-
-          if ($runtime) {
-            Write-Host "Bundling VC++ runtime from $runtime"
-            Copy-Item "$runtime\*.dll" $release -Force
-          }
-
-          $required = @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
-          foreach ($dll in $required) {
-            $destination = Join-Path $release $dll
-            if (-not (Test-Path $destination)) {
-              $fallback = Join-Path "$env:SystemRoot\System32" $dll
-              if (Test-Path $fallback) {
-                Copy-Item $fallback $destination -Force
-              }
-            }
-            if (-not (Test-Path $destination)) {
-              throw "Required VC++ runtime DLL is missing: $dll"
-            }
-          }
-
-          Get-Item ($required | ForEach-Object { Join-Path $release $_ }) |
-            Select-Object Name, Length, VersionInfo
-
-          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE)) {
-            $certificate = Join-Path $env:RUNNER_TEMP "tempo-signing.pfx"
-            [IO.File]::WriteAllBytes(
-              $certificate,
-              [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERTIFICATE)
-            )
-            $signTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" `
-              -Filter signtool.exe -Recurse |
-              Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
-              Sort-Object FullName -Descending |
-              Select-Object -First 1
-            if (-not $signTool) { throw "signtool.exe was not found" }
-            & $signTool.FullName sign /fd SHA256 /f $certificate `
-              /p $env:WINDOWS_SIGNING_PASSWORD /tr http://timestamp.digicert.com `
-              /td SHA256 "$release\TEMPO.exe"
-            if ($LASTEXITCODE -ne 0) { throw "Signing TEMPO.exe failed" }
-            Remove-Item -LiteralPath $certificate -Force
-          } else {
-            Write-Host "No trusted signing certificate configured; publishing an unsigned beta build."
-          }
-
-          $portable = "..\..\TEMPO-$($env:APP_VERSION)-Windows-Portable.zip"
-          Compress-Archive -Path "$release\*" -DestinationPath $portable
-      - name: Build installer EXE
-        shell: pwsh
-        working-directory: ${{ github.workspace }}
-        run: |
-          New-Item -ItemType Directory -Force artifacts | Out-Null
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$env:APP_VERSION" scripts\windows\Tempo.iss
-      - name: Sign installer when a trusted certificate is configured
-        if: env.WINDOWS_SIGNING_CERTIFICATE != ''
-        shell: pwsh
-        working-directory: ${{ github.workspace }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $certificate = Join-Path $env:RUNNER_TEMP "tempo-signing.pfx"
-          [IO.File]::WriteAllBytes(
-            $certificate,
-            [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERTIFICATE)
-          )
-          $signTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" `
-            -Filter signtool.exe -Recurse |
-            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-          if (-not $signTool) { throw "signtool.exe was not found" }
-          $installer = "artifacts\TEMPO-$($env:APP_VERSION)-Windows-Setup.exe"
-          & $signTool.FullName sign /fd SHA256 /f $certificate `
-            /p $env:WINDOWS_SIGNING_PASSWORD /tr http://timestamp.digicert.com `
-            /td SHA256 $installer
-          if ($LASTEXITCODE -ne 0) { throw "Signing the installer failed" }
-          & $signTool.FullName verify /pa /v $installer
-          if ($LASTEXITCODE -ne 0) { throw "Installer signature verification failed" }
-          Remove-Item -LiteralPath $certificate -Force
-      - uses: actions/upload-artifact@v7
-        with:
-          name: tempo-${{ needs.version.outputs.version }}-windows
-          retention-days: 7
-          path: |
-            TEMPO-${{ needs.version.outputs.version }}-Windows-Portable.zip
-            artifacts/TEMPO-${{ needs.version.outputs.version }}-Windows-Setup.exe
-
   apple-runtime:
-    if: needs.version.outputs.build_ios == 'true' || needs.version.outputs.build_macos == 'true'
+    if: needs.version.outputs.build_ios == 'true'
     needs: version
     runs-on: macos-26
     defaults:
@@ -564,154 +353,26 @@ jobs:
           retention-days: 7
           path: apps/apple/TEMPO-${{ needs.version.outputs.version }}-iOS-unsigned.ipa
 
-  flutter-android:
-    if: needs.version.outputs.build_android == 'true'
-    needs: version
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/android
-    env:
-      APP_VERSION: ${{ needs.version.outputs.version }}
-      BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.47.9
-          cache: true
-      - run: flutter pub get
-      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter test
-      - name: Detect and configure stable Android release signing
-        id: android-signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [[ "${{ needs.version.outputs.should_release }}" != "true" ]]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Android stable signing secrets are incomplete. Android release assets will be skipped; iOS, Windows, macOS and server releases will continue."
-            exit 0
-          fi
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/qingxu-release.jks
-          cat > android/key.properties <<EOF
-          storeFile=qingxu-release.jks
-          storePassword=$ANDROID_KEYSTORE_PASSWORD
-          keyAlias=$ANDROID_KEY_ALIAS
-          keyPassword=$ANDROID_KEY_PASSWORD
-          EOF
-          echo "ANDROID_KEY_PROPERTIES=$PWD/android/key.properties" >> "$GITHUB_ENV"
-          echo "configured=true" >> "$GITHUB_OUTPUT"
-      - name: Build Android APK
-        if: needs.version.outputs.should_release != 'true' || steps.android-signing.outputs.configured == 'true'
-        run: >-
-          flutter build apk --release
-          --build-name "$APP_VERSION"
-          --build-number "$BUILD_NUMBER"
-          --dart-define "APP_VERSION=$APP_VERSION"
-          --dart-define "APP_BUILD=$BUILD_NUMBER"
-      - name: Package Android APK
-        if: needs.version.outputs.should_release != 'true' || steps.android-signing.outputs.configured == 'true'
-        run: cp build/app/outputs/flutter-apk/app-release.apk "TEMPO-${APP_VERSION}-Android.apk"
-      - name: Generate Android incremental update assets
-        if: needs.version.outputs.should_release == 'true' && steps.android-signing.outputs.configured == 'true'
-        run: |
-          set -euo pipefail
-          full="TEMPO-${APP_VERSION}-Android.apk"
-          full_sha="$(sha256sum "$full" | cut -d' ' -f1)"
-          previous_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '
-            [.[]
-              | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
-              | select(any(.assets[]?; .name == "tempo-android-update.json"))
-            ][0].tag_name // empty
-          ')"
-          previous_version="${previous_tag#v}"
-          patch_name=""
-          if [[ -n "$previous_tag" && "$previous_tag" != "v${APP_VERSION}" ]]; then
-            mkdir -p previous
-            if gh release download "$previous_tag" \
-              --repo "$GITHUB_REPOSITORY" \
-              --pattern "TEMPO-*-Android.apk" \
-              --dir previous; then
-              old_apk="$(find previous -maxdepth 1 -name 'TEMPO-*-Android.apk' -print -quit)"
-              if [[ -n "$old_apk" ]]; then
-                patch_name="TEMPO-${previous_version}-to-${APP_VERSION}-Android.bpatch"
-                # APK binary diffs can become CPU-heavy when ZIP ordering changes.
-                # A patch is an optional optimization: never let it block the full
-                # APK release. Fall back to the verified full installer after 3 min.
-                if ! timeout 180s dart run tool/create_binary_patch.dart "$old_apk" "$full" "$patch_name"; then
-                  echo "Incremental patch generation failed or timed out; publishing full APK only."
-                  rm -f "$patch_name" "$patch_name.verified"
-                  patch_name=""
-                fi
-              fi
-            fi
-          fi
-          FULL_SHA="$full_sha" PREVIOUS_VERSION="$previous_version" PATCH_NAME="$patch_name" \
-            python3 - <<'PY'
-          import hashlib, json, os
-          from pathlib import Path
-
-          version = os.environ["APP_VERSION"]
-          repo = os.environ["GITHUB_REPOSITORY"]
-          base = f"https://github.com/{repo}/releases/download/v{version}"
-          full_name = f"TEMPO-{version}-Android.apk"
-          payload = {
-              "schema": 1,
-              "latestVersion": version,
-              "fullUrl": f"{base}/{full_name}",
-              "fullSha256": os.environ["FULL_SHA"],
-              "patches": {},
-          }
-          patch_name = os.environ.get("PATCH_NAME", "")
-          previous = os.environ.get("PREVIOUS_VERSION", "")
-          if patch_name and Path(patch_name).is_file() and previous:
-              patch = Path(patch_name)
-              payload["patches"][previous] = {
-                  "url": f"{base}/{patch.name}",
-                  "size": patch.stat().st_size,
-                  "sha256": hashlib.sha256(patch.read_bytes()).hexdigest(),
-              }
-          Path("tempo-android-update.json").write_text(
-              json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-              encoding="utf-8",
-          )
-          PY
-      - uses: actions/upload-artifact@v7
-        if: needs.version.outputs.should_release != 'true' || steps.android-signing.outputs.configured == 'true'
-        with:
-          name: tempo-${{ needs.version.outputs.version }}-android
-          retention-days: 7
-          path: |
-            apps/android/TEMPO-${{ needs.version.outputs.version }}-Android.apk
-            apps/android/TEMPO-*-to-${{ needs.version.outputs.version }}-Android.bpatch
-            apps/android/tempo-android-update.json
-
-  apple-macos:
+  ios-screenshots:
+    # Reuses the runtime package from apple-runtime, builds for the simulator,
+    # captures every main screen in zh/en and light/dark, and commits the shots
+    # back to the pull request branch. Never runs on main, so it cannot race the
+    # version write-back.
     if: >-
       always() &&
-      needs.version.outputs.build_macos == 'true' &&
-      needs.apple-runtime.result == 'success'
+      needs.version.outputs.build_ios == 'true' &&
+      needs.apple-runtime.result == 'success' &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'))
     needs: [version, apple-runtime]
     runs-on: macos-26
-    defaults:
-      run:
-        working-directory: apps/apple
-    env:
-      APP_VERSION: ${{ needs.version.outputs.version }}
-      BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
+    timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref || github.ref }}
       - uses: actions/download-artifact@v7
         with:
           name: tempo-native-runtime-${{ github.run_id }}
@@ -719,49 +380,59 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
-      - name: Install XcodeGen
-        run: |
-          brew install xcodegen
-          xcodegen version
-      - name: Generate native Apple project
-        run: xcodegen generate
-      - name: Build native macOS app
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build app for the simulator
+        working-directory: apps/apple
         run: |
           set -euo pipefail
+          brew install xcodegen
+          xcodegen generate
+          # Ad-hoc signing ("-") is enough for the simulator and keeps the
+          # entitlements, so the app group container exists.
           xcodebuild \
             -project TempoApple.xcodeproj \
-            -scheme TempomacOS \
+            -scheme TempoiOS \
             -configuration Release \
-            -destination 'platform=macOS' \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            MARKETING_VERSION="$APP_VERSION" \
-            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER= \
             build
-      - name: Package macOS app
+      - name: Capture screenshots
         run: |
           set -euo pipefail
-          app_path="$(find build/DerivedData/Build/Products/Release -maxdepth 1 -name '*.app' -print -quit)"
-          test -n "$app_path"
-          ditto -c -k --keepParent "$app_path" "TEMPO-${APP_VERSION}-macOS-Portable.zip"
-          hdiutil create -volname "TEMPO" -srcfolder "$app_path" -ov -format UDZO "TEMPO-${APP_VERSION}-macOS.dmg"
+          app="apps/apple/build/DerivedData/Build/Products/Release-iphonesimulator/TEMPO.app"
+          rm -rf docs/screenshots/ios
+          bash apps/apple/Tests/Screenshots/capture.sh "$app" docs/screenshots/ios
       - uses: actions/upload-artifact@v7
         with:
-          name: tempo-${{ needs.version.outputs.version }}-macos
-          retention-days: 7
-          path: |
-            apps/apple/TEMPO-${{ needs.version.outputs.version }}-macOS-Portable.zip
-            apps/apple/TEMPO-${{ needs.version.outputs.version }}-macOS.dmg
+          name: ios-screenshots-${{ github.run_id }}
+          path: docs/screenshots/ios
+          retention-days: 14
+      - name: Commit screenshots to the branch
+        run: |
+          set -euo pipefail
+          git add docs/screenshots/ios
+          if git diff --cached --quiet; then
+            echo "Screenshots unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: refresh iOS screenshots [skip ci]"
+          git push origin "HEAD:${{ github.head_ref || github.ref_name }}"
 
   github-release:
     if: >-
       always() &&
       needs.version.outputs.should_release == 'true' &&
-      (needs.flutter-windows.result == 'success' || needs.flutter-windows.result == 'skipped') &&
-      (needs.apple-ios.result == 'success' || needs.apple-ios.result == 'skipped') &&
-      (needs.flutter-android.result == 'success' || needs.flutter-android.result == 'skipped') &&
-      (needs.apple-macos.result == 'success' || needs.apple-macos.result == 'skipped')
-    needs: [version, flutter-windows, apple-ios, flutter-android, apple-macos]
+      needs.apple-ios.result == 'success'
+    needs: [version, apple-ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -813,7 +484,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --generate-notes \
-              --title "TEMPO $RELEASE_TAG"
+              --title "Tempo $RELEASE_TAG"
           fi
 
           gh release upload "$RELEASE_TAG" "${release_files[@]}" \
@@ -854,22 +525,19 @@ jobs:
           fi
           git checkout --detach "$GITHUB_SHA"
 
-          remote_version="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' apps/flutter/pubspec.yaml)"
+          remote_version="$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([0-9]+\.[0-9]+\.[0-9]+)"?.*/\1/p' apps/apple/project.yml | head -n 1)"
           newest="$(printf '%s\n%s\n' "$remote_version" "$APP_VERSION" | sort -V | tail -n 1)"
           if [[ "$newest" != "$APP_VERSION" ]]; then
             echo "Source contains newer version $remote_version; skipping v$APP_VERSION write-back."
             exit 0
           fi
 
-          sed -i -E "s/^version:.*/version: ${APP_VERSION}+${BUILD_NUMBER}/" apps/flutter/pubspec.yaml
-          sed -i -E "s/^version:.*/version: ${APP_VERSION}+${BUILD_NUMBER}/" apps/android/pubspec.yaml
           sed -i -E "s/^([[:space:]]*)MARKETING_VERSION:.*/\1MARKETING_VERSION: \"${APP_VERSION}\"/" apps/apple/project.yml
           sed -i -E "s/^([[:space:]]*)CURRENT_PROJECT_VERSION:.*/\1CURRENT_PROJECT_VERSION: \"${BUILD_NUMBER}\"/" apps/apple/project.yml
-          sed -i -E "s/^([[:space:]]*)#define MyAppVersion .*/\1#define MyAppVersion \"${APP_VERSION}\"/" scripts/windows/Tempo.iss
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/flutter/pubspec.yaml apps/android/pubspec.yaml apps/apple/project.yml scripts/windows/Tempo.iss
+          git add apps/apple/project.yml
           if git diff --cached --quiet; then
             echo "Version metadata is already current."
           else

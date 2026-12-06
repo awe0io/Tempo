@@ -3,11 +3,7 @@ import Security
 
 enum TempoFiles {
   private static var root: URL {
-    #if os(iOS)
     let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    #else
-    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    #endif
     return base.appendingPathComponent("Qingxu", isDirectory: true)
   }
 
@@ -106,9 +102,7 @@ private enum KeychainSecret {
       kSecAttrAccount as String: account,
     ]
     var update: [String: Any] = [kSecValueData as String: Data(normalized.utf8)]
-    #if os(iOS)
     update[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    #endif
     let updateStatus = SecItemUpdate(lookup as CFDictionary, update as CFDictionary)
     if updateStatus == errSecSuccess { return }
     guard updateStatus == errSecItemNotFound else {
@@ -140,7 +134,6 @@ enum TempoInstallPrivacy {
   /// no local container state, which identifies a real reinstall. An in-place
   /// update keeps both the local state and the user's secrets.
   static func prepareForLaunch() {
-    #if os(iOS)
     let defaults = UserDefaults.standard
     guard !defaults.bool(forKey: launchMarker) else { return }
     if !TempoFiles.hasPersistedInstallState {
@@ -149,6 +142,5 @@ enum TempoInstallPrivacy {
       SecureWeatherAPIKey.clear()
     }
     defaults.set(true, forKey: launchMarker)
-    #endif
   }
 }

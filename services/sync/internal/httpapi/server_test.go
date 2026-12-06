@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FelixZoe/TEMPO/services/sync/internal/store"
+	"github.com/awe0io/Tempo/services/sync/internal/store"
 )
 
 const testToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -127,30 +127,6 @@ func TestSyncMergesAndReturnsCompleteTaskDocuments(t *testing.T) {
 	}
 	if output.Revision == 0 {
 		t.Fatal("revision is empty")
-	}
-}
-
-func TestSyncAcceptsAndReturnsAndroidWorkspace(t *testing.T) {
-	handler := newTestHandler(t, Config{Token: testToken, MaxBodyBytes: 8192})
-	body := []byte(`{
-      "deviceId":"android-test",
-      "tasks":[],
-      "workspace":{
-        "schema":1,
-        "updatedAt":"2026-08-25T01:00:00Z",
-        "data":{"events":{"2026-8-25":[]},"goals":[],"habits":[]}
-      }
-    }`)
-	response := performSync(handler, body)
-	if response.Code != http.StatusOK {
-		t.Fatalf("workspace sync status = %d, body = %s", response.Code, response.Body)
-	}
-	var output syncResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &output); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(output.Workspace), `"events"`) {
-		t.Fatalf("workspace missing from response: %s", response.Body)
 	}
 }
 
