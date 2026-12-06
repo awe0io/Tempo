@@ -14,7 +14,7 @@
 ## 目录
 
 ```text
-Shared/         模型、状态、存储和网络实现
+Shared/         模型、状态、存储和网络实现（页面由 apps/ios-runtime 绘制，这里不放界面）
 iOS/            iOS 应用入口与平台桥接
 Widgets/        主屏幕、锁屏小组件与灵动岛
 ActivityShared/ 主应用与小组件共用的实时活动定义
@@ -30,7 +30,7 @@ project.yml     XcodeGen 工程定义和版本信息
 
 - `one.darker.qingxu` 与 `one.darker.qingxu.widgets`：保持 Bundle ID，确保新版能覆盖旧版。
 - `group.one.darker.qingxu`：保持 App Group，确保主应用、小组件和灵动岛继续读取原数据。
-- `Documents/Qingxu`、`Application Support/Qingxu` 与旧偏好键：保持存储路径，避免升级后看起来像“数据丢失”。
+- `Documents/Qingxu` 与旧偏好键：保持存储路径，避免升级后看起来像“数据丢失”。
 - `qingxu://`：保留为旧版深链兼容入口；新链接使用 `tempo://`。
 
 ## 环境要求
@@ -113,5 +113,5 @@ App Group：group.one.darker.qingxu
 1. App Group 快照字段与 Widget 读取保持兼容。
 2. Live Activity 使用绝对结束时间和唯一阶段标识，不依赖后台逐秒刷新；展开态显示今日目标进度。
 3. `project.yml` 可以重新生成工程。
-5. `apps/ios-runtime` 可以生成 Brownfield Swift Package。
-6. GitHub Actions 的 `apple-ios` 与 `apple-macos` 作业通过。
+4. `apps/ios-runtime` 可以生成 Brownfield Swift Package。
+5. GitHub Actions 的 `apple-ios` 作业通过。

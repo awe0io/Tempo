@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FelixZoe/TEMPO/services/sync/internal/store"
+	"github.com/awe0io/Tempo/services/sync/internal/store"
 )
 
 func pairingServer(t *testing.T) *Server {

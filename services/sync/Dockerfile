@@ -14,9 +14,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/tempo-s
     && chmod 0700 /out/data
 
 FROM scratch
-LABEL org.opencontainers.image.title="TEMPO Sync" \
-      org.opencontainers.image.description="Single-user self-hosted sync service for TEMPO" \
-      org.opencontainers.image.source="https://github.com/FelixZoe/TEMPO" \
+LABEL org.opencontainers.image.title="Tempo Sync" \
+      org.opencontainers.image.description="Single-user self-hosted sync service for Tempo" \
+      org.opencontainers.image.source="https://github.com/awe0io/Tempo" \
       io.tempo.component="sync"
 COPY --from=build --chown=65532:65532 /out/data /data
 COPY --from=build --chown=65532:65532 /out/tempo-sync /tempo-sync

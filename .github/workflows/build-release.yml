@@ -130,7 +130,7 @@ jobs:
                     version="$current"
                   else
                     IFS=. read -r major minor patch <<< "$latest"
-                    # TEMPO uses one digit per segment. Legacy versions such as
+                    # Tempo uses one digit per segment. Legacy versions such as
                     # 0.1.61 migrate to the next minor release instead of becoming
                     # visually insignificant four- or five-digit patch streams.
                     if (( patch >= 10 )); then
@@ -182,7 +182,7 @@ jobs:
             echo "build_ios=$build_ios"
             echo "build_server=$build_server"
           } >> "$GITHUB_OUTPUT"
-          echo "TEMPO v$version ($GITHUB_RUN_NUMBER): ios=$build_ios server=$build_server release=$should_release"
+          echo "Tempo v$version ($GITHUB_RUN_NUMBER): ios=$build_ios server=$build_server release=$should_release"
 
   sync-server:
     if: needs.version.outputs.build_server == 'true'
@@ -484,7 +484,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --generate-notes \
-              --title "TEMPO $RELEASE_TAG"
+              --title "Tempo $RELEASE_TAG"
           fi
 
           gh release upload "$RELEASE_TAG" "${release_files[@]}" \
