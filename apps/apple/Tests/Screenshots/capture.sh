@@ -4,8 +4,10 @@
 #   capture.sh <path/to/TEMPO.app> <output folder>
 #
 # For each language (zh, en) and appearance (light, dark) the app is installed
-# fresh, seeded with demo data, and opened on each screen through its tempo://
-# deep links. Output: <out>/<lang>/<appearance>/<screen>.png
+# fresh and seeded with demo data, then launched once per screen with
+# -TempoInitialTab. (tempo:// links from simctl openurl stop at a system
+# "Open in Tempo?" prompt, which covered every shot.)
+# Output: <out>/<lang>/<appearance>/<screen>.png
 set -euo pipefail
 
 APP_PATH="$1"
@@ -48,14 +50,13 @@ for lang in zh en; do
     node "$HERE/seed.mjs" "$lang" "$data/Documents/Qingxu"
     xcrun simctl ui "$DEVICE" appearance "$appearance"
 
-    xcrun simctl launch "$DEVICE" "$BUNDLE_ID" -AppleLanguages "$languages" -AppleLocale "$locale"
-    # Launch animation, runtime start and first layout.
-    sleep 12
-
     mkdir -p "$OUT/$lang/$appearance"
     for screen in "${SCREENS[@]}"; do
-      xcrun simctl openurl "$DEVICE" "tempo://$screen"
-      sleep 3
+      xcrun simctl terminate "$DEVICE" "$BUNDLE_ID" 2>/dev/null || true
+      xcrun simctl launch "$DEVICE" "$BUNDLE_ID" \
+        -AppleLanguages "$languages" -AppleLocale "$locale" -TempoInitialTab "$screen"
+      # Launch animation, runtime start and first layout.
+      sleep 12
       file="$OUT/$lang/$appearance/$screen.png"
       xcrun simctl io "$DEVICE" screenshot --type=png "$file"
       sips --resampleWidth "$WIDTH" "$file" >/dev/null
