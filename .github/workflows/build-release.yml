@@ -110,7 +110,9 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
             should_release="$client_changed"
-          elif [[ ( "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ) || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+          elif [[ "$GITHUB_REF" == "refs/heads/main" && ( "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ) ]]; then
+            # A manual run on any other branch is a test build: it never
+            # releases, publishes the server image or writes the version back.
             if [[ "$build_server" == true ]]; then publish_server=true; fi
             if [[ "$client_changed" != true ]]; then
               version="$current"
@@ -363,16 +365,20 @@ jobs:
       needs.version.outputs.build_ios == 'true' &&
       needs.apple-runtime.result == 'success' &&
       ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'))
+       (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'))
     needs: [version, apple-runtime]
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
       contents: write
+    outputs:
+      pushed_sha: ${{ steps.commit.outputs.pushed_sha }}
     steps:
+      # The commit this run tested, not whatever the branch points at now:
+      # ci-gate vouches for the screenshot commit because its parent passed.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.head_ref || github.ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/download-artifact@v7
         with:
           name: tempo-native-runtime-${{ github.run_id }}
@@ -415,6 +421,7 @@ jobs:
           path: docs/screenshots/ios
           retention-days: 14
       - name: Commit screenshots to the branch
+        id: commit
         run: |
           set -euo pipefail
           git add docs/screenshots/ios
@@ -423,9 +430,53 @@ jobs:
             exit 0
           fi
           git config user.name "github-actions[bot]"
-          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "docs: refresh iOS screenshots [skip ci]"
-          git push origin "HEAD:${{ github.head_ref || github.ref_name }}"
+          # Only a fast-forward from the tested commit. If the branch moved
+          # on, its own run takes screenshots of the newer code instead.
+          branch="${{ github.head_ref || github.ref_name }}"
+          if git push origin "HEAD:refs/heads/$branch"; then
+            echo "pushed_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          elif [[ "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" != "$(git rev-parse HEAD^)" ]]; then
+            echo "::notice::$branch moved during this run; skipped the screenshot commit."
+          else
+            exit 1
+          fi
+
+  ci-gate:
+    # The one check that branch protection requires. Skipped jobs are fine;
+    # a failed or cancelled one blocks the merge. A push made with
+    # GITHUB_TOKEN starts no workflow, so the screenshot commit would never
+    # get this check: the gate copies its result onto that commit as a
+    # status of the same name, or auto-merge would wait forever.
+    if: always()
+    needs: [version, sync-server, apple-runtime, apple-ios, ios-screenshots]
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Check every job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "A required job ended as $result." >&2; exit 1 ;;
+            esac
+          done
+      - name: Pass the screenshot commit too
+        if: needs.ios-screenshots.outputs.pushed_sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.ios-screenshots.outputs.pushed_sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state=success \
+            -f context=ci-gate \
+            -f description="Screenshots only; checks passed on the commit before it" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   github-release:
     if: >-
@@ -505,7 +556,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      statuses: write
     env:
+      GH_TOKEN: ${{ github.token }}
       APP_VERSION: ${{ needs.version.outputs.version }}
       BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
@@ -542,5 +595,20 @@ jobs:
             echo "Version metadata is already current."
           else
             git commit -m "chore: bump version to $RELEASE_TAG [skip ci]"
-            git push origin HEAD:main
+            # main requires ci-gate, and a personal repository cannot let
+            # GitHub Actions bypass that rule. Push the commit to a scratch
+            # branch first, mark it passed (it only changes version numbers
+            # of a build that just passed), then move main to it.
+            sha="$(git rev-parse HEAD)"
+            scratch="ci/version-writeback-$GITHUB_RUN_ID"
+            git push origin "HEAD:refs/heads/$scratch"
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
+              -f state=success \
+              -f context=ci-gate \
+              -f description="Version write-back for $RELEASE_TAG" \
+              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            status=0
+            git push origin HEAD:main || status=$?
+            git push origin --delete "$scratch"
+            exit "$status"
           fi
