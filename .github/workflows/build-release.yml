@@ -110,7 +110,9 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
             should_release="$client_changed"
-          elif [[ ( "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ) || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+          elif [[ "$GITHUB_REF" == "refs/heads/main" && ( "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ) ]]; then
+            # A manual run on any other branch is a test build: it never
+            # releases, publishes the server image or writes the version back.
             if [[ "$build_server" == true ]]; then publish_server=true; fi
             if [[ "$client_changed" != true ]]; then
               version="$current"
