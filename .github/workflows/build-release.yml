@@ -86,7 +86,7 @@ jobs:
               # Documentation does not change a platform binary or server image.
               case "$path" in *.md) continue ;; esac
               case "$path" in
-                apps/apple/Shared/*|apps/apple/Widgets/*|apps/apple/ActivityShared/*|apps/apple/Resources/*|apps/apple/project.yml|apps/apple/iOS/*|apps/apple/Resources/MainApp/TempoTab-*.json|apps/apple/Tests/TabIcons/*|apps/apple/Tests/Pairing/*|apps/apple/Configuration/TempoiOS.entitlements|apps/apple/Configuration/TempoWidgets.entitlements)
+                apps/apple/Shared/*|apps/apple/Widgets/*|apps/apple/ActivityShared/*|apps/apple/Resources/*|apps/apple/project.yml|apps/apple/iOS/*|apps/apple/Resources/MainApp/TempoTab-*.json|apps/apple/Tests/TabIcons/*|apps/apple/Tests/Pairing/*|apps/apple/Tests/Screenshots/*|apps/apple/Configuration/TempoiOS.entitlements|apps/apple/Configuration/TempoWidgets.entitlements)
                   build_ios=true ;;
                 apps/ios-runtime/package.json|apps/ios-runtime/package-lock.json)
                   # A pure-JavaScript package can ship inside the OTA bundle. The
@@ -352,6 +352,80 @@ jobs:
           name: tempo-${{ needs.version.outputs.version }}-ios
           retention-days: 7
           path: apps/apple/TEMPO-${{ needs.version.outputs.version }}-iOS-unsigned.ipa
+
+  ios-screenshots:
+    # Reuses the runtime package from apple-runtime, builds for the simulator,
+    # captures every main screen in zh/en and light/dark, and commits the shots
+    # back to the pull request branch. Never runs on main, so it cannot race the
+    # version write-back.
+    if: >-
+      always() &&
+      needs.version.outputs.build_ios == 'true' &&
+      needs.apple-runtime.result == 'success' &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'))
+    needs: [version, apple-runtime]
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: tempo-native-runtime-${{ github.run_id }}
+          path: apps/ios-runtime/artifacts/TempoRuntimePackage-release
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build app for the simulator
+        working-directory: apps/apple
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          xcodegen generate
+          # Ad-hoc signing ("-") is enough for the simulator and keeps the
+          # entitlements, so the app group container exists.
+          xcodebuild \
+            -project TempoApple.xcodeproj \
+            -scheme TempoiOS \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER= \
+            build
+      - name: Capture screenshots
+        run: |
+          set -euo pipefail
+          app="apps/apple/build/DerivedData/Build/Products/Release-iphonesimulator/TEMPO.app"
+          rm -rf docs/screenshots/ios
+          bash apps/apple/Tests/Screenshots/capture.sh "$app" docs/screenshots/ios
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-screenshots-${{ github.run_id }}
+          path: docs/screenshots/ios
+          retention-days: 14
+      - name: Commit screenshots to the branch
+        run: |
+          set -euo pipefail
+          git add docs/screenshots/ios
+          if git diff --cached --quiet; then
+            echo "Screenshots unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: refresh iOS screenshots [skip ci]"
+          git push origin "HEAD:${{ github.head_ref || github.ref_name }}"
 
   github-release:
     if: >-

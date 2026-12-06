@@ -71,7 +71,7 @@ npm run dev
 ## 图标与截图
 
 - 图标的唯一来源是 `assets/branding/tempo-icon-dark.svg` 和 `tempo-icon-light.svg`。修改后运行 `node scripts/generate_brand_assets.mjs`，各平台尺寸都直接从矢量渲染（需要 Chrome 或 Chromium）。
-- README 中的 iOS 截图由 `iOS Screenshots` 工作流生成：在 macOS 模拟器中安装应用，写入 `apps/apple/Tests/Screenshots/seed.mjs` 的演示数据，通过 `tempo://` 深链接打开各页面，中英文、深浅色各截一套，并提交到 `docs/screenshots/ios`。改动 iOS 界面的 PR 会自动运行，也可以在 Actions 页面手动运行。
+- README 中的 iOS 截图由 Build and Release 工作流的 `ios-screenshots` 任务生成：复用同一次运行中 `apple-runtime` 打包好的内容层，在 macOS 模拟器中安装应用，写入 `apps/apple/Tests/Screenshots/seed.mjs` 的演示数据，通过 `tempo://` 深链接打开各页面，中英文、深浅色各截一套，并提交回 PR 分支的 `docs/screenshots/ios`。改动 iOS 的 PR 会自动运行；也可以在 Actions 页面对非 main 分支手动运行 Build and Release，平台选 `ios`。
 
 ## 发布与更新边界
 
