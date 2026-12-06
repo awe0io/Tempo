@@ -12,9 +12,9 @@
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  <a href="https://github.com/awe0bit/Tempo/releases">下载应用</a> ·
+  <a href="https://github.com/awe0io/Tempo/releases">下载应用</a> ·
   <a href="https://todo.darker.one">使用指南</a> ·
-  <a href="https://github.com/awe0bit/Tempo/issues">反馈问题</a>
+  <a href="https://github.com/awe0io/Tempo/issues">反馈问题</a>
 </p>
 
 Tempo 是一个安静的个人效率应用：把随手想到的事记进收集箱，在日历上安排今天，用番茄钟专注做完，空下来再读读订阅的文章。支持 iOS、macOS、Android 和 Windows。
@@ -76,7 +76,7 @@ Tempo 是一个安静的个人效率应用：把随手想到的事记进收集�
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/awe0bit/Tempo/releases)，选择名称中带有自己平台的文件。
+前往 [GitHub Releases](https://github.com/awe0io/Tempo/releases)，选择名称中带有自己平台的文件。
 
 | 平台 | 下载文件 | 安装方式 |
 | --- | --- | --- |
@@ -113,7 +113,7 @@ Tempo 是一个安静的个人效率应用：把随手想到的事记进收集�
 - [使用与设置](docs/CONFIGURATION.md)
 - [自托管同步](docs/DEPLOYMENT.md)
 - [iOS 安装与签名](docs/IOS_PRIVATE_SIGNING.md)
-- [报告问题或提出建议](https://github.com/awe0bit/Tempo/issues)
+- [报告问题或提出建议](https://github.com/awe0io/Tempo/issues)
 
 反馈时请附上平台、应用版本、复现步骤和必要截图，不要上传同步密钥、API 密钥或私人任务内容。
 

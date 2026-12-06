@@ -99,4 +99,4 @@ iOS 的兼容页面更新会自动检查和下载，在下次重新启动应用�
 | 灵动岛或小组件不可用 | 系统权限，以及主应用和扩展的签名是否完整 |
 | 更新无法覆盖安装 | 新旧应用标识、签名身份是否兼容 |
 
-仍无法解决时，请在 [GitHub Issues](https://github.com/awe0bit/Tempo/issues) 提供平台、版本和复现步骤，不要上传密钥或私人内容。
+仍无法解决时，请在 [GitHub Issues](https://github.com/awe0io/Tempo/issues) 提供平台、版本和复现步骤，不要上传密钥或私人内容。

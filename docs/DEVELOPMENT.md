@@ -70,7 +70,7 @@ go vet ./...
 go build ./cmd/sync-server
 ```
 
-本地环境变量和接口说明见 [同步服务 README](https://github.com/awe0bit/Tempo/blob/main/services/sync/README.md)，协议见 [同步协议](SYNC_PROTOCOL.md)。
+本地环境变量和接口说明见 [同步服务 README](https://github.com/awe0io/Tempo/blob/main/services/sync/README.md)，协议见 [同步协议](SYNC_PROTOCOL.md)。
 
 ## 文档
 

@@ -12,9 +12,9 @@
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
 <p align="center">
-  <a href="https://github.com/awe0bit/Tempo/releases">Download</a> ·
+  <a href="https://github.com/awe0io/Tempo/releases">Download</a> ·
   <a href="https://todo.darker.one/en/">User guide</a> ·
-  <a href="https://github.com/awe0bit/Tempo/issues">Feedback</a>
+  <a href="https://github.com/awe0io/Tempo/issues">Feedback</a>
 </p>
 
 Tempo is a calm personal productivity app. Drop whatever comes to mind into the Inbox, plan today on the calendar, finish it with a focus timer, and catch up on your feeds when you have a moment. It runs on iOS, macOS, Android, and Windows.
@@ -76,7 +76,7 @@ Layouts and available features vary by platform.
 
 ## Download and install
 
-Visit [GitHub Releases](https://github.com/awe0bit/Tempo/releases) and choose the file named for your platform.
+Visit [GitHub Releases](https://github.com/awe0io/Tempo/releases) and choose the file named for your platform.
 
 | Platform | File | Installation |
 | --- | --- | --- |
@@ -113,7 +113,7 @@ Keep your signing setup and local data when upgrading. Do not uninstall the app 
 - [Usage and settings](docs/en/CONFIGURATION.md)
 - [Self-hosted sync](docs/en/DEPLOYMENT.md)
 - [iOS installation and signing, in Chinese](docs/IOS_PRIVATE_SIGNING.md)
-- [Report an issue or suggest a feature](https://github.com/awe0bit/Tempo/issues)
+- [Report an issue or suggest a feature](https://github.com/awe0io/Tempo/issues)
 
 Include your platform, app version, steps to reproduce, and relevant screenshots. Do not share sync tokens, API keys, or private task content.
 

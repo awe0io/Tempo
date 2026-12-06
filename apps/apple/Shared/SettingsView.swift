@@ -212,7 +212,7 @@ struct SettingsScreen: View {
               )
             }
             #else
-            Link(destination: URL(string: "https://github.com/awe0bit/Tempo")!) {
+            Link(destination: URL(string: "https://github.com/awe0io/Tempo")!) {
               SettingsHomeRow(
                 symbol: "chevron.left.forwardslash.chevron.right",
                 title: "项目、文档与下载",
@@ -379,7 +379,7 @@ private struct AboutTempoView: View {
           .font(.footnote).foregroundStyle(TempoPalette.quiet)
           .frame(maxWidth: .infinity, alignment: .leading)
 
-        Link(destination: URL(string: "https://github.com/awe0bit/TEMPO")!) {
+        Link(destination: URL(string: "https://github.com/awe0io/Tempo")!) {
           SettingsHomeRow(
             symbol: "chevron.left.forwardslash.chevron.right",
             title: "项目、文档与下载",

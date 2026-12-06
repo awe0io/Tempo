@@ -34,7 +34,7 @@ class AndroidUpdateService {
 
   static const _channel = MethodChannel('one.darker.qingxu/android_update');
   static const _releases =
-      'https://api.github.com/repos/awe0bit/TEMPO/releases?per_page=50';
+      'https://api.github.com/repos/awe0io/Tempo/releases?per_page=50';
 
   final http.Client _client;
 

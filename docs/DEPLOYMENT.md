@@ -1,6 +1,6 @@
 # Tempo同步服务部署
 
-本文用于在自己的 Linux 服务器上部署 Tempo 同步与可选 AI 代理。客户端安装包从 [GitHub Releases](https://github.com/awe0bit/Tempo/releases) 获取；文档站不是使用同步服务的必要条件。只在单台设备上使用基本任务和计时时，无需部署。
+本文用于在自己的 Linux 服务器上部署 Tempo 同步与可选 AI 代理。客户端安装包从 [GitHub Releases](https://github.com/awe0io/Tempo/releases) 获取；文档站不是使用同步服务的必要条件。只在单台设备上使用基本任务和计时时，无需部署。
 
 返回：[文档首页](index.md) · [完整配置指南](CONFIGURATION.md) · [系统架构](ARCHITECTURE.md) · [同步协议](SYNC_PROTOCOL.md)
 
@@ -31,7 +31,7 @@ openssl version
 ## 一键启动
 
 ```bash
-git clone https://github.com/awe0bit/Tempo.git
+git clone https://github.com/awe0io/Tempo.git
 cd Tempo/services/sync
 cp .env.example .env
 
@@ -55,7 +55,7 @@ echo "$TOKEN"
 
 请把 `$TOKEN` 保存到密码管理器。它不会显示在二维码或日志中；扫码确认后才通过 HTTPS 兑换给设备。遗失或泄漏后需更换密钥，并重新配对设备。
 
-生产服务器可使用仓库中的 [`deploy/tempo-services`](https://github.com/awe0bit/Tempo/tree/main/deploy/tempo-services) 编排。生产工作流会将同步服务注册到 1Panel 的“容器 → 编排”，配置文件固定在 `/opt/1panel/docker/compose/tempo-services`。
+生产服务器可使用仓库中的 [`deploy/tempo-services`](https://github.com/awe0io/Tempo/tree/main/deploy/tempo-services) 编排。生产工作流会将同步服务注册到 1Panel 的“容器 → 编排”，配置文件固定在 `/opt/1panel/docker/compose/tempo-services`。
 
 ## 环境变量
 

@@ -70,7 +70,7 @@ go vet ./...
 go build ./cmd/sync-server
 ```
 
-Local environment and API details are in the [service README](https://github.com/awe0bit/Tempo/blob/main/services/sync/README.md). See the [sync protocol](SYNC_PROTOCOL.md) for the HTTP API and merge rules.
+Local environment and API details are in the [service README](https://github.com/awe0io/Tempo/blob/main/services/sync/README.md). See the [sync protocol](SYNC_PROTOCOL.md) for the HTTP API and merge rules.
 
 ## Documentation
 

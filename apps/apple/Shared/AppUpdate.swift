@@ -84,7 +84,7 @@ final class AppUpdateChecker: ObservableObject {
     state = .checking
     do {
       var request = URLRequest(
-        url: URL(string: "https://api.github.com/repos/awe0bit/TEMPO/releases?per_page=50")!
+        url: URL(string: "https://api.github.com/repos/awe0io/Tempo/releases?per_page=50")!
       )
       request.timeoutInterval = 15
       request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
