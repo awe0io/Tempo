@@ -363,7 +363,7 @@ jobs:
       needs.version.outputs.build_ios == 'true' &&
       needs.apple-runtime.result == 'success' &&
       ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'))
+       (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'))
     needs: [version, apple-runtime]
     runs-on: macos-26
     timeout-minutes: 45
@@ -372,9 +372,11 @@ jobs:
     outputs:
       pushed_sha: ${{ steps.commit.outputs.pushed_sha }}
     steps:
+      # The commit this run tested, not whatever the branch points at now:
+      # ci-gate vouches for the screenshot commit because its parent passed.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.head_ref || github.ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/download-artifact@v7
         with:
           name: tempo-native-runtime-${{ github.run_id }}
@@ -426,10 +428,18 @@ jobs:
             exit 0
           fi
           git config user.name "github-actions[bot]"
-          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "docs: refresh iOS screenshots [skip ci]"
-          git push origin "HEAD:${{ github.head_ref || github.ref_name }}"
-          echo "pushed_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # Only a fast-forward from the tested commit. If the branch moved
+          # on, its own run takes screenshots of the newer code instead.
+          branch="${{ github.head_ref || github.ref_name }}"
+          if git push origin "HEAD:refs/heads/$branch"; then
+            echo "pushed_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          elif [[ "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" != "$(git rev-parse HEAD^)" ]]; then
+            echo "::notice::$branch moved during this run; skipped the screenshot commit."
+          else
+            exit 1
+          fi
 
   ci-gate:
     # The one check that branch protection requires. Skipped jobs are fine;
