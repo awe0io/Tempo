@@ -143,7 +143,7 @@ jobs:
                   build_windows=true ;;
                 services/sync/*)
                   build_server=true ;;
-                assets/*|scripts/generate_brand_assets.py)
+                assets/*|scripts/generate_brand_assets.mjs)
                   if [[ "$apple_scope" == "ios" ]]; then
                     build_ios=true
                   else
