@@ -35,6 +35,8 @@ jobs:
       publish_server: ${{ steps.resolve.outputs.publish_server }}
       build_ios: ${{ steps.resolve.outputs.build_ios }}
       ship_ios: ${{ steps.resolve.outputs.ship_ios }}
+      runtime_build: ${{ steps.resolve.outputs.runtime_build }}
+      screenshots: ${{ steps.resolve.outputs.screenshots }}
       build_server: ${{ steps.resolve.outputs.build_server }}
     steps:
       - uses: actions/checkout@v7
@@ -58,11 +60,12 @@ jobs:
 
           # ship_ios: the change reaches the installed app's native shell or
           # its embedded runtime, so main releases a new IPA.
-          # build_ios: build and test iOS and take screenshots. Every
-          # ship_ios change, plus tests and JavaScript that reaches users
-          # through OTA, which needs no IPA but does change the screens.
+          # build_ios: check iOS. Every ship_ios change, plus tests and
+          # JavaScript that reaches users through OTA, which needs no IPA but
+          # does change the screens.
           ship_ios=false
           build_ios=false
+          apple_tests=false
           build_server=false
 
           requested="${REQUESTED_PLATFORM:-auto}"
@@ -95,8 +98,10 @@ jobs:
               case "$path" in
                 apps/apple/Shared/*|apps/apple/Widgets/*|apps/apple/ActivityShared/*|apps/apple/Resources/*|apps/apple/project.yml|apps/apple/iOS/*|apps/apple/Configuration/TempoiOS.entitlements|apps/apple/Configuration/TempoWidgets.entitlements)
                   ship_ios=true ;;
-                apps/apple/Tests/*|apps/ios-runtime/tests/*)
+                apps/apple/Tests/*)
                   # Tests never reach the app: build and test them, no IPA.
+                  build_ios=true; apple_tests=true ;;
+                apps/ios-runtime/tests/*)
                   build_ios=true ;;
                 apps/ios-runtime/src/*|apps/ios-runtime/index.ts)
                   # Ships through OTA; build only to test and take screenshots.
@@ -118,6 +123,23 @@ jobs:
 
           if [[ "$ship_ios" == true ]]; then build_ios=true; fi
           client_changed="$ship_ios"
+
+          # Screenshots are taken only for main and for manual runs, never for
+          # pull requests: they take a quarter of an hour on macOS and main
+          # commits them anyway. A pull request that only changes JavaScript
+          # is checked on Linux in runtime-check (typecheck, tests, bundle)
+          # and needs no macOS runner at all.
+          screenshots=false
+          if [[ "$build_ios" == true ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" == refs/heads/* ]] \
+              || [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+              screenshots=true
+            fi
+          fi
+          runtime_build=false
+          if [[ "$ship_ios" == true || "$apple_tests" == true || "$screenshots" == true ]]; then
+            runtime_build=true
+          fi
 
           should_release=false
           publish_server=false
@@ -197,9 +219,11 @@ jobs:
             echo "publish_server=$publish_server"
             echo "build_ios=$build_ios"
             echo "ship_ios=$ship_ios"
+            echo "runtime_build=$runtime_build"
+            echo "screenshots=$screenshots"
             echo "build_server=$build_server"
           } >> "$GITHUB_OUTPUT"
-          echo "Tempo v$version ($GITHUB_RUN_NUMBER): ios=$build_ios ipa=$ship_ios server=$build_server release=$should_release"
+          echo "Tempo v$version ($GITHUB_RUN_NUMBER): ios=$build_ios ipa=$ship_ios runtime=$runtime_build screenshots=$screenshots server=$build_server release=$should_release"
 
   sync-server:
     if: needs.version.outputs.build_server == 'true'
@@ -253,8 +277,34 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ needs.version.outputs.version }}
 
-  apple-runtime:
+  runtime-check:
+    # The JavaScript runtime on Linux, for every iOS change: typecheck, unit
+    # tests and the same production bundle the OTA update ships. For a pull
+    # request that only changes JavaScript this is the whole iOS check.
     if: needs.version.outputs.build_ios == 'true'
+    needs: version
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/ios-runtime
+    env:
+      TEMPO_APP_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/ios-runtime/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Unit tests
+        run: node --test tests/*.test.mjs ../apple/Tests/TabIcons/tempo-tab-icons.test.mjs
+      - name: Bundle the OTA runtime
+        run: npm run export:ios
+
+  apple-runtime:
+    if: needs.version.outputs.runtime_build == 'true'
     needs: version
     runs-on: macos-26
     defaults:
@@ -286,14 +336,33 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/ios-runtime/package-lock.json
-      - name: Validate tab icons and iOS palette
-        run: node --test ../apple/Tests/TabIcons/tempo-tab-icons.test.mjs tests/grouped-theme.test.mjs
+      # The runtime package takes about 25 minutes to build and depends only on
+      # apps/ios-runtime, the app version baked into it and the Xcode that
+      # builds it, so an identical one is reused: a retried release, or a pull
+      # request that changes only the native app. Caches made on main are
+      # readable by every branch; caches made by a pull request stay in it.
+      - name: Runtime package cache key
+        id: runtime-key
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcode="$(xcodebuild -version | tr '\n' ' ' | tr -cs 'A-Za-z0-9.' '-')"
+          echo "key=tempo-runtime-v1-${xcode}-${TEMPO_APP_VERSION}-${{ hashFiles('apps/ios-runtime/**', '!apps/ios-runtime/tests/**', '!apps/ios-runtime/**/*.md') }}" >> "$GITHUB_OUTPUT"
+      - name: Restore runtime package
+        id: runtime-cache
+        uses: actions/cache@v6
+        with:
+          path: apps/ios-runtime/artifacts/TempoRuntimePackage-release
+          key: ${{ steps.runtime-key.outputs.key }}
       - run: npm ci
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
       - name: Generate native OTA runtime
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
         env:
           CI: "1"
         run: npm run prebuild:ios
       - name: Build isolated Swift Package
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
         run: npm run build:brownfield:ios
       - name: Verify runtime package
         run: test -f artifacts/TempoRuntimePackage-release/Package.swift
@@ -380,13 +449,13 @@ jobs:
     # captures every main screen in zh/en and light/dark, and uploads the shots
     # as an artifact. It never commits: if every pull request committed its own
     # screenshots, each merge would leave the other open pull requests in
-    # conflict over the same images. On main, main-writeback commits the
-    # artifact together with the version bump.
+    # conflict over the same images. It runs only on main and in manual
+    # runs; on main, main-writeback commits the artifact together with the
+    # version bump.
     if: >-
       always() &&
-      needs.version.outputs.build_ios == 'true' &&
-      needs.apple-runtime.result == 'success' &&
-      (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/'))
+      needs.version.outputs.screenshots == 'true' &&
+      needs.apple-runtime.result == 'success'
     needs: [version, apple-runtime]
     runs-on: macos-26
     timeout-minutes: 45
@@ -443,7 +512,7 @@ jobs:
     # The one check that branch protection requires. Skipped jobs are fine;
     # a failed or cancelled one blocks the merge.
     if: always()
-    needs: [version, sync-server, apple-runtime, apple-ios, ios-screenshots]
+    needs: [version, sync-server, runtime-check, apple-runtime, apple-ios, ios-screenshots]
     runs-on: ubuntu-latest
     steps:
       - name: Check every job
