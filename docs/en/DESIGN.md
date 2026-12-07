@@ -11,7 +11,7 @@ Back to: [Documentation home](index.md) · [Product scope](PRODUCT.md) · [Archi
 | Corner radii | Reuse content tokens of 10 / 16 / 18 / 24 and capsule radii. Grouped content cards use 18; do not invent another radius for the same level. System surfaces retain system radii. |
 | Spacing | Use a 4-point base, commonly 4 / 8 / 12 / 16 / 20 / 28. Settings and Tools reuse the same grouped navigation rows. |
 | Typography | Use system fonts and no more than three weight levels for titles, body text, and secondary information. Color must not replace hierarchy. |
-| Color | Light background #F3F4F5, cards #FFFFFF, text #1A1C1F, accent #339CFF. Dark mode uses a neutral #0B0B0B base and low-luminance gray materials. Destructive actions have a separate warning color. |
+| Color | Light background #F2F2F7 (matches iOS Settings), cards #FFFFFF, text #1A1C1F, accent #339CFF. Dark mode uses a neutral #0B0B0B base and low-luminance gray materials. Destructive actions have a separate warning color. |
 | Icons | Prefer monochrome system symbols or SVGs with consistent stroke weight. Avoid multicolored feature icons. |
 | Materials | Reserve glass for navigation, overlays, and floating controls. Content lists use stable solid colors; avoid glass nested inside glass. |
 | Motion | Immediate feedback: 140ms; standard transition: 220ms; emphasized transition: 360ms. Position, opacity, and corner radius share one progress source. |
