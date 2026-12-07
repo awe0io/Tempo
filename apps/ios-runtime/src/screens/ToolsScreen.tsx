@@ -51,7 +51,7 @@ export function ToolsScreen({ theme, snapshot, perform }: {
   }
 
   return <Screen theme={theme}>
-    <NativeChromeGap large title={t('tools.title')} theme={theme} />
+    <NativeChromeGap title={t('tools.title')} theme={theme} />
     <ScrollView alwaysBounceVertical showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: 49 + insets.bottom + spacing.xl }]}>
       <View style={styles.directory}><Section theme={theme}>
         {tools.map((tool, index) => <View key={tool.id}>

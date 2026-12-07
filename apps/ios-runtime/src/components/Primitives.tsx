@@ -15,24 +15,14 @@ export function Screen({ children, theme, scroll = false, backgroundColor }: Pro
   );
 }
 
-// `large` puts a left-aligned 34pt title under the glass buttons, as root
-// pages do in iOS (Settings, Music Library); pushed pages stay inline. The
-// native glass buttons are centered in the 56pt chrome gap (44pt from shell
-// 1.0.1, 48pt before, which filled it). The large title starts 11pt below
-// the gap, clear of either, and level with the native large title on
-// Settings.
-export function NativeChromeGap({ title, theme, large = false }: { title?: string; theme?: TempoTheme; large?: boolean } = {}) {
-  if (large) {
-    return (
-      <View>
-        <View style={[styles.chromeGap, styles.largeChromeGap]} />
-        {title && theme ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.largeTitle, { color: theme.text }]}>{title}</Text> : null}
-      </View>
-    );
-  }
+// The 56pt band the native glass buttons sit in. Every page puts its title
+// in that row, centered between the buttons: a separate 34pt large-title row
+// under them took another ~60pt, which with the buttons was a fifth of the
+// screen before any content.
+export function NativeChromeGap({ title, theme }: { title?: string; theme?: TempoTheme } = {}) {
   return (
     <View style={styles.chromeGap}>
-      {title && theme ? <Text style={[styles.chromeTitle, { color: theme.text }]}>{title}</Text> : null}
+      {title && theme ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.chromeTitle, { color: theme.text }]}>{title}</Text> : null}
     </View>
   );
 }
@@ -130,9 +120,8 @@ const styles = StyleSheet.create({
   screenContent: { flex: 1 },
   scrollContent: { paddingBottom: 44 },
   chromeGap: { height: 56, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 82 },
-  largeChromeGap: { height: 67 },
-  largeTitle: { fontSize: 34, lineHeight: 41, fontWeight: '700', letterSpacing: .4, paddingHorizontal: grouped.inset, paddingBottom: 8 },
-  chromeTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -.2, textAlign: 'center' },
+  // 700 like the native stack headers on Settings and its pages.
+  chromeTitle: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -.2, textAlign: 'center' },
   sectionWrap: { marginHorizontal: grouped.inset, marginBottom: 20 },
   sectionLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 7, marginLeft: grouped.content },
   section: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
