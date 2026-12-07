@@ -357,25 +357,23 @@ jobs:
 
   ios-screenshots:
     # Reuses the runtime package from apple-runtime, builds for the simulator,
-    # captures every main screen in zh/en and light/dark, and commits the shots
-    # back to the pull request branch. Never runs on main, so it cannot race the
-    # version write-back.
+    # captures every main screen in zh/en and light/dark, and uploads the shots
+    # as an artifact. It never commits: if every pull request committed its own
+    # screenshots, each merge would leave the other open pull requests in
+    # conflict over the same images. On main, version-writeback commits the
+    # artifact together with the version bump.
     if: >-
       always() &&
       needs.version.outputs.build_ios == 'true' &&
       needs.apple-runtime.result == 'success' &&
-      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-       (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'))
+      (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/'))
     needs: [version, apple-runtime]
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
-      contents: write
-    outputs:
-      pushed_sha: ${{ steps.commit.outputs.pushed_sha }}
+      contents: read
     steps:
-      # The commit this run tested, not whatever the branch points at now:
-      # ci-gate vouches for the screenshot commit because its parent passed.
+      # The commit this run tested, not whatever the branch points at now.
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -420,40 +418,13 @@ jobs:
           name: ios-screenshots-${{ github.run_id }}
           path: docs/screenshots/ios
           retention-days: 14
-      - name: Commit screenshots to the branch
-        id: commit
-        run: |
-          set -euo pipefail
-          git add docs/screenshots/ios
-          if git diff --cached --quiet; then
-            echo "Screenshots unchanged."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "docs: refresh iOS screenshots [skip ci]"
-          # Only a fast-forward from the tested commit. If the branch moved
-          # on, its own run takes screenshots of the newer code instead.
-          branch="${{ github.head_ref || github.ref_name }}"
-          if git push origin "HEAD:refs/heads/$branch"; then
-            echo "pushed_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          elif [[ "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" != "$(git rev-parse HEAD^)" ]]; then
-            echo "::notice::$branch moved during this run; skipped the screenshot commit."
-          else
-            exit 1
-          fi
 
   ci-gate:
     # The one check that branch protection requires. Skipped jobs are fine;
-    # a failed or cancelled one blocks the merge. A push made with
-    # GITHUB_TOKEN starts no workflow, so the screenshot commit would never
-    # get this check: the gate copies its result onto that commit as a
-    # status of the same name, or auto-merge would wait forever.
+    # a failed or cancelled one blocks the merge.
     if: always()
     needs: [version, sync-server, apple-runtime, apple-ios, ios-screenshots]
     runs-on: ubuntu-latest
-    permissions:
-      statuses: write
     steps:
       - name: Check every job
         env:
@@ -466,17 +437,6 @@ jobs:
               *) echo "A required job ended as $result." >&2; exit 1 ;;
             esac
           done
-      - name: Pass the screenshot commit too
-        if: needs.ios-screenshots.outputs.pushed_sha != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ needs.ios-screenshots.outputs.pushed_sha }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
-            -f state=success \
-            -f context=ci-gate \
-            -f description="Screenshots only; checks passed on the commit before it" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   github-release:
     if: >-
@@ -552,7 +512,9 @@ jobs:
       always() &&
       needs.github-release.result == 'success' &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
-    needs: [version, github-release]
+    # Also the only place screenshots reach main: one commit carries the
+    # version bump and the screenshots this run took, so the two never race.
+    needs: [version, github-release, ios-screenshots]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -562,18 +524,24 @@ jobs:
       APP_VERSION: ${{ needs.version.outputs.version }}
       BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
+      SCREENSHOTS: ${{ needs.ios-screenshots.result }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Persist released version in source
+      - uses: actions/download-artifact@v7
+        if: needs.ios-screenshots.result == 'success'
+        with:
+          name: ios-screenshots-${{ github.run_id }}
+          path: ${{ runner.temp }}/ios-screenshots
+      - name: Persist released version and screenshots in source
         shell: bash
         run: |
           set -euo pipefail
           git fetch origin main
           remote_sha="$(git rev-parse origin/main)"
           if [[ "$remote_sha" != "$GITHUB_SHA" ]]; then
-            echo "main moved to $remote_sha; leaving version write-back to the newer workflow."
+            echo "main moved to $remote_sha; leaving the write-back to the newer workflow."
             exit 0
           fi
           git checkout --detach "$GITHUB_SHA"
@@ -582,23 +550,39 @@ jobs:
           newest="$(printf '%s\n%s\n' "$remote_version" "$APP_VERSION" | sort -V | tail -n 1)"
           if [[ "$newest" != "$APP_VERSION" ]]; then
             echo "Source contains newer version $remote_version; skipping v$APP_VERSION write-back."
-            exit 0
+          else
+            sed -i -E "s/^([[:space:]]*)MARKETING_VERSION:.*/\1MARKETING_VERSION: \"${APP_VERSION}\"/" apps/apple/project.yml
+            sed -i -E "s/^([[:space:]]*)CURRENT_PROJECT_VERSION:.*/\1CURRENT_PROJECT_VERSION: \"${BUILD_NUMBER}\"/" apps/apple/project.yml
+            git add apps/apple/project.yml
           fi
 
-          sed -i -E "s/^([[:space:]]*)MARKETING_VERSION:.*/\1MARKETING_VERSION: \"${APP_VERSION}\"/" apps/apple/project.yml
-          sed -i -E "s/^([[:space:]]*)CURRENT_PROJECT_VERSION:.*/\1CURRENT_PROJECT_VERSION: \"${BUILD_NUMBER}\"/" apps/apple/project.yml
+          subject="chore: bump version to $RELEASE_TAG"
+          if [[ "$SCREENSHOTS" == success ]]; then
+            rm -rf docs/screenshots/ios
+            mkdir -p docs/screenshots
+            cp -R "$RUNNER_TEMP/ios-screenshots" docs/screenshots/ios
+            git add -A docs/screenshots/ios
+            if ! git diff --cached --quiet -- docs/screenshots/ios; then
+              subject="$subject and refresh iOS screenshots"
+            fi
+          else
+            echo "::warning::No screenshots from this run ($SCREENSHOTS); keeping the ones in main."
+          fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/apple/project.yml
           if git diff --cached --quiet; then
-            echo "Version metadata is already current."
+            echo "Version metadata and screenshots are already current."
           else
-            git commit -m "chore: bump version to $RELEASE_TAG [skip ci]"
+            if git diff --cached --quiet -- apps/apple/project.yml; then
+              subject="docs: refresh iOS screenshots"
+            fi
+            git commit -m "$subject [skip ci]"
             # main requires ci-gate, and a personal repository cannot let
             # GitHub Actions bypass that rule. Push the commit to a scratch
             # branch first, mark it passed (it only changes version numbers
-            # of a build that just passed), then move main to it.
+            # and screenshots of a build that just passed), then move main
+            # to it.
             sha="$(git rev-parse HEAD)"
             scratch="ci/version-writeback-$GITHUB_RUN_ID"
             git push origin "HEAD:refs/heads/$scratch"
