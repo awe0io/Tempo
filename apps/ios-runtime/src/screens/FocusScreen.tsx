@@ -5,7 +5,7 @@ import { NativeSymbol, NativeTimerDirectionControl, type NativeSymbolName } from
 import { Screen, Sheet } from '../components/Primitives';
 import { SlidingSegmentedControl } from '../components/SlidingSegmentedControl';
 import { t } from '../i18n';
-import { radius, type TempoTheme } from '../theme';
+import { grouped, radius, type TempoTheme } from '../theme';
 import type { PomodoroState, TempoCommand } from '../types';
 
 export function FocusScreen({ theme, pomodoro, remaining, command, consumeCommand, perform }: {
@@ -167,8 +167,8 @@ const styles = StyleSheet.create({
   startButton: { width: 180, height: 56, borderRadius: 28, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   startText: { fontSize: 17, fontWeight: '700' },
   buttonPressed: { opacity: .76, transform: [{ scale: .94 }] },
-  stats: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 50 },
-  timerSettingsBody: { flex: 1, paddingHorizontal: 18, paddingTop: 8 },
+  stats: { paddingHorizontal: grouped.inset, paddingTop: 8, paddingBottom: 50 },
+  timerSettingsBody: { flex: 1, paddingHorizontal: grouped.inset, paddingTop: 8 },
   statsTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.4, marginBottom: 16 },
   summaryCard: { borderRadius: radius.card, padding: 16 },
   summaryTop: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
   totalValue: { fontSize: 18, lineHeight: 24, fontWeight: '600', marginTop: 3, fontVariant: ['tabular-nums'] },
   progressTrack: { height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 15 },
   progressFill: { height: 6, borderRadius: 3 },
-  sectionTitle: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginTop: 24, marginBottom: 7, paddingHorizontal: 17 },
+  sectionTitle: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginTop: 24, marginBottom: 7, paddingHorizontal: grouped.content },
   trendCard: { height: 138, borderRadius: radius.card, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   trendColumn: { flex: 1, height: 118, alignItems: 'center', justifyContent: 'flex-end' },
   trendValue: { height: 18, fontSize: 11, lineHeight: 16, fontVariant: ['tabular-nums'] },
@@ -190,5 +190,5 @@ const styles = StyleSheet.create({
   optionRow: { minHeight: 60, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   optionLabel: { fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2, flexShrink: 1 },
   optionControl: { flex: 1, minWidth: 168, maxWidth: 204 },
-  settingDivider: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
+  settingDivider: { height: grouped.separator, marginLeft: grouped.content, marginRight: grouped.content },
 });

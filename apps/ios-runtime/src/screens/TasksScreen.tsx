@@ -11,7 +11,7 @@ import { NativeSymbol } from '../components/NativeControls';
 import { NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
 import { formatDate, isChineseLanguage, t, weekdayLabels } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
-import { radius, type TempoTheme } from '../theme';
+import { grouped, radius, type TempoTheme } from '../theme';
 import type { TaskPriority, TempoCommand, TempoSnapshot, TempoTask } from '../types';
 
 type Perform = <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
@@ -246,7 +246,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
   return (
     <Screen theme={theme}>
       <View style={styles.flex}>
-        <NativeChromeGap title={chromeTitle} theme={theme} />
+        <NativeChromeGap large={!searchActive} title={chromeTitle} theme={theme} />
 
         {route === 'today' ? <CalendarStrip
           theme={theme}
@@ -844,7 +844,7 @@ function shortDate(date: Date) { return formatDate(date, { month: 'numeric', day
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  calendar: { overflow: 'hidden', marginTop: 20, marginHorizontal: 20, paddingHorizontal: 10, paddingVertical: 8, borderRadius: radius.card, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth },
+  calendar: { overflow: 'hidden', marginTop: 20, marginHorizontal: grouped.inset, paddingHorizontal: 10, paddingVertical: 8, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth },
   monthToolbar: { height: 40, flexDirection: 'row', alignItems: 'center', marginBottom: 0 },
   monthButton: { width: 44, height: 40, alignItems: 'center', justifyContent: 'center' },
   monthTitleButton: { flex: 1, minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
@@ -863,8 +863,8 @@ const styles = StyleSheet.create({
   calendarHandleButton: { width: 104, height: 22, alignItems: 'center', justifyContent: 'center' },
   calendarHandle: { width: 34, height: 4, borderRadius: 2, opacity: .38 },
   listPanel: { flex: 1, marginTop: 18 },
-  listContent: { paddingHorizontal: 18, paddingBottom: 18 },
-  emptyContent: { flexGrow: 1, paddingHorizontal: 18 },
+  listContent: { paddingHorizontal: grouped.inset, paddingBottom: 18 },
+  emptyContent: { flexGrow: 1, paddingHorizontal: grouped.inset },
   groupHeader: { minHeight: 44, paddingBottom: 10, flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 4, gap: 12 },
   groupHeaderSpaced: { marginTop: 22 },
   groupTitle: { flex: 1, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -.4 },
@@ -886,7 +886,7 @@ const styles = StyleSheet.create({
   taskTitle: { flexShrink: 1, fontSize: 17, fontWeight: '400', lineHeight: 22, letterSpacing: -.2 },
   taskNotes: { fontSize: 13, lineHeight: 18, marginTop: 1 },
   taskDate: { fontSize: 13, lineHeight: 18, fontWeight: '500', fontVariant: ['tabular-nums'], marginLeft: 12 },
-  rowDivider: { position: 'absolute', height: StyleSheet.hairlineWidth, left: 51, right: 15, bottom: 0 },
+  rowDivider: { position: 'absolute', height: grouped.separator, left: 51, right: grouped.content, bottom: 0 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40, paddingVertical: 20, paddingBottom: 72 },
   emptyTitle: { fontSize: 20, lineHeight: 25, fontWeight: '600', letterSpacing: -.3, marginTop: 12, textAlign: 'center' },
   emptyBody: { fontSize: 15, lineHeight: 21, marginTop: 6, textAlign: 'center', maxWidth: 280 },
@@ -898,8 +898,8 @@ const styles = StyleSheet.create({
   undoButtonText: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
   sheetBody: { paddingTop: 18, paddingBottom: 32 },
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.4, paddingHorizontal: 24, marginBottom: 20 },
-  titleInput: { marginHorizontal: 20, height: 56, borderRadius: radius.card, paddingHorizontal: 18, fontSize: 17 },
-  notesInput: { marginHorizontal: 20, minHeight: 104, borderRadius: radius.card, padding: 18, fontSize: 16, lineHeight: 22, marginTop: 12 },
+  titleInput: { marginHorizontal: grouped.inset, height: 56, borderRadius: radius.card, paddingHorizontal: 18, fontSize: 17 },
+  notesInput: { marginHorizontal: grouped.inset, minHeight: 104, borderRadius: radius.card, padding: 18, fontSize: 16, lineHeight: 22, marginTop: 12 },
   fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginHorizontal: 37, marginTop: 20, marginBottom: 8 },
   chips: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20 },
   datePickerHost: { marginLeft: 4 },
@@ -907,10 +907,10 @@ const styles = StyleSheet.create({
   aiBody: { paddingTop: 18, paddingBottom: 44 },
   aiTitle: { paddingHorizontal: 0, marginHorizontal: 24, marginBottom: 5 },
   aiDescription: { fontSize: 14, lineHeight: 20, marginHorizontal: 24, marginBottom: 16 },
-  aiInput: { minHeight: 96, borderRadius: radius.card, marginHorizontal: 18, paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, lineHeight: 22, textAlignVertical: 'top', marginBottom: 12 },
+  aiInput: { minHeight: 96, borderRadius: radius.card, marginHorizontal: grouped.inset, paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, lineHeight: 22, textAlignVertical: 'top', marginBottom: 12 },
   aiError: { fontSize: 13, lineHeight: 18, marginHorizontal: 24, marginTop: 10 },
   aiSummary: { fontSize: 14, lineHeight: 20, marginHorizontal: 24, marginTop: 20, marginBottom: 9 },
-  aiSuggestions: { borderRadius: radius.card, overflow: 'hidden', marginHorizontal: 18, marginBottom: 14 },
+  aiSuggestions: { borderRadius: radius.card, overflow: 'hidden', marginHorizontal: grouped.inset, marginBottom: 14 },
   aiSuggestion: { minHeight: 62, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 9 },
   aiSuggestionPressed: { opacity: .62 },
   aiSuggestionText: { flex: 1, marginLeft: 8 },

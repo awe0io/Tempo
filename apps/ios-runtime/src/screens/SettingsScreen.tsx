@@ -6,13 +6,13 @@ import { useTransitionProgress } from 'react-native-screens';
 import DragList, { type DragListRenderItemInfo } from 'react-native-draglist';
 
 import { NativeSymbol } from '../components/NativeControls';
-import { GroupedNavigationRow as SettingRow } from '../components/GroupedNavigationRow';
+import { GroupedNavigationRow as SettingRow, tileTextInset } from '../components/GroupedNavigationRow';
 import { Divider, Row, Screen, Section, ToggleRow } from '../components/Primitives';
 import { SlidingSegmentedControl } from '../components/SlidingSegmentedControl';
 import { t } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
 import { normalizeModuleOrder } from '../navigation';
-import type { TempoTheme } from '../theme';
+import { grouped, type TempoTheme } from '../theme';
 import type { TempoSnapshot } from '../types';
 
 type Page = 'sync' | 'ai' | 'focus' | 'appearance' | 'calendar' | 'modules' | 'about';
@@ -53,7 +53,7 @@ export function SettingsScreen({ theme, snapshot, perform }: { theme: TempoTheme
       animationMatchesGesture: true,
       animation: 'slide_from_right',
     }}>
-      <Stack.Screen name="home" options={{ title: t('settings.title') }}>
+      <Stack.Screen name="home" options={{ title: t('settings.title'), headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: theme.text, fontSize: 34, fontWeight: '700' }, headerTransparent: false }}>
         {({ navigation }) => <SettingsHome theme={theme} snapshot={snapshot} openPage={(page) => { setMessage(''); navigation.navigate('detail', { page }); }} />}
       </Stack.Screen>
       <Stack.Screen name="detail" options={({ route }) => ({ title: pageTitle(route.params.page) })}>
@@ -67,17 +67,17 @@ function SettingsHome({ theme, snapshot, openPage }: { theme: TempoTheme; snapsh
   return <Screen theme={theme} backgroundColor={theme.background}>
     <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       <Section theme={theme}>
-        <SettingRow theme={theme} icon="arrow.triangle.2.circlepath" title={t('settings.sync')} onPress={() => openPage('sync')} /><Divider theme={theme} inset={68} />
-        <SettingRow theme={theme} icon="sparkles" title={t('settings.ai')} onPress={() => openPage('ai')} /><Divider theme={theme} inset={68} />
-        <SettingRow theme={theme} icon="timer" title={t('settings.pomodoro')} onPress={() => openPage('focus')} />
+        <SettingRow theme={theme} icon="arrow.triangle.2.circlepath" tile="green" title={t('settings.sync')} onPress={() => openPage('sync')} /><Divider theme={theme} inset={tileTextInset} />
+        <SettingRow theme={theme} icon="sparkles" tile="indigo" title={t('settings.ai')} onPress={() => openPage('ai')} /><Divider theme={theme} inset={tileTextInset} />
+        <SettingRow theme={theme} icon="timer" tile="orange" title={t('settings.pomodoro')} onPress={() => openPage('focus')} />
       </Section>
       <Section theme={theme}>
-        <SettingRow theme={theme} icon="circle.lefthalf.filled" title={t('settings.appearance')} detail={appearanceLabel(snapshot.preferences?.appearance)} onPress={() => openPage('appearance')} /><Divider theme={theme} inset={68} />
-        <SettingRow theme={theme} icon="calendar" title={t('settings.calendar')} onPress={() => openPage('calendar')} /><Divider theme={theme} inset={68} />
-        <SettingRow theme={theme} icon="square.grid.2x2" title={t('settings.modules')} onPress={() => openPage('modules')} />
+        <SettingRow theme={theme} icon="circle.lefthalf.filled" tile="blue" title={t('settings.appearance')} detail={appearanceLabel(snapshot.preferences?.appearance)} onPress={() => openPage('appearance')} /><Divider theme={theme} inset={tileTextInset} />
+        <SettingRow theme={theme} icon="calendar" tile="red" title={t('settings.calendar')} onPress={() => openPage('calendar')} /><Divider theme={theme} inset={tileTextInset} />
+        <SettingRow theme={theme} icon="square.grid.2x2" tile="purple" title={t('settings.modules')} onPress={() => openPage('modules')} />
       </Section>
       <Section theme={theme}>
-        <SettingRow theme={theme} icon="info.circle" title={t('settings.about')} detail={`${t('settings.tagline')} · v${snapshot.app?.version ?? t('common.notAvailable')}`} onPress={() => openPage('about')} />
+        <SettingRow theme={theme} icon="info.circle" tile="gray" title={t('settings.about')} detail={`${t('settings.tagline')} · v${snapshot.app?.version ?? t('common.notAvailable')}`} onPress={() => openPage('about')} />
       </Section>
     </ScrollView>
   </Screen>;
@@ -349,4 +349,4 @@ function ActionRow({ theme, title, onPress }: { theme: TempoTheme; title: string
 function appearanceLabel(value: 'system' | 'light' | 'dark' | undefined) { return value === 'light' ? t('settings.appearanceLight') : value === 'dark' ? t('settings.appearanceDark') : t('settings.appearanceSystem'); }
 function pageTitle(page: Page) { return ({ sync: t('settings.sync'), ai: t('settings.ai'), focus: t('settings.pomodoro'), appearance: t('settings.appearance'), calendar: t('settings.calendar'), modules: t('settings.modules'), about: t('settings.about') } as const)[page]; }
 function moduleTitle(value: string) { return ({ inbox: t('settings.inbox'), today: t('settings.today'), tools: t('tools.title'), focus: t('settings.pomodoro'), pomodoro: t('settings.pomodoro'), rss: t('settings.rss'), settings: t('settings.title') } as Record<string, string>)[value] ?? value; }
-const styles = StyleSheet.create({ pairingHint: { paddingHorizontal: 17, paddingBottom: 14 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, choiceMark: { width: 40, height: 40 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, field: { minHeight: 60, paddingHorizontal: 17, paddingVertical: 10 }, fieldMultiline: { minHeight: 94 }, fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 3 }, fieldInput: { fontSize: 17, lineHeight: 22, padding: 0 }, fieldInputMultiline: { minHeight: 54, textAlignVertical: 'top' }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, providerControl: { marginHorizontal: 11, marginVertical: 10 }, choice: { minHeight: 64, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, choiceControl: { width: 194 }, actionRow: { minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }, actionTitle: { fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });
+const styles = StyleSheet.create({ pairingHint: { paddingHorizontal: grouped.content, paddingBottom: 14 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, choiceMark: { width: 40, height: 40 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, field: { minHeight: 60, paddingHorizontal: 17, paddingVertical: 10 }, fieldMultiline: { minHeight: 94 }, fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 3 }, fieldInput: { fontSize: 17, lineHeight: 22, padding: 0 }, fieldInputMultiline: { minHeight: 54, textAlignVertical: 'top' }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, providerControl: { marginHorizontal: 11, marginVertical: 10 }, choice: { minHeight: 64, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, choiceControl: { width: 194 }, actionRow: { minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }, actionTitle: { fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });

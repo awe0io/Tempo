@@ -5,7 +5,7 @@ import { WebView } from 'react-native-webview';
 import { NativeSymbol, type NativeSymbolName } from '../components/NativeControls';
 import { NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
 import { relativeTime, t } from '../i18n';
-import { radius, type TempoTheme } from '../theme';
+import { grouped, radius, type TempoTheme } from '../theme';
 import type { RSSArticle, RSSFolder, RSSSubscription, TempoCommand } from '../types';
 
 type Perform = <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
@@ -161,12 +161,12 @@ const styles = StyleSheet.create({
   filterText: { fontSize: 14, lineHeight: 18, fontWeight: '600', flexShrink: 1 },
   filterPressed: { opacity: .7, transform: [{ scale: .94 }] },
   filterDivider: { width: StyleSheet.hairlineWidth, height: 18, marginHorizontal: 2 },
-  articleList: { flex: 1, marginHorizontal: 20 },
+  articleList: { flex: 1, marginHorizontal: grouped.inset },
   articles: { paddingBottom: 106 },
-  article: { paddingHorizontal: 17, paddingVertical: 15 },
+  article: { paddingHorizontal: grouped.content, paddingVertical: 15 },
   articleFirst: { borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
   articleLast: { borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
-  articleDivider: { position: 'absolute', height: StyleSheet.hairlineWidth, left: 17, right: 0, bottom: 0 },
+  articleDivider: { position: 'absolute', height: grouped.separator, left: grouped.content, right: grouped.content, bottom: 0 },
   articleMeta: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 5 },
   feedLine: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 },
   dateLine: { flexDirection: 'row', alignItems: 'center', marginLeft: 12, gap: 2 },
@@ -180,11 +180,11 @@ const styles = StyleSheet.create({
   emptyText: { textAlign: 'center', fontSize: 15, lineHeight: 22, paddingHorizontal: 20 },
   addBody: { flex: 1, paddingTop: 12 },
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.4, paddingHorizontal: 24, marginBottom: 20 },
-  urlInput: { marginHorizontal: 20, borderRadius: radius.card, height: 56, paddingHorizontal: 18, marginBottom: 18, fontSize: 17 },
+  urlInput: { marginHorizontal: grouped.inset, borderRadius: radius.card, height: 56, paddingHorizontal: 18, marginBottom: 18, fontSize: 17 },
   reader: { flex: 1, paddingTop: 8 },
   readerHeader: { height: 48, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center' },
   readerIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   readerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, marginBottom: 12 },
-  summaryBox: { marginHorizontal: 20, borderRadius: radius.card, padding: 18, marginBottom: 12 },
+  summaryBox: { marginHorizontal: grouped.inset, borderRadius: radius.card, padding: 18, marginBottom: 12 },
   summaryText: { fontSize: 15, lineHeight: 22 },
 });

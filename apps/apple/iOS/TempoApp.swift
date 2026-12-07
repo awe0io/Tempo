@@ -12,12 +12,10 @@ struct TempoApp: App {
       appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
       appearance.backgroundColor = .clear
       appearance.shadowColor = UIColor.separator.withAlphaComponent(0.18)
-      // The older bar has no glass selection indicator. Keep the icons
-      // monochrome there too, and distinguish selection in the label alone.
       for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
                      appearance.compactInlineLayoutAppearance] {
         layout.normal.titleTextAttributes = [.foregroundColor: UIColor.secondaryLabel]
-        layout.selected.titleTextAttributes = [.foregroundColor: TempoPalette.tabInk]
+        layout.selected.titleTextAttributes = [.foregroundColor: TempoPalette.tabSelected]
       }
       UITabBar.appearance().standardAppearance = appearance
       UITabBar.appearance().scrollEdgeAppearance = appearance
@@ -251,8 +249,8 @@ private struct TempoNativeTabBar: UIViewRepresentable {
   func makeUIView(context: Context) -> UITabBar {
     let tabBar = UITabBar(frame: .zero)
     tabBar.delegate = context.coordinator
-    // Keep the foreground stable throughout the glass selection animation.
-    tabBar.tintColor = TempoPalette.tabInk
+    // Selected item in system blue, the rest in ink, like Apple's own apps.
+    tabBar.tintColor = TempoPalette.tabSelected
     tabBar.unselectedItemTintColor = TempoPalette.tabInk
     context.coordinator.installGestures(on: tabBar)
     return tabBar
