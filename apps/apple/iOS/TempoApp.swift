@@ -103,6 +103,10 @@ private struct iOSRootView: View {
   @State private var availableUpdate: TempoRelease?
   @State private var runtimeNavigationDepth = 0
   @State private var runtimeTabVisibility: CGFloat = 1
+  // The bar leaves as a tool's page comes in, the way it does for Settings'
+  // pages, following the same native-stack progress as the tool's own chrome.
+  @State private var toolTabVisibility: CGFloat = 1
+  @State private var toolProgressStreams = false
   @AppStorage(TempoPreferenceKey.moduleOrder) private var moduleOrder = TempoModuleOrder.defaultValue
 
   var body: some View {
@@ -127,9 +131,9 @@ private struct iOSRootView: View {
           openDeveloperTools()
         }
         .frame(height: 49 + geometry.safeAreaInsets.bottom)
-        .opacity(runtimeTabVisibility * launchContentVisibility)
-        .allowsHitTesting(runtimeTabVisibility > 0.98 && !showingLaunchExperience)
-        .accessibilityHidden(showingLaunchExperience || runtimeTabVisibility < 0.98)
+        .opacity(tabVisibility * launchContentVisibility)
+        .allowsHitTesting(tabVisibility > 0.98 && !showingLaunchExperience)
+        .accessibilityHidden(showingLaunchExperience || tabVisibility < 0.98)
       }
       .ignoresSafeArea(edges: .bottom)
     }
@@ -139,9 +143,10 @@ private struct iOSRootView: View {
       guard !showing, !UserDefaults.standard.bool(forKey: "TempoScreenshotMode") else { return }
       checkForUpdates()
     }
-    .onChange(of: selection) { _ in
+    .onChange(of: selection) { previous, current in
       runtimeNavigationDepth = 0
       runtimeTabVisibility = 1
+      updateToolTabVisibility(from: previous, to: current)
       guard !showingLaunchExperience else { return }
       let feedback = UIImpactFeedbackGenerator(style: .soft)
       feedback.prepare()
@@ -178,6 +183,20 @@ private struct iOSRootView: View {
     .onReceive(NotificationCenter.default.publisher(for: .tempoRuntimeNavigationDepth)) { notification in
       runtimeNavigationDepth = notification.userInfo?["depth"] as? Int ?? 0
     }
+    .onReceive(NotificationCenter.default.publisher(for: .tempoToolChromeProgress)) { notification in
+      // The push starts on touch, before the selection catches up with it.
+      guard selection == .tools || Self.isTool(selection),
+            let progress = (notification.userInfo?["progress"] as? NSNumber)?.doubleValue,
+            progress.isFinite else { return }
+      // Already animated by UIKit's transition; a SwiftUI animation on top
+      // would lag behind an interactive back swipe.
+      var transaction = Transaction(animation: nil)
+      transaction.disablesAnimations = true
+      withTransaction(transaction) {
+        toolProgressStreams = true
+        toolTabVisibility = 1 - CGFloat(min(max(progress, 0), 1))
+      }
+    }
     .onReceive(NotificationCenter.default.publisher(for: .tempoRuntimeNavigationProgress)) { notification in
       let value = (notification.userInfo?["progress"] as? NSNumber)?.doubleValue ?? 0
       runtimeTabVisibility = CGFloat(min(max(value, 0), 1))
@@ -192,6 +211,25 @@ private struct iOSRootView: View {
       // The scene can already be active when deferred content first mounts.
       if scenePhase == .active { refreshActiveScene() }
       RSSBackgroundRefresh.schedule()
+    }
+  }
+
+  private var tabVisibility: CGFloat { min(runtimeTabVisibility, toolTabVisibility) }
+
+  private static func isTool(_ tab: AppTab) -> Bool { tab == .pomodoro || tab == .rss }
+
+  private func updateToolTabVisibility(from previous: AppTab, to current: AppTab) {
+    let within = (previous == .tools || Self.isTool(previous)) && (current == .tools || Self.isTool(current))
+    if within, toolProgressStreams {
+      // The page is being pushed or popped; its progress moves the bar.
+      return
+    }
+    if within {
+      // An older runtime without progress events: fade with the push instead.
+      withAnimation(.easeInOut(duration: 0.28)) { toolTabVisibility = Self.isTool(current) ? 0 : 1 }
+    } else {
+      // Opened straight into a tool (a link or a widget), or left the tools.
+      toolTabVisibility = Self.isTool(current) ? 0 : 1
     }
   }
 
