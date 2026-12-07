@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, Sha
 import { WebView } from 'react-native-webview';
 
 import { NativeSymbol, type NativeSymbolName } from '../components/NativeControls';
-import { NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
+import { EmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
 import { relativeTime, t } from '../i18n';
 import { grouped, radius, type TempoTheme } from '../theme';
 import type { RSSArticle, RSSFolder, RSSSubscription, TempoCommand } from '../types';
@@ -82,7 +82,9 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, comm
           {subscriptions.map((feed) => <FilterChip key={`feed-${feed.id}`} theme={theme} label={feed.title} selected={scope?.kind === 'feed' && scope.id === feed.id} onPress={() => selectScope({ kind: 'feed', id: feed.id })} />)}
         </ScrollView>
       </View>}
-      ListEmptyComponent={<View style={styles.emptyState}><Text style={[styles.emptyText, { color: theme.secondary }]}>{filtered ? t('rss.emptyFiltered') : t('rss.empty')}</Text></View>}
+      ListEmptyComponent={<View style={styles.emptyState}>{filtered
+        ? <EmptyState theme={theme} symbol="line.3.horizontal.decrease.circle.fill" title={t('rss.emptyFiltered')} message={t('rss.emptyFilteredHint')} />
+        : <EmptyState theme={theme} symbol="newspaper.fill" title={t('rss.emptyTitle')} message={t('rss.empty')} />}</View>}
       renderItem={({ item, index }) => <ArticleRow theme={theme} article={item} first={index === 0} last={index === shown.length - 1} onPress={async () => { const full = await perform<RSSArticle>('rss.article', { id: item.id }); setArticle(full); }} />}
     />
     <Sheet visible={!!article} onClose={() => setArticle(undefined)} theme={theme} snapPoints={['92%']}>{readerArticle ? <Reader theme={theme} article={readerArticle} perform={perform} onClose={() => setArticle(undefined)} /> : null}</Sheet>
@@ -176,8 +178,7 @@ const styles = StyleSheet.create({
   articleTitle: { fontSize: 17, lineHeight: 22, letterSpacing: -.2 },
   summary: { fontSize: 15, lineHeight: 20, marginTop: 4 },
   empty: { flexGrow: 1, paddingBottom: 106 },
-  emptyState: { flex: 1, minHeight: 320, alignItems: 'center', justifyContent: 'center', paddingBottom: 46 },
-  emptyText: { textAlign: 'center', fontSize: 15, lineHeight: 22, paddingHorizontal: 20 },
+  emptyState: { flex: 1, minHeight: 320, paddingBottom: 46 },
   addBody: { flex: 1, paddingTop: 12 },
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.4, paddingHorizontal: 24, marginBottom: 20 },
   urlInput: { marginHorizontal: grouped.inset, borderRadius: radius.card, height: 56, paddingHorizontal: 18, marginBottom: 18, fontSize: 17 },
