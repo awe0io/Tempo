@@ -28,6 +28,41 @@ func TestBuildAIPromptAcceptsTranslationSegments(t *testing.T) {
 	}
 }
 
+func TestBuildAIPromptParsesATaskAgainstTheDevicesDate(t *testing.T) {
+	system, prompt, err := buildAIPrompt(aiInput{Mode: "task_parse", Content: "明天下午三点和老王开会", Today: "2026-12-07 星期一"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(system, "JSON") || !strings.Contains(prompt, "2026-12-07 星期一") || !strings.Contains(prompt, "明天下午三点和老王开会") {
+		t.Fatalf("unexpected prompt: %q / %q", system, prompt)
+	}
+	if _, _, err := buildAIPrompt(aiInput{Mode: "task_parse", Content: "  "}); err == nil {
+		t.Fatal("expected an empty sentence to be rejected")
+	}
+	if _, _, err := buildAIPrompt(aiInput{Mode: "task_parse", Content: strings.Repeat("字", 501)}); err == nil {
+		t.Fatal("expected an overlong sentence to be rejected")
+	}
+}
+
+func TestBuildAIPromptBriefsTheDay(t *testing.T) {
+	_, prompt, err := buildAIPrompt(aiInput{Mode: "daily_brief", Today: "2026-12-07 星期一", Tasks: []aiTask{
+		{Title: "交房租", Status: "overdue"},
+		{Title: "写周报", Status: "open"},
+		{Title: "晨跑", Status: "completed"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"[已逾期] 交房租", "[待办] 写周报", "[已完成] 晨跑", "2026-12-07 星期一"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt is missing %q: %q", want, prompt)
+		}
+	}
+	if _, prompt, err := buildAIPrompt(aiInput{Mode: "daily_brief"}); err != nil || !strings.Contains(prompt, "今天没有任务") {
+		t.Fatalf("an empty day should still brief: %v %q", err, prompt)
+	}
+}
+
 func TestBuildAIPromptRejectsInvalidTranslationPayload(t *testing.T) {
 	if _, _, err := buildAIPrompt(aiInput{Mode: "rss_translation", Content: `not-json`}); err == nil {
 		t.Fatal("expected invalid translation payload to be rejected")

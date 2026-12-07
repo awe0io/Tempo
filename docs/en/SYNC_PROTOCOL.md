@@ -35,7 +35,7 @@ Back to: [Documentation home](index.md) · [Architecture](ARCHITECTURE.md) · [D
 | `GET` | `/v1/ping` | Bearer token | Test the address and token without accessing data |
 | `POST` | `/v1/sync` | Bearer token | Merge and return tasks, Pomodoro, and RSS state |
 | `GET` | `/v1/changes?since=<revision>` | Bearer token | Wait up to 25 seconds for a revision change |
-| `POST` | `/v1/ai` | Bearer token | Optional RSS summary, translation, and task-planning proxy |
+| `POST` | `/v1/ai` | Bearer token | Optional RSS summary, translation, task-planning, one-sentence task and daily-brief proxy |
 | `POST` | `/v1/pairing/create` | Bearer token, local only | Generate a one-time invitation from the server terminal |
 | `POST` | `/v1/pairing/redeem` | Temporary pairing code | Exchange for device credentials without modifying sync data |
 
@@ -249,6 +249,33 @@ An empty `prompt` uses the built-in instructions: one concluding sentence, three
 ```
 
 Submit at most 200 tasks. The model is asked for no more than six concise suggestions scheduled within the next 0–14 days.
+
+### Add a task in one sentence
+
+```json
+{
+  "mode": "task_parse",
+  "content": "Meeting with Wang tomorrow at 3pm, fairly urgent",
+  "today": "2026-12-07 Monday"
+}
+```
+
+`content` holds at most 500 characters. `today` is the device's local date, so "tomorrow" and "next Monday" mean the user's; without it the server's date is used. The model returns JSON text: `{"title":"15:00 meeting with Wang","dayOffset":1,"priority":"high","notes":""}`, where `dayOffset` and `priority` may be `null`.
+
+### Daily brief
+
+```json
+{
+  "mode": "daily_brief",
+  "today": "2026-12-07 Monday",
+  "tasks": [
+    {"title": "Pay rent", "status": "overdue"},
+    {"title": "Write the weekly report", "status": "open"}
+  ]
+}
+```
+
+`status` is `open`, `overdue` or `completed`; at most 200 tasks. The model returns a plain-text brief of two sentences.
 
 All successful AI responses use:
 
