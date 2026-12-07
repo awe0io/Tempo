@@ -15,9 +15,9 @@ private func tempoLocalizedFormat(_ key: String, _ arguments: CVarArg...) -> Str
 }
 
 private enum TempoWidgetPalette {
-  static let background = adaptive(light: 0xF2F2F7, dark: 0x0B0B0B)
+  static let background = adaptive(light: 0xF2F2F7, dark: 0x000000)
   static let accent = adaptive(light: 0x2B3B79, dark: 0xAAB7F2)
-  static let elevated = adaptive(light: 0xFFFFFF, dark: 0x191919)
+  static let elevated = adaptive(light: 0xFFFFFF, dark: 0x1C1C1E)
   // Lock Screen and Dynamic Island content sit on a dark system surface,
   // even when the iOS app is using its light palette.
   static let liveAccent = Color(uiColor: color(0xAAB7F2))

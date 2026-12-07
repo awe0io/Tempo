@@ -3,7 +3,7 @@ import BottomSheet, { BottomSheetView } from '@expo/ui/community/bottom-sheet';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { NativeSymbol } from './NativeControls';
-import { radius, spacing, type TempoTheme } from '../theme';
+import { grouped, radius, spacing, type TempoTheme } from '../theme';
 
 export function Screen({ children, theme, scroll = false, backgroundColor }: PropsWithChildren<{ theme: TempoTheme; scroll?: boolean; backgroundColor?: string }>) {
   const content = <View style={styles.screenContent}>{children}</View>;
@@ -32,8 +32,8 @@ export function Section({ children, theme, title }: PropsWithChildren<{ theme: T
   );
 }
 
-export function Divider({ theme, inset = 18 }: { theme: TempoTheme; inset?: number }) {
-  return <View style={[styles.divider, { backgroundColor: theme.separator, marginLeft: inset }]} />;
+export function Divider({ theme, inset = grouped.content }: { theme: TempoTheme; inset?: number }) {
+  return <View style={[styles.divider, { backgroundColor: theme.separator, marginLeft: inset, marginRight: grouped.content }]} />;
 }
 
 export function Row({
@@ -117,17 +117,17 @@ const styles = StyleSheet.create({
   scrollContent: { paddingBottom: 44 },
   chromeGap: { height: 56, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 82 },
   chromeTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -.2, textAlign: 'center' },
-  sectionWrap: { marginHorizontal: 18, marginBottom: 20 },
-  sectionLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 7, marginLeft: 17 },
-  section: { borderRadius: radius.card, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  divider: { height: StyleSheet.hairlineWidth },
-  row: { minHeight: 58, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 17, paddingVertical: 10 },
+  sectionWrap: { marginHorizontal: grouped.inset, marginBottom: 20 },
+  sectionLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 7, marginLeft: grouped.content },
+  section: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  divider: { height: grouped.separator },
+  row: { minHeight: grouped.rowHeight, flexDirection: 'row', alignItems: 'center', paddingHorizontal: grouped.content, paddingVertical: 10 },
   rowText: { flex: 1 },
   rowTitle: { fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },
   rowDetail: { fontSize: 13, lineHeight: 18, marginTop: 2 },
   pill: { height: 38, paddingHorizontal: spacing.lg, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   pillText: { fontSize: 15, fontWeight: '600' },
-  primary: { height: 52, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center', marginHorizontal: 18 },
+  primary: { height: 52, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center', marginHorizontal: grouped.inset },
   primaryText: { fontSize: 17, fontWeight: '600' },
   sheet: { flex: 1 },
   pressed: { opacity: .62 },

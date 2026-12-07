@@ -4,7 +4,7 @@ enum TempoPalette {
   // The launch screen and native shell share the same base grouped canvas.
   // Keep the React Native surface tokens in sync with these iOS values.
   static let background = Color("TempoLaunchBackground")
-  static let surface = Color.adaptive(lightHex: 0xFFFFFF, darkHex: 0x191919)
+  static let surface = Color.adaptive(lightHex: 0xFFFFFF, darkHex: 0x1C1C1E)
   static let tabInk = UIColor { traits in
     UIColor(hex: traits.userInterfaceStyle == .dark ? 0xE4E4E4 : 0x0B0B0B)
   }

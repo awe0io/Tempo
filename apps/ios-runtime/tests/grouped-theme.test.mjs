@@ -36,8 +36,9 @@ for (const mode of ['light', 'dark']) {
     assert.equal(theme.groupedSurface, theme.surface);
     assert.match(theme.surface, /^#[0-9A-F]{6}$/);
     assert.notEqual(theme.surface, theme.background);
-    assert.equal(theme.background, mode === 'dark' ? '#0B0B0B' : '#F2F2F7');
-    assert.equal(theme.surface, mode === 'dark' ? '#191919' : '#FFFFFF');
+    assert.equal(theme.background, mode === 'dark' ? '#000000' : '#F2F2F7');
+    assert.equal(theme.surface, mode === 'dark' ? '#1C1C1E' : '#FFFFFF');
+    assert.equal(theme.separator, mode === 'dark' ? '#38383A' : '#E7E7E8');
     assert.equal(theme.accentFill, '#2B3B79');
   });
 
