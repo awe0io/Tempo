@@ -7,7 +7,7 @@ import DragList, { type DragListRenderItemInfo } from 'react-native-draglist';
 
 import { NativeSymbol } from '../components/NativeControls';
 import { GroupedNavigationRow as SettingRow, tileTextInset } from '../components/GroupedNavigationRow';
-import { Divider, Row, Screen, Section, ToggleRow } from '../components/Primitives';
+import { Button, Divider, Row, Screen, Section, ToggleRow } from '../components/Primitives';
 import { SlidingSegmentedControl } from '../components/SlidingSegmentedControl';
 import { t } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
@@ -150,7 +150,7 @@ function SyncSettings({ theme, value, supportsPairing, perform, setMessage }: {
   };
   return <>
     <Section theme={theme}>
-      <ActionRow theme={theme} title={configured ? t('settings.scanAgain') : t('settings.scanPairing')} onPress={supportsPairing ? scan : () => setMessage(t('settings.pairingNeedsUpdate'))} />
+      <Button theme={theme} kind={configured ? 'tinted' : 'filled'} icon="qrcode.viewfinder" title={configured ? t('settings.scanAgain') : t('settings.scanPairing')} onPress={supportsPairing ? scan : () => setMessage(t('settings.pairingNeedsUpdate'))} style={styles.cardButton} />
       <View style={styles.pairingHint}><Text style={[styles.pairingHintText, { color: theme.secondary }]}>{supportsPairing ? t('settings.pairingInstructions') : t('settings.pairingNeedsUpdate')}</Text></View>
     </Section>
     <Section theme={theme} title={t('settings.currentConnection')}>
@@ -162,10 +162,10 @@ function SyncSettings({ theme, value, supportsPairing, perform, setMessage }: {
         <Row theme={theme} title={t('settings.currentStatus')} detail={[value?.phase, value?.pendingChangeCount ? t('sync.pending', { count: value.pendingChangeCount }) : undefined].filter(Boolean).join(' · ')} />
       </> : <Row theme={theme} title={t('settings.notPaired')} detail={t('settings.notPairedDetail')} />}
     </Section>
-    {configured ? <Section theme={theme}>
-      {supportsPairing ? <><ToggleRow theme={theme} title={t('settings.autoSync')} detail={t('settings.autoSyncDetail')} value={value?.autoSync ?? true} onValueChange={(autoSync) => { void perform('sync.autoSync', { autoSync }).catch(() => undefined); }} /><Divider theme={theme} /></> : null}
-      <ActionRow theme={theme} title={t('settings.syncNow')} onPress={() => { void perform('sync.now').catch(() => undefined); }} />
+    {configured && supportsPairing ? <Section theme={theme}>
+      <ToggleRow theme={theme} title={t('settings.autoSync')} detail={t('settings.autoSyncDetail')} value={value?.autoSync ?? true} onValueChange={(autoSync) => { void perform('sync.autoSync', { autoSync }).catch(() => undefined); }} />
     </Section> : null}
+    {configured ? <Button theme={theme} icon="arrow.triangle.2.circlepath" title={t('settings.syncNow')} onPress={() => perform('sync.now').catch(() => undefined)} style={styles.pageButton} /> : null}
   </>;
 }
 // The native default is 'selfHosted' (AI through the paired sync server), so
@@ -184,8 +184,11 @@ function AISettings({ theme, value, syncConfigured, perform, setMessage }: any) 
   const [model, setModel] = useState(value?.model ?? aiPresets.openAI!.model);
   const [apiKey, setAPIKey] = useState('');
   const [summaryPrompt, setPrompt] = useState(value?.summaryPrompt ?? '');
+  // One at a time: the other button waits while either is working.
+  const [pending, setPending] = useState<'save' | 'test' | null>(null);
   async function save(test = false) {
     const payload = { mode, baseURL, model, apiKey, summaryPrompt };
+    setPending(test ? 'test' : 'save');
     setMessage(t('settings.saving'));
     try {
       await perform('ai.save', payload);
@@ -193,6 +196,8 @@ function AISettings({ theme, value, syncConfigured, perform, setMessage }: any) 
       setMessage(test ? t('settings.modelConnected') : t('settings.aiSaved'));
     } catch {
       setMessage(t('settings.modelConnectionFailed'));
+    } finally {
+      setPending(null);
     }
   }
   const selectProvider = (item: AIProvider) => {
@@ -204,14 +209,24 @@ function AISettings({ theme, value, syncConfigured, perform, setMessage }: any) 
     }
   };
   return <>
+    {/* A list, not four squeezed segments: each choice gets a full row to tap. */}
     <Section theme={theme} title={t('settings.provider')}>
-      <SlidingSegmentedControl theme={theme} values={aiProviders} value={mode} label={(item) => item === 'selfHosted' ? t('settings.aiSelfHosted') : item === 'openAI' ? 'OpenAI' : item === 'deepSeek' ? 'DeepSeek' : t('settings.compatibleAPI')} onChange={selectProvider} height={42} style={styles.providerControl} />
+      {aiProviders.map((item, index) => <View key={item}>
+        <Row theme={theme} title={providerLabel(item)} selected={mode === item} onPress={() => selectProvider(item)} right={mode === item ? <NativeSymbol name="checkmark" color={theme.accent} size={17} containerSize={24} /> : <View style={styles.checkSpace} />} />
+        {index < aiProviders.length - 1 ? <Divider theme={theme} /> : null}
+      </View>)}
     </Section>
     {mode === 'selfHosted'
       ? <Section theme={theme} title={t('settings.model')}><Row theme={theme} title={t('settings.aiSelfHosted')} detail={syncConfigured ? t('settings.aiSelfHostedReady') : t('settings.aiSelfHostedNeedsSync')} /><Divider theme={theme} /><Field theme={theme} label={t('settings.rssPrompt')} value={summaryPrompt} onChange={setPrompt} placeholder={t('settings.rssPromptPlaceholder')} multiline /></Section>
       : <Section theme={theme} title={t('settings.model')}><Field theme={theme} label={t('settings.apiURL')} value={baseURL} onChange={setBaseURL} /><Divider theme={theme} /><Field theme={theme} label={t('settings.model')} value={model} onChange={setModel} /><Divider theme={theme} /><Field theme={theme} label={t('settings.apiKey')} value={apiKey} onChange={setAPIKey} secure placeholder={value?.hasAPIKey ? t('settings.apiKeySavedPlaceholder') : 'sk-…'} /><Divider theme={theme} /><Field theme={theme} label={t('settings.rssPrompt')} value={summaryPrompt} onChange={setPrompt} placeholder={t('settings.rssPromptPlaceholder')} multiline /></Section>}
-    <Section theme={theme}><ActionRow theme={theme} title={t('common.save')} onPress={() => save(false)} /><Divider theme={theme} /><ActionRow theme={theme} title={t('settings.saveAndTest')} onPress={() => save(true)} /></Section>
+    <View style={styles.pageButtons}>
+      <Button theme={theme} kind="tinted" title={t('common.save')} busy={pending === 'save'} disabled={pending === 'test'} onPress={() => { void save(false); }} style={styles.pageButtonsItem} />
+      <Button theme={theme} title={t('settings.saveAndTest')} busy={pending === 'test'} disabled={pending === 'save'} onPress={() => { void save(true); }} style={styles.pageButtonsItem} />
+    </View>
   </>;
+}
+function providerLabel(item: AIProvider) {
+  return item === 'selfHosted' ? t('settings.aiSelfHosted') : item === 'openAI' ? 'OpenAI' : item === 'deepSeek' ? 'DeepSeek' : t('settings.compatibleAPI');
 }
 function FocusSettings({ theme, value, perform }: any) {
   return <Section theme={theme} title={t('settings.focusSection')}>
@@ -358,11 +373,10 @@ function ModuleDragRow({ theme, title, index, isActive, onDragStart, onDragEnd, 
     </Pressable>
   </Animated.View>;
 }
-function AboutSettings({ theme, value, perform, setMessage }: any) { const update = value?.update; const updateAction = async () => { if (update?.state === 'available') { await perform('update.download'); return; } setMessage(t('settings.checking')); await perform('update.check'); setMessage(t('settings.checkComplete')); }; return <><Section theme={theme}><Row theme={theme} title="Tempo" detail={t('settings.tagline')} /><Divider theme={theme} /><Row theme={theme} title={t('settings.currentVersion')} detail={`v${value?.version ?? t('common.notAvailable')} (${value?.build ?? t('common.notAvailable')})`} /><Divider theme={theme} /><Row theme={theme} title={t('settings.updateStatus')} detail={update?.state === 'available' ? t('settings.updateAvailable', { version: update.version }) : update?.state === 'current' ? t('settings.upToDate') : update?.message ?? t('settings.notChecked')} /></Section><Section theme={theme}><ActionRow theme={theme} title={update?.state === 'available' ? t('settings.downloadUpdate') : t('settings.checkUpdate')} onPress={updateAction} /></Section></>; }
-function Field({ theme, label, value, onChange, placeholder, secure, multiline }: any) { return <View style={[styles.field, multiline && styles.fieldMultiline]}><Text style={[styles.fieldLabel, { color: theme.secondary }]}>{label}</Text><TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={theme.tertiary} secureTextEntry={secure} multiline={multiline} numberOfLines={multiline ? 3 : 1} autoCapitalize="none" style={[styles.fieldInput, multiline && styles.fieldInputMultiline, { color: theme.text }]} /></View>; }
+function AboutSettings({ theme, value, perform, setMessage }: any) { const update = value?.update; const updateAction = async () => { if (update?.state === 'available') { await perform('update.download'); return; } setMessage(t('settings.checking')); await perform('update.check'); setMessage(t('settings.checkComplete')); }; return <><Section theme={theme}><Row theme={theme} title="Tempo" detail={t('settings.tagline')} /><Divider theme={theme} /><Row theme={theme} title={t('settings.currentVersion')} detail={`v${value?.version ?? t('common.notAvailable')} (${value?.build ?? t('common.notAvailable')})`} /><Divider theme={theme} /><Row theme={theme} title={t('settings.updateStatus')} detail={update?.state === 'available' ? t('settings.updateAvailable', { version: update.version }) : update?.state === 'current' ? t('settings.upToDate') : update?.message ?? t('settings.notChecked')} /></Section><Button theme={theme} icon={update?.state === 'available' ? 'arrow.down.circle' : 'arrow.clockwise'} title={update?.state === 'available' ? t('settings.downloadUpdate') : t('settings.checkUpdate')} onPress={updateAction} style={styles.pageButton} /></>; }
+function Field({ theme, label, value, onChange, placeholder, secure, multiline }: any) { return <View style={[styles.field, multiline && styles.fieldMultiline]}><Text style={[styles.fieldLabel, { color: theme.secondary }]}>{label}</Text><TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={theme.tertiary} secureTextEntry={secure} multiline={multiline} numberOfLines={multiline ? 3 : 1} autoCapitalize="none" style={[styles.fieldInput, multiline && styles.fieldInputMultiline, { color: theme.text, backgroundColor: theme.surfaceMuted }]} /></View>; }
 function ChoiceRow({ theme, title, current, choices, unitKey, action }: any) { return <View style={styles.choice}><Text style={[styles.choiceTitle, { color: theme.text }]}>{title}</Text><SlidingSegmentedControl theme={theme} values={choices} value={current} label={String} accessibilityLabel={(value: number) => t(unitKey, { count: value })} onChange={action} height={38} style={styles.choiceControl} /></View>; }
-function ActionRow({ theme, title, onPress }: { theme: TempoTheme; title: string; onPress: () => void }) { return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.actionRow, pressed && { backgroundColor: theme.surfaceMuted }]}><Text style={[styles.actionTitle, { color: theme.accent }]}>{title}</Text></Pressable>; }
 function appearanceLabel(value: 'system' | 'light' | 'dark' | undefined) { return value === 'light' ? t('settings.appearanceLight') : value === 'dark' ? t('settings.appearanceDark') : t('settings.appearanceSystem'); }
 function pageTitle(page: Page) { return ({ sync: t('settings.sync'), ai: t('settings.ai'), focus: t('settings.pomodoro'), appearance: t('settings.appearance'), calendar: t('settings.calendar'), modules: t('settings.modules'), about: t('settings.about') } as const)[page]; }
 function moduleTitle(value: string) { return ({ inbox: t('settings.inbox'), today: t('settings.today'), tools: t('tools.title'), focus: t('settings.pomodoro'), pomodoro: t('settings.pomodoro'), rss: t('settings.rss'), settings: t('settings.title') } as Record<string, string>)[value] ?? value; }
-const styles = StyleSheet.create({ pairingHint: { paddingHorizontal: grouped.content, paddingBottom: 14 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, field: { minHeight: 60, paddingHorizontal: 17, paddingVertical: 10 }, fieldMultiline: { minHeight: 94 }, fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 3 }, fieldInput: { fontSize: 17, lineHeight: 22, padding: 0 }, fieldInputMultiline: { minHeight: 54, textAlignVertical: 'top' }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, providerControl: { marginHorizontal: 11, marginVertical: 10 }, choice: { minHeight: 64, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, choiceControl: { width: 194 }, appearanceControl: { width: 196, marginLeft: 8 }, actionRow: { minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }, actionTitle: { fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });
+const styles = StyleSheet.create({ pairingHint: { paddingHorizontal: grouped.content, paddingTop: 10, paddingBottom: 16 }, cardButton: { marginHorizontal: 12, marginTop: 12 }, pageButton: { marginHorizontal: grouped.inset, marginBottom: 20 }, pageButtons: { flexDirection: 'row', gap: 12, marginHorizontal: grouped.inset, marginBottom: 20 }, pageButtonsItem: { flex: 1 }, checkSpace: { width: 24, height: 24 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, field: { paddingHorizontal: 17, paddingTop: 12, paddingBottom: 14 }, fieldMultiline: {}, fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 6, marginLeft: 2 }, fieldInput: { minHeight: 44, fontSize: 17, lineHeight: 22, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 12 }, fieldInputMultiline: { minHeight: 88, paddingTop: 11, textAlignVertical: 'top' }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, choice: { minHeight: 64, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, choiceControl: { width: 194 }, appearanceControl: { width: 196, marginLeft: 8 }, moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });
