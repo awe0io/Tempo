@@ -193,21 +193,22 @@ function AISettings({ theme, value, syncConfigured, capabilities, preferences, p
   const [summaryPrompt, setPrompt] = useState(value?.summaryPrompt ?? '');
   const [promptOpen, setPromptOpen] = useState(!!value?.summaryPrompt);
   const [test, setTest] = useState<ConnectionTest>({ state: 'idle' });
-  // Leaving the page doesn't always end editing first, so an unsaved edit is
-  // saved on the way out.
-  const draft = useRef({ dirty: false, payload: { mode, baseURL, model, apiKey, summaryPrompt } });
+  // Leaving the page doesn't always end editing first, so an edit no save has
+  // stored yet (one still running, or one that failed) is saved on the way out.
+  const draft = useRef({ edits: 0, saved: 0, payload: { mode, baseURL, model, apiKey, summaryPrompt } });
   draft.current.payload = { mode, baseURL, model, apiKey, summaryPrompt };
-  const edit = (setter: (value: string) => void) => (value: string) => { draft.current.dirty = true; setter(value); };
+  const edit = (setter: (value: string) => void) => (value: string) => { draft.current.edits += 1; setter(value); };
   useEffect(() => () => {
-    if (draft.current.dirty) void perform('ai.save', draft.current.payload).catch(() => undefined);
+    if (draft.current.saved < draft.current.edits) void perform('ai.save', draft.current.payload).catch(() => undefined);
   }, [perform]);
 
   // An empty key keeps the saved one, so saving on every edit is safe.
   async function save(overrides: Partial<{ mode: AIProvider; baseURL: string; model: string }> = {}) {
     const payload = { mode, baseURL, model, apiKey, summaryPrompt, ...overrides };
-    draft.current.dirty = false;
+    const edits = draft.current.edits;
     await perform('ai.save', payload);
-    if (apiKey) setAPIKey('');
+    draft.current.saved = Math.max(draft.current.saved, edits);
+    if (apiKey && draft.current.edits === edits) setAPIKey('');
   }
   async function saveQuietly(overrides?: Partial<{ mode: AIProvider; baseURL: string; model: string }>) {
     setTest({ state: 'idle' });
@@ -225,6 +226,7 @@ function AISettings({ theme, value, syncConfigured, capabilities, preferences, p
   }
   const selectProvider = (item: AIProvider) => {
     const preset = aiPresets[item];
+    draft.current.edits += 1;
     setMode(item);
     if (preset) {
       setBaseURL(preset.url);
