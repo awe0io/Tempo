@@ -174,7 +174,8 @@ function completedFocusCountOn(history: PomodoroState['focusHistory'], date: Dat
 function addDays(date: Date, count: number) { const result = new Date(date); result.setDate(result.getDate() + count); return result; }
 function sameDate(a: Date, b: Date) { return a.toDateString() === b.toDateString(); }
 const styles = StyleSheet.create({
-  timerChrome: { height: 58, alignItems: 'center', justifyContent: 'center' },
+  // Centered on the same 32pt line as the native buttons and page titles.
+  timerChrome: { height: 64, alignItems: 'center', justifyContent: 'center' },
   timerBody: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 26 },
   ring: { alignItems: 'center', justifyContent: 'center', marginBottom: 36 },
   summary: { alignSelf: 'stretch', marginHorizontal: grouped.inset, marginTop: 32, borderRadius: radius.card, paddingLeft: grouped.content, paddingRight: 12, paddingTop: 14, paddingBottom: 16 },

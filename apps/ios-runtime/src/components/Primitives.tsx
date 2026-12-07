@@ -15,10 +15,12 @@ export function Screen({ children, theme, scroll = false, backgroundColor }: Pro
   );
 }
 
-// The 56pt band the native glass buttons sit in. Every page puts its title
-// in that row, centered between the buttons: a separate 34pt large-title row
-// under them took another ~60pt, which with the buttons was a fifth of the
-// screen before any content.
+// The band the native glass buttons sit in. Every page puts its title in
+// that row, centered between the buttons: a separate 34pt large-title row
+// under them took another ~60pt, a fifth of the screen with the buttons.
+// 64pt centers the title 32pt below the safe area, where the system bar on
+// the settings pages centers its own, and where the native buttons sit
+// (48pt at 8pt before shell 1.0.1, 44pt at 10pt after).
 export function NativeChromeGap({ title, theme }: { title?: string; theme?: TempoTheme } = {}) {
   return (
     <View style={styles.chromeGap}>
@@ -119,7 +121,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   screenContent: { flex: 1 },
   scrollContent: { paddingBottom: 44 },
-  chromeGap: { height: 56, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 82 },
+  chromeGap: { height: 64, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 82 },
   // 700 like the native stack headers on Settings and its pages.
   chromeTitle: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -.2, textAlign: 'center' },
   sectionWrap: { marginHorizontal: grouped.inset, marginBottom: 20 },
