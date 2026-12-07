@@ -29,8 +29,11 @@ export function FocusScreen({ theme, pomodoro, remaining, command, consumeComman
   // completedFocusSessions only drives the long-break cycle and never resets;
   // "today" comes from the history, as in the widget and Live Activity.
   const completedToday = completedFocusCountOn(state.focusHistory, new Date());
-  const { width } = useWindowDimensions();
-  const dialSize = Math.max(220, Math.min(300, width - 72));
+  const focusedToday = focusSecondsOn(state.focusHistory, new Date());
+  const { width, height } = useWindowDimensions();
+  // The dial grows with the screen, but leaves room for the controls and the
+  // today summary on short phones.
+  const dialSize = Math.max(220, Math.min(width - 64, height * .38, 340));
   return (
     <Screen theme={theme}>
       <View style={styles.timerChrome}>
@@ -53,6 +56,7 @@ export function FocusScreen({ theme, pomodoro, remaining, command, consumeComman
             <TimerActionButton theme={theme} primary label={state.status === 'running' ? t('focus.pauseTimer') : t('focus.resumeTimer')} symbol={state.status === 'running' ? 'pause.fill' : 'play.fill'} onPress={() => perform('pomodoro.toggle')} />
           </View>
         )}
+        <TodaySummary theme={theme} completed={completedToday} goal={state.dailyFocusGoal} focusedSeconds={focusedToday} onPress={() => setStatistics(true)} />
       </View>
       <Sheet visible={statistics} onClose={() => setStatistics(false)} theme={theme} snapPoints={['78%', '94%']}>
         <FocusStatistics theme={theme} state={state} />
@@ -98,6 +102,25 @@ function ProgressRing({ theme, progress, size, label, children }: { theme: Tempo
     <View style={[styles.beat, beatPosition, { width: beat + beatHalo * 2, height: beat + beatHalo * 2, borderRadius: beat / 2 + beatHalo, borderWidth: beatHalo, borderColor: theme.background, backgroundColor: theme.accent }]} />
     {children}
   </View>;
+}
+/** Today at a glance under the controls; opens the full statistics. */
+function TodaySummary({ theme, completed, goal, focusedSeconds, onPress }: { theme: TempoTheme; completed: number; goal: number; focusedSeconds: number; onPress: () => void }) {
+  const safeGoal = Math.max(1, goal);
+  const width = `${Math.round(Math.min(1, completed / safeGoal) * 100)}%` as `${number}%`;
+  return <Pressable accessibilityRole="button" accessibilityLabel={t('focus.statistics')} onPress={onPress} style={({ pressed }) => [styles.summary, { backgroundColor: theme.surface }, pressed && styles.summaryPressed]}>
+    <View style={styles.summaryRow}>
+      <View style={styles.summaryItem}>
+        <Text style={[styles.summaryLabel, { color: theme.secondary }]}>{t('focus.todayPomodoros')}</Text>
+        <Text style={[styles.summaryStat, { color: theme.text }]}>{completed}<Text style={[styles.summaryStatGoal, { color: theme.tertiary }]}> / {goal}</Text></Text>
+      </View>
+      <View style={[styles.summaryItem, styles.summaryItemEnd]}>
+        <Text style={[styles.summaryLabel, { color: theme.secondary }]}>{t('focus.todayFocus')}</Text>
+        <Text style={[styles.summaryStat, { color: theme.text }]}>{formatFocusDuration(focusedSeconds)}</Text>
+      </View>
+      <NativeSymbol name="chevron.right" color={theme.tertiary} size={13} containerSize={20} />
+    </View>
+    <View style={[styles.progressTrack, styles.summaryTrack, { backgroundColor: theme.surfaceMuted }]}><View style={[styles.progressFill, { backgroundColor: theme.accent, width }]} /></View>
+  </Pressable>;
 }
 function TimerActionButton({ theme, label, symbol, primary = false, onPress }: { theme: TempoTheme; label: string; symbol: NativeSymbolName; primary?: boolean; onPress: () => void }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.actionButton, { backgroundColor: primary ? theme.accentFill : theme.surface, borderColor: primary ? theme.accentFill : theme.separator }, pressed && styles.buttonPressed]}><NativeSymbol name={symbol} color={primary ? theme.onAccent : theme.secondary} size={15} /><Text numberOfLines={1} style={[styles.actionLabel, { color: primary ? theme.onAccent : theme.text }]}>{label}</Text></Pressable>; }
 function FocusStatistics({ theme, state }: { theme: TempoTheme; state: PomodoroState }) {
@@ -146,13 +169,22 @@ function OptionRow({ theme, label, values, selected, accessibilityLabel, onSelec
 function modeTitle(mode: PomodoroState['mode']) { return mode === 'focus' ? t('focus.focus') : mode === 'shortBreak' ? t('focus.shortBreak') : t('focus.longBreak'); }
 function formatTime(seconds: number) { const safe = Math.max(0, seconds); return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`; }
 function formatFocusDuration(seconds: number) { return seconds < 3600 ? t('focus.minutes', { count: Math.round(seconds / 60) }) : t('focus.hours', { count: Math.round(seconds / 360) / 10 }); }
+function focusSecondsOn(history: PomodoroState['focusHistory'], date: Date) { return history.filter((item) => item.completed && sameDate(new Date(item.endedAt), date)).reduce((sum, item) => sum + item.durationSeconds, 0); }
 function completedFocusCountOn(history: PomodoroState['focusHistory'], date: Date) { return history.filter((item) => item.completed && sameDate(new Date(item.endedAt), date)).length; }
 function addDays(date: Date, count: number) { const result = new Date(date); result.setDate(result.getDate() + count); return result; }
 function sameDate(a: Date, b: Date) { return a.toDateString() === b.toDateString(); }
 const styles = StyleSheet.create({
   timerChrome: { height: 58, alignItems: 'center', justifyContent: 'center' },
   timerBody: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 26 },
-  ring: { alignItems: 'center', justifyContent: 'center', marginBottom: 44 },
+  ring: { alignItems: 'center', justifyContent: 'center', marginBottom: 36 },
+  summary: { alignSelf: 'stretch', marginHorizontal: grouped.inset, marginTop: 32, borderRadius: radius.card, paddingLeft: grouped.content, paddingRight: 12, paddingTop: 14, paddingBottom: 16 },
+  summaryPressed: { opacity: .62 },
+  summaryRow: { flexDirection: 'row', alignItems: 'center' },
+  summaryItem: { flex: 1 },
+  summaryItemEnd: { alignItems: 'flex-end', marginRight: 6 },
+  summaryStat: { fontSize: 22, lineHeight: 28, fontWeight: '600', marginTop: 2, fontVariant: ['tabular-nums'] },
+  summaryStatGoal: { fontSize: 15, fontWeight: '500' },
+  summaryTrack: { marginTop: 12, marginRight: 8 },
   ringTrack: { position: 'absolute', top: 0, left: 0 },
   ringClip: { position: 'absolute', top: 0, overflow: 'hidden' },
   halfRing: { position: 'absolute', top: 0, borderColor: 'transparent' },
