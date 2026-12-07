@@ -93,6 +93,13 @@ struct TempoRuntimeScreen: View {
   }
 }
 
+// iOS navigation bar geometry: 44pt glass buttons on the 16pt margin that
+// the page titles and grouped cards also use. 6pt from the safe area puts
+// their center 28pt down, the middle of the 56pt band the runtime keeps
+// clear (NativeChromeGap), so inline titles and the timer's segmented
+// control line up with them and large titles get room below.
+private let chromeButtonSize: CGFloat = 44
+
 private struct TempoRuntimeChrome: View {
   @StateObject private var ambientStore = TodayAmbientStore()
   @State private var searchExpanded = false
@@ -129,7 +136,7 @@ private struct TempoRuntimeChrome: View {
             Image(systemName: "chevron.left")
               .font(.system(size: 17, weight: .semibold))
               .foregroundStyle(TempoPalette.ink)
-              .frame(width: 48, height: 48)
+              .frame(width: chromeButtonSize, height: chromeButtonSize)
               .contentShape(Circle())
           }
           .buttonStyle(.plain)
@@ -151,8 +158,8 @@ private struct TempoRuntimeChrome: View {
             .allowsHitTesting(!searchExpanded)
         }
       }
-      .padding(.horizontal, 18)
-      .padding(.top, 8)
+      .padding(.horizontal, 16)
+      .padding(.top, 6)
       .opacity(chromeVisibility)
       .allowsHitTesting(chromeVisibility > 0.98 && selection != .tools)
       .accessibilityHidden(chromeVisibility < 0.98 || selection == .tools)
@@ -229,7 +236,7 @@ private struct TempoRuntimeChrome: View {
         }
       }
       .foregroundStyle(TempoPalette.ink)
-      .frame(width: 48, height: 48)
+      .frame(width: chromeButtonSize, height: chromeButtonSize)
       .contentShape(Circle())
     }
     .buttonStyle(.plain)
@@ -257,7 +264,7 @@ private struct TempoRuntimeChrome: View {
         Image(systemName: "magnifyingglass")
           .font(.system(size: 17, weight: .semibold))
           .foregroundStyle(searchExpanded ? TempoPalette.quiet : TempoPalette.ink)
-          .frame(width: 48, height: 48)
+          .frame(width: chromeButtonSize, height: chromeButtonSize)
           .contentShape(Circle())
       }
       .buttonStyle(.plain)
@@ -271,7 +278,7 @@ private struct TempoRuntimeChrome: View {
         .focused($searchFocused)
         .disabled(!searchExpanded)
         .opacity(searchExpanded ? 1 : 0)
-        .frame(width: searchExpanded ? searchExpandedWidth - 96 : 0, alignment: .leading)
+        .frame(width: searchExpanded ? searchExpandedWidth - chromeButtonSize * 2 : 0, alignment: .leading)
         .onChange(of: searchText) { _, value in
           TempoNativeRegistry.shared.sendCommand("search", payload: ["query": value, "active": searchExpanded])
         }
@@ -280,21 +287,21 @@ private struct TempoRuntimeChrome: View {
         Image(systemName: "xmark.circle.fill")
           .font(.system(size: 17, weight: .semibold))
           .foregroundStyle(TempoPalette.quiet)
-          .frame(width: searchExpanded ? 48 : 0, height: 48)
+          .frame(width: searchExpanded ? chromeButtonSize : 0, height: chromeButtonSize)
       }
       .buttonStyle(.plain)
       .disabled(!searchExpanded)
       .opacity(searchExpanded ? 1 : 0)
       .accessibilityLabel(TempoL10n.string("关闭搜索"))
     }
-    .frame(width: searchExpanded ? searchExpandedWidth : 48, height: 48)
+    .frame(width: searchExpanded ? searchExpandedWidth : chromeButtonSize, height: chromeButtonSize)
     .clipped()
     .tempoSearchSurface()
     .animation(.smooth(duration: 0.28, extraBounce: 0), value: searchExpanded)
   }
 
   private var searchExpandedWidth: CGFloat {
-    min(320, max(220, UIScreen.main.bounds.width - 104))
+    min(320, max(220, UIScreen.main.bounds.width - 96))
   }
 
   private var searchPlaceholder: String {
@@ -332,7 +339,7 @@ private struct TempoRuntimeChrome: View {
       Image(systemName: symbol)
         .font(.system(size: 17, weight: .semibold))
         .foregroundStyle(TempoPalette.ink)
-        .frame(width: 48, height: 48)
+        .frame(width: chromeButtonSize, height: chromeButtonSize)
         .contentShape(Circle())
     }
     .buttonStyle(.plain)
@@ -371,7 +378,7 @@ private struct TempoRuntimeChrome: View {
       Image(systemName: "ellipsis")
         .font(.system(size: 17, weight: .semibold))
         .foregroundStyle(TempoPalette.ink)
-        .frame(width: 48, height: 48)
+        .frame(width: chromeButtonSize, height: chromeButtonSize)
         .contentShape(Circle())
     }
     .buttonStyle(.plain)

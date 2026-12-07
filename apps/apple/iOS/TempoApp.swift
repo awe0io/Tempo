@@ -134,7 +134,9 @@ private struct iOSRootView: View {
       .ignoresSafeArea(edges: .bottom)
     }
     .onChange(of: showingLaunchExperience) { _, showing in
-      guard !showing else { return }
+      // The screenshot script launches with `-TempoScreenshotMode YES`: an
+      // update prompt would cover every shot.
+      guard !showing, !UserDefaults.standard.bool(forKey: "TempoScreenshotMode") else { return }
       checkForUpdates()
     }
     .onChange(of: selection) { _ in
@@ -231,9 +233,7 @@ private struct iOSRootView: View {
   }
 
   private func updateMessage(_ release: TempoRelease) -> String {
-    let notes = release.body.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !notes.isEmpty else { return TempoL10n.string("新版本已经发布，可前往 GitHub 下载 IPA。") }
-    return String(notes.prefix(240))
+    ReleaseNotes.summary(release.body) ?? TempoL10n.string("新版本已经发布，可前往 GitHub 下载 IPA。")
   }
 }
 
