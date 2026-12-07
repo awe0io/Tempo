@@ -43,7 +43,7 @@ iOS currently has four primary destinations: Inbox, Today, Tools, and Settings. 
 5. Animate state changes with one shared progress source for scrolling and expansion to avoid competing gestures and jitter.
 6. Show only high-frequency information such as phase, remaining time, and daily goal in widgets, on the Lock Screen, and in Dynamic Island. Keep complex editing in the app.
 
-See the [cross-platform design guidelines](DESIGN.md) for radii, spacing, typography, materials, motion, and platform behavior.
+See the [design guidelines](DESIGN.md) for radii, spacing, typography, materials, motion, and platform behavior.
 
 ## Data and privacy
 
