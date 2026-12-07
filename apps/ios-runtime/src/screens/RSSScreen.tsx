@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View, type ViewToken } from 'react-native';
 import { WebView } from 'react-native-webview';
 
 import { NativeSymbol, type NativeSymbolName } from '../components/NativeControls';
 import { EmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
 import { relativeTime, t } from '../i18n';
+import { tempoNative } from '../native/TempoNative';
 import { grouped, radius, type TempoTheme } from '../theme';
 import type { RSSArticle, RSSFolder, RSSSubscription, TempoCommand } from '../types';
 
@@ -12,8 +13,13 @@ type Perform = <T>(action: string, payload?: Record<string, unknown>) => Promise
 type StatusFilter = 'all' | 'unread' | 'starred';
 type Scope = { kind: 'feed' | 'folder'; id: string };
 
-export function RSSScreen({ theme, articles, subscriptions, folders, phase, command, consumeCommand, perform }: {
+// The host summarizes at most this many articles per request, one at a time.
+const LIST_SUMMARY_BATCH = 8;
+
+export function RSSScreen({ theme, articles, subscriptions, folders, phase, listSummaries, command, consumeCommand, perform }: {
   theme: TempoTheme; articles: RSSArticle[]; subscriptions: RSSSubscription[]; folders: RSSFolder[]; phase: string;
+  /** Write a one-line AI summary for unread articles as they come into view. */
+  listSummaries: boolean;
   command?: TempoCommand; consumeCommand: () => void; perform: Perform;
 }) {
   const [query, setQuery] = useState('');
@@ -23,6 +29,15 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, comm
   const [article, setArticle] = useState<RSSArticle>();
   const [adding, setAdding] = useState(false);
   const [url, setURL] = useState('');
+  const [visibleIDs, setVisibleIDs] = useState<string[]>([]);
+  const [summarizing, setSummarizing] = useState(false);
+  // Asked once per screen visit: a failure is not retried on every scroll.
+  const requestedSummaries = useRef(new Set<string>());
+  // FlatList requires both to keep their identity for the list's lifetime.
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken<RSSArticle>[] }) => {
+    setVisibleIDs(viewableItems.flatMap((token) => token.item ? [token.item.id] : []));
+  }).current;
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60, minimumViewTime: 500 }).current;
 
   const scopedFeedIDs = useMemo(() => {
     if (!scope) return undefined;
@@ -56,6 +71,22 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, comm
   const readerArticle = article ? { ...article, isRead: live?.isRead ?? article.isRead, isStarred: live?.isStarred ?? article.isStarred } : undefined;
   const filtered = articles.length > 0;
 
+  // Only what the reader has stopped on gets summarized, so scrolling past a
+  // long backlog does not spend a request on every article in it.
+  useEffect(() => {
+    if (!listSummaries || summarizing) return;
+    const byID = new Map(articles.map((item) => [item.id, item]));
+    const ids = visibleIDs.filter((id) => {
+      const item = byID.get(id);
+      return item && !item.isRead && !item.aiSummary && !requestedSummaries.current.has(id);
+    }).slice(0, LIST_SUMMARY_BATCH);
+    if (!ids.length) return;
+    for (const id of ids) requestedSummaries.current.add(id);
+    setSummarizing(true);
+    // Each summary arrives with a snapshot; failures just leave the feed's own text.
+    tempoNative.perform('rss.listSummaries', { ids }).catch(() => undefined).finally(() => setSummarizing(false));
+  }, [listSummaries, summarizing, visibleIDs, articles]);
+
   function selectScope(next: Scope) {
     setScope((current) => current?.kind === next.kind && current.id === next.id ? undefined : next);
   }
@@ -66,6 +97,9 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, comm
       style={styles.articleList}
       data={shown}
       keyExtractor={(item) => item.id}
+      extraData={summarizing}
+      onViewableItemsChanged={onViewableItemsChanged}
+      viewabilityConfig={viewabilityConfig}
       refreshControl={<RefreshControl refreshing={phase === 'refreshing'} onRefresh={() => perform('rss.refresh')} tintColor={theme.accent} />}
       contentContainerStyle={shown.length ? styles.articles : styles.empty}
       ListHeaderComponent={<View style={styles.headerControls}>
@@ -85,7 +119,7 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, comm
       ListEmptyComponent={<View style={styles.emptyState}>{filtered
         ? <EmptyState theme={theme} symbol="line.3.horizontal.decrease.circle.fill" title={t('rss.emptyFiltered')} message={t('rss.emptyFilteredHint')} />
         : <EmptyState theme={theme} symbol="newspaper.fill" title={t('rss.emptyTitle')} message={t('rss.empty')} />}</View>}
-      renderItem={({ item, index }) => <ArticleRow theme={theme} article={item} first={index === 0} last={index === shown.length - 1} onPress={async () => { const full = await perform<RSSArticle>('rss.article', { id: item.id }); setArticle(full); }} />}
+      renderItem={({ item, index }) => <ArticleRow theme={theme} article={item} summarizing={summarizing && !item.aiSummary && requestedSummaries.current.has(item.id)} first={index === 0} last={index === shown.length - 1} onPress={async () => { const full = await perform<RSSArticle>('rss.article', { id: item.id }); setArticle(full); }} />}
     />
     <Sheet visible={!!article} onClose={() => setArticle(undefined)} theme={theme} snapPoints={['92%']}>{readerArticle ? <Reader theme={theme} article={readerArticle} perform={perform} onClose={() => setArticle(undefined)} /> : null}</Sheet>
     <Sheet visible={adding} onClose={() => setAdding(false)} theme={theme} snapPoints={['48%', '82%']}><View style={styles.addBody}><Text style={[styles.sheetTitle, { color: theme.text }]}>{t('rss.addTitle')}</Text><TextInput autoCapitalize="none" keyboardType="url" value={url} onChangeText={setURL} placeholder="https://example.com/feed.xml" placeholderTextColor={theme.tertiary} style={[styles.urlInput, { color: theme.text, backgroundColor: theme.surfaceMuted }]} /><PrimaryButton theme={theme} label={t('rss.add')} disabled={!url.trim()} onPress={async () => { await perform('rss.add', { url: url.trim() }); setURL(''); setAdding(false); }} /></View></Sheet>
@@ -99,7 +133,8 @@ function FilterChip({ theme, label, selected, icon, onPress }: { theme: TempoThe
   </Pressable>;
 }
 
-function ArticleRow({ theme, article, first, last, onPress }: { theme: TempoTheme; article: RSSArticle; first: boolean; last: boolean; onPress: () => void }) {
+function ArticleRow({ theme, article, summarizing, first, last, onPress }: { theme: TempoTheme; article: RSSArticle; summarizing: boolean; first: boolean; last: boolean; onPress: () => void }) {
+  const aiSummary = article.aiSummary?.trim();
   return <Pressable onPress={onPress} style={({ pressed }) => [styles.article, first && styles.articleFirst, last && styles.articleLast, { backgroundColor: pressed ? theme.surfaceMuted : theme.surface }]}>
     <View style={styles.articleMeta}>
       <View style={styles.feedLine}>
@@ -112,7 +147,15 @@ function ArticleRow({ theme, article, first, last, onPress }: { theme: TempoThem
       </View>
     </View>
     <Text numberOfLines={2} style={[styles.articleTitle, { color: theme.text, fontWeight: article.isRead ? '500' : '600' }]}>{article.title}</Text>
-    <Text numberOfLines={2} style={[styles.summary, { color: theme.secondary }]}>{stripHTML(article.summary)}</Text>
+    {aiSummary
+      ? <View accessible accessibilityLabel={`${t('rss.aiSummaryLabel')}: ${aiSummary}`} style={styles.aiSummaryLine}>
+        <View style={styles.aiSummaryMark}><NativeSymbol name="sparkles" color={theme.accent} size={11} containerSize={14} /></View>
+        <Text numberOfLines={2} style={[styles.summary, styles.aiSummaryText, { color: theme.secondary }]}>{aiSummary}</Text>
+      </View>
+      : <View style={styles.aiSummaryLine}>
+        {summarizing ? <View style={styles.aiSummaryMark}><NativeSymbol name="sparkles" color={theme.tertiary} size={11} containerSize={14} /></View> : null}
+        <Text numberOfLines={2} style={[styles.summary, styles.aiSummaryText, { color: theme.secondary, opacity: summarizing ? .55 : 1 }]}>{stripHTML(article.summary)}</Text>
+      </View>}
     {!last ? <View style={[styles.articleDivider, { backgroundColor: theme.separator }]} /> : null}
   </Pressable>;
 }
@@ -177,6 +220,9 @@ const styles = StyleSheet.create({
   date: { fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
   articleTitle: { fontSize: 17, lineHeight: 22, letterSpacing: -.2 },
   summary: { fontSize: 15, lineHeight: 20, marginTop: 4 },
+  aiSummaryLine: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 4 },
+  aiSummaryMark: { marginTop: 3, marginRight: 4 },
+  aiSummaryText: { flex: 1, marginTop: 0 },
   empty: { flexGrow: 1, paddingBottom: 106 },
   emptyState: { flex: 1, minHeight: 320, paddingBottom: 46 },
   addBody: { flex: 1, paddingTop: 12 },

@@ -22,6 +22,7 @@ export function ToolsNavigator({ tempo, route }: { tempo: Tempo; route: ToolRout
   // Direct links still have a tools home beneath the destination to return to.
   const [initialState] = useState(() => initialToolState(route));
   const supportsChromeProgress = snapshot?.capabilities?.includes('navigation.toolChromeProgress') ?? false;
+  const listSummaries = (snapshot?.capabilities?.includes('rss.listSummary') ?? false) && (snapshot?.ai?.configured ?? false) && (snapshot?.preferences?.aiRSSListSummary ?? true);
   const navigationTheme = useMemo(() => {
     const base = theme.dark ? DarkTheme : DefaultTheme;
     return { ...base, colors: { ...base.colors, primary: theme.accent, background: theme.background, card: theme.background, text: theme.text, border: theme.separator } };
@@ -77,7 +78,7 @@ export function ToolsNavigator({ tempo, route }: { tempo: Tempo; route: ToolRout
         {({ navigation: screenNavigation, route: screenRoute }) => <ToolChromeTransition tool="focus" navigation={screenNavigation} enabled={supportsChromeProgress} initiallyVisible={screenRoute.key === initialState.routes[1]?.key}><FocusScreen theme={theme} pomodoro={snapshot.pomodoro} remaining={snapshot.displayedRemainingSeconds} command={route === 'focus' ? command : undefined} consumeCommand={consumeCommand} perform={perform} /></ToolChromeTransition>}
       </Stack.Screen>
       <Stack.Screen name="rss">
-        {({ navigation: screenNavigation, route: screenRoute }) => <ToolChromeTransition tool="rss" navigation={screenNavigation} enabled={supportsChromeProgress} initiallyVisible={screenRoute.key === initialState.routes[1]?.key}><RSSScreen theme={theme} articles={snapshot.rss?.articles ?? []} subscriptions={snapshot.rss?.subscriptions ?? []} folders={snapshot.rss?.folders ?? []} phase={snapshot.rss?.phase ?? 'idle'} command={route === 'rss' ? command : undefined} consumeCommand={consumeCommand} perform={perform} /></ToolChromeTransition>}
+        {({ navigation: screenNavigation, route: screenRoute }) => <ToolChromeTransition tool="rss" navigation={screenNavigation} enabled={supportsChromeProgress} initiallyVisible={screenRoute.key === initialState.routes[1]?.key}><RSSScreen theme={theme} articles={snapshot.rss?.articles ?? []} subscriptions={snapshot.rss?.subscriptions ?? []} folders={snapshot.rss?.folders ?? []} phase={snapshot.rss?.phase ?? 'idle'} listSummaries={listSummaries} command={route === 'rss' ? command : undefined} consumeCommand={consumeCommand} perform={perform} /></ToolChromeTransition>}
       </Stack.Screen>
     </Stack.Navigator>
   </NavigationContainer>;

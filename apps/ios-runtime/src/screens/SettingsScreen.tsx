@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTransitionProgress } from 'react-native-screens';
@@ -11,7 +11,7 @@ import { Button, Divider, Row, Screen, Section, ToggleRow } from '../components/
 import { t, type TranslationKey } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
 import { normalizeModuleOrder } from '../navigation';
-import { grouped, type TempoTheme } from '../theme';
+import { grouped, tileColors, type TempoTheme } from '../theme';
 import type { TempoSnapshot } from '../types';
 
 type Page = 'sync' | 'ai' | 'focus' | 'calendar' | 'modules' | 'about';
@@ -68,7 +68,7 @@ function SettingsHome({ theme, snapshot, perform, openPage }: { theme: TempoThem
     <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       <Section theme={theme}>
         <SettingRow theme={theme} icon="arrow.triangle.2.circlepath" tile="green" title={t('settings.sync')} onPress={() => openPage('sync')} /><Divider theme={theme} inset={tileTextInset} />
-        <SettingRow theme={theme} icon="sparkles" tile="indigo" title={t('settings.ai')} onPress={() => openPage('ai')} /><Divider theme={theme} inset={tileTextInset} />
+        <SettingRow theme={theme} icon="sparkles" tile="indigo" title={t('settings.ai')} onPress={() => openPage('ai')} right={<RowValue theme={theme} text={snapshot.ai?.configured ? t('settings.aiReady') : t('settings.aiNotConfigured')} />} /><Divider theme={theme} inset={tileTextInset} />
         <SettingRow theme={theme} icon="timer" tile="orange" title={t('settings.pomodoro')} onPress={() => openPage('focus')} />
       </Section>
       <Section theme={theme}>
@@ -131,7 +131,7 @@ function DetailPage({ navigation, page, theme, snapshot, perform, message, setMe
       tempoNative.setNavigationDepth(0);
     };
   }, [navigation, transition.closing, transition.progress]);
-  const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} syncConfigured={snapshot.sync?.configured ?? false} perform={perform} setMessage={setMessage} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
+  const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} syncConfigured={snapshot.sync?.configured ?? false} capabilities={snapshot.capabilities ?? []} preferences={snapshot.preferences} perform={perform} setMessage={setMessage} openSync={() => { setMessage(''); navigation.setParams({ page: 'sync' }); }} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
 
   return <Screen theme={theme} backgroundColor={theme.background}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>{page === 'modules' ? <View style={styles.modulePage}>{content}</View> : <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>{content}{message ? <Text style={[styles.message, { color: theme.secondary }]}>{message}</Text> : null}</ScrollView>}</KeyboardAvoidingView></Screen>;
 }
@@ -174,8 +174,14 @@ const aiPresets: Partial<Record<AIProvider, { url: string; model: string }>> = {
   openAI: { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-5.6-terra' },
   deepSeek: { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-flash' },
 };
-function AISettings({ theme, value, syncConfigured, perform, setMessage }: any) {
-  const initialMode: AIProvider = aiProviders.includes(value?.mode) ? value.mode : 'selfHosted';
+function AISettings({ theme, value, syncConfigured, capabilities, preferences, perform, setMessage, openSync }: {
+  theme: TempoTheme; value: TempoSnapshot['ai']; syncConfigured: boolean; capabilities: string[];
+  preferences: TempoSnapshot['preferences'];
+  perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
+  setMessage: (message: string) => void;
+  openSync: () => void;
+}) {
+  const initialMode: AIProvider = value && aiProviders.includes(value.mode) ? value.mode : 'selfHosted';
   const [mode, setMode] = useState<AIProvider>(initialMode);
   const [baseURL, setBaseURL] = useState(value?.baseURL ?? aiPresets.openAI!.url);
   const [model, setModel] = useState(value?.model ?? aiPresets.openAI!.model);
@@ -190,6 +196,7 @@ function AISettings({ theme, value, syncConfigured, perform, setMessage }: any) 
     try {
       await perform('ai.save', payload);
       if (test) await perform('ai.test');
+      setAPIKey('');
       setMessage(test ? t('settings.modelConnected') : t('settings.aiSaved'));
     } catch {
       setMessage(t('settings.modelConnectionFailed'));
@@ -205,22 +212,69 @@ function AISettings({ theme, value, syncConfigured, perform, setMessage }: any) 
       setModel(preset.model);
     }
   };
+  const savePreference = (payload: Record<string, boolean>) => { void perform('preferences.save', payload).catch(() => undefined); };
+  // The header shows what is saved, not the draft below it.
+  const configured = value?.configured ?? false;
+  const savedMode: AIProvider = value?.mode ?? 'selfHosted';
+  const status = configured
+    ? [providerLabel(savedMode), savedMode === 'selfHosted' ? undefined : value?.model].filter(Boolean).join(' · ')
+    : savedMode === 'selfHosted' && !syncConfigured ? t('settings.aiNeedsSyncShort') : t('settings.aiNotConfiguredDetail');
+  const supportsBrief = capabilities.includes('ai.brief');
+  const supportsListSummary = capabilities.includes('rss.listSummary');
+  const supportsQuickAdd = capabilities.includes('ai.parseTask');
+  const noSwitch = <View />;
   return <>
-    {/* A list, not four squeezed segments: each choice gets a full row to tap. */}
-    <Section theme={theme} title={t('settings.provider')}>
-      {aiProviders.map((item, index) => <View key={item}>
-        <Row theme={theme} title={providerLabel(item)} selected={mode === item} onPress={() => selectProvider(item)} right={mode === item ? <NativeSymbol name="checkmark" color={theme.accent} size={17} containerSize={24} /> : <View style={styles.checkSpace} />} />
-        {index < aiProviders.length - 1 ? <Divider theme={theme} /> : null}
-      </View>)}
+    <Section theme={theme}>
+      <View style={styles.aiHero}>
+        <View style={[styles.aiHeroTile, { backgroundColor: tileColors.indigo }]}><NativeSymbol name="sparkles" color="#FFFFFF" size={24} containerSize={32} /></View>
+        <View style={styles.aiHeroCopy}>
+          <View style={styles.aiHeroStatus}>
+            <View style={[styles.aiStatusDot, { backgroundColor: configured ? theme.success : theme.warning }]} />
+            <Text style={[styles.aiHeroTitle, { color: theme.text }]}>{configured ? t('settings.aiReady') : t('settings.aiNotConfigured')}</Text>
+          </View>
+          <Text numberOfLines={2} style={[styles.aiHeroDetail, { color: theme.secondary }]}>{status}</Text>
+        </View>
+      </View>
     </Section>
-    {mode === 'selfHosted'
-      ? <Section theme={theme} title={t('settings.model')}><Row theme={theme} title={t('settings.aiSelfHosted')} detail={syncConfigured ? t('settings.aiSelfHostedReady') : t('settings.aiSelfHostedNeedsSync')} /><Divider theme={theme} /><Field theme={theme} label={t('settings.rssPrompt')} value={summaryPrompt} onChange={setPrompt} placeholder={t('settings.rssPromptPlaceholder')} multiline /></Section>
-      : <Section theme={theme} title={t('settings.model')}><Field theme={theme} label={t('settings.apiURL')} value={baseURL} onChange={setBaseURL} /><Divider theme={theme} /><Field theme={theme} label={t('settings.model')} value={model} onChange={setModel} /><Divider theme={theme} /><Field theme={theme} label={t('settings.apiKey')} value={apiKey} onChange={setAPIKey} secure placeholder={value?.hasAPIKey ? t('settings.apiKeySavedPlaceholder') : 'sk-…'} /><Divider theme={theme} /><Field theme={theme} label={t('settings.rssPrompt')} value={summaryPrompt} onChange={setPrompt} placeholder={t('settings.rssPromptPlaceholder')} multiline /></Section>}
+    <Section theme={theme} title={t('settings.aiConnection')}>
+      <View style={styles.choice}>
+        <Text style={[styles.choiceTitle, { color: theme.text }]}>{t('settings.provider')}</Text>
+        <NativeMenuPicker title={t('settings.provider')} value={mode} options={aiProviders} label={providerLabel} color={theme.secondary} onChange={selectProvider} />
+      </View>
+      <Divider theme={theme} />
+      {mode === 'selfHosted'
+        ? <Row theme={theme} title={t('settings.sync')} detail={syncConfigured ? t('settings.aiSelfHostedReady') : t('settings.aiSelfHostedNeedsSync')} onPress={syncConfigured ? undefined : openSync} />
+        : <>
+          <Field theme={theme} label={t('settings.apiURL')} value={baseURL} onChange={setBaseURL} />
+          <Divider theme={theme} />
+          <Field theme={theme} label={t('settings.model')} value={model} onChange={setModel} />
+          <Divider theme={theme} />
+          <Field theme={theme} label={t('settings.apiKey')} value={apiKey} onChange={setAPIKey} secure placeholder={value?.hasAPIKey ? t('settings.apiKeySavedPlaceholder') : 'sk-...'} />
+        </>}
+      <Divider theme={theme} />
+      <Field theme={theme} label={t('settings.rssPrompt')} value={summaryPrompt} onChange={setPrompt} placeholder={t('settings.rssPromptPlaceholder')} multiline />
+    </Section>
     <View style={styles.pageButtons}>
       <Button theme={theme} kind="tinted" title={t('common.save')} busy={pending === 'save'} disabled={pending === 'test'} onPress={() => { void save(false); }} style={styles.pageButtonsItem} />
       <Button theme={theme} title={t('settings.saveAndTest')} busy={pending === 'test'} disabled={pending === 'save'} onPress={() => { void save(true); }} style={styles.pageButtonsItem} />
     </View>
+    {/* What the connection is for: the features that use it, with switches for the ones that run on their own. */}
+    <Section theme={theme} title={t('settings.aiFeatures')}>
+      {supportsBrief ? <><SettingRow theme={theme} icon="sun.max.fill" tile="orange" title={t('settings.aiBrief')} detail={t('settings.aiBriefDetail')} right={<Switch value={preferences?.aiDailyBrief ?? true} onValueChange={(aiDailyBrief) => savePreference({ aiDailyBrief })} trackColor={{ true: theme.success }} />} /><Divider theme={theme} inset={tileTextInset} /></> : null}
+      {supportsListSummary ? <><SettingRow theme={theme} icon="newspaper.fill" tile="teal" title={t('settings.aiListSummary')} detail={t('settings.aiListSummaryDetail')} right={<Switch value={preferences?.aiRSSListSummary ?? true} onValueChange={(aiRSSListSummary) => savePreference({ aiRSSListSummary })} trackColor={{ true: theme.success }} />} /><Divider theme={theme} inset={tileTextInset} /></> : null}
+      <SettingRow theme={theme} icon="text.cursor" tile="blue" title={t('settings.aiQuickAdd')} detail={supportsQuickAdd ? t('settings.aiQuickAddDetail') : t('settings.aiNeedsUpdate')} right={noSwitch} /><Divider theme={theme} inset={tileTextInset} />
+      <SettingRow theme={theme} icon="checklist" tile="green" title={t('settings.aiPlanner')} detail={t('settings.aiPlannerDetail')} right={noSwitch} /><Divider theme={theme} inset={tileTextInset} />
+      <SettingRow theme={theme} icon="translate" tile="purple" title={t('settings.aiReader')} detail={t('settings.aiReaderDetail')} right={noSwitch} />
+    </Section>
+    <Text style={[styles.aiFooter, { color: theme.secondary }]}>{t('settings.aiFeaturesFooter')}</Text>
   </>;
+}
+// The value-then-chevron of a Settings row, like "Wi-Fi   Home ›".
+function RowValue({ theme, text }: { theme: TempoTheme; text: string }) {
+  return <View style={styles.rowValue}>
+    <Text numberOfLines={1} style={[styles.rowValueText, { color: theme.secondary }]}>{text}</Text>
+    <NativeSymbol name="chevron.right" color={theme.tertiary} size={13} containerSize={20} />
+  </View>;
 }
 function providerLabel(item: AIProvider) {
   return item === 'selfHosted' ? t('settings.aiSelfHosted') : item === 'openAI' ? 'OpenAI' : item === 'deepSeek' ? 'DeepSeek' : t('settings.compatibleAPI');
@@ -376,4 +430,15 @@ function ChoiceRow({ theme, title, current, choices, unitKey, action }: { theme:
 function appearanceLabel(value: 'system' | 'light' | 'dark' | undefined) { return value === 'light' ? t('settings.appearanceLight') : value === 'dark' ? t('settings.appearanceDark') : t('settings.appearanceSystem'); }
 function pageTitle(page: Page) { return ({ sync: t('settings.sync'), ai: t('settings.ai'), focus: t('settings.pomodoro'), appearance: t('settings.appearance'), calendar: t('settings.calendar'), modules: t('settings.modules'), about: t('settings.about') } as const)[page]; }
 function moduleTitle(value: string) { return ({ inbox: t('settings.inbox'), today: t('settings.today'), tools: t('tools.title'), focus: t('settings.pomodoro'), pomodoro: t('settings.pomodoro'), rss: t('settings.rss'), settings: t('settings.title') } as Record<string, string>)[value] ?? value; }
-const styles = StyleSheet.create({ pairingHint: { paddingHorizontal: grouped.content, paddingTop: 10, paddingBottom: 16 }, cardButton: { marginHorizontal: 12, marginTop: 12 }, pageButton: { marginHorizontal: grouped.inset, marginBottom: 20 }, pageButtons: { flexDirection: 'row', gap: 12, marginHorizontal: grouped.inset, marginBottom: 20 }, pageButtonsItem: { flex: 1 }, checkSpace: { width: 24, height: 24 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, field: { paddingHorizontal: 17, paddingTop: 12, paddingBottom: 14 }, fieldMultiline: {}, fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 6, marginLeft: 2 }, fieldInput: { minHeight: 44, fontSize: 17, lineHeight: 22, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 12 }, fieldInputMultiline: { minHeight: 88, paddingTop: 11, textAlignVertical: 'top' }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, choice: { minHeight: grouped.rowHeight, paddingHorizontal: grouped.content, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },  moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });
+const styles = StyleSheet.create({
+  aiHero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 16 },
+  aiHeroTile: { width: 52, height: 52, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  aiHeroCopy: { flex: 1, minWidth: 0 },
+  aiHeroStatus: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  aiStatusDot: { width: 8, height: 8, borderRadius: 4 },
+  aiHeroTitle: { fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -.3 },
+  aiHeroDetail: { fontSize: 14, lineHeight: 19, marginTop: 3 },
+  aiFooter: { fontSize: 13, lineHeight: 18, marginHorizontal: grouped.inset + grouped.content, marginTop: -12, marginBottom: 24 },
+  rowValue: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 8, maxWidth: '45%' },
+  rowValueText: { fontSize: 17, lineHeight: 22, flexShrink: 1 },
+  pairingHint: { paddingHorizontal: grouped.content, paddingTop: 10, paddingBottom: 16 }, cardButton: { marginHorizontal: 12, marginTop: 12 }, pageButton: { marginHorizontal: grouped.inset, marginBottom: 20 }, pageButtons: { flexDirection: 'row', gap: 12, marginHorizontal: grouped.inset, marginBottom: 20 }, pageButtonsItem: { flex: 1 }, checkSpace: { width: 24, height: 24 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, field: { paddingHorizontal: 17, paddingTop: 12, paddingBottom: 14 }, fieldMultiline: {}, fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 6, marginLeft: 2 }, fieldInput: { minHeight: 44, fontSize: 17, lineHeight: 22, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 12 }, fieldInputMultiline: { minHeight: 88, paddingTop: 11, textAlignVertical: 'top' }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, choice: { minHeight: grouped.rowHeight, paddingHorizontal: grouped.content, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },  moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });
