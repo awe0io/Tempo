@@ -15,7 +15,17 @@ export function Screen({ children, theme, scroll = false, backgroundColor }: Pro
   );
 }
 
-export function NativeChromeGap({ title, theme }: { title?: string; theme?: TempoTheme } = {}) {
+// `large` puts a left-aligned 34pt title under the glass buttons, as root
+// pages do in iOS (Settings, Music Library); pushed pages stay inline.
+export function NativeChromeGap({ title, theme, large = false }: { title?: string; theme?: TempoTheme; large?: boolean } = {}) {
+  if (large) {
+    return (
+      <View>
+        <View style={styles.chromeGap} />
+        {title && theme ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.largeTitle, { color: theme.text }]}>{title}</Text> : null}
+      </View>
+    );
+  }
   return (
     <View style={styles.chromeGap}>
       {title && theme ? <Text style={[styles.chromeTitle, { color: theme.text }]}>{title}</Text> : null}
@@ -66,7 +76,7 @@ export function Row({
 export function ToggleRow({ theme, title, value, onValueChange, detail }: {
   theme: TempoTheme; title: string; value: boolean; onValueChange: (value: boolean) => void; detail?: string;
 }) {
-  return <Row theme={theme} title={title} detail={detail} right={<Switch value={value} onValueChange={onValueChange} trackColor={{ true: theme.accent }} />} />;
+  return <Row theme={theme} title={title} detail={detail} right={<Switch value={value} onValueChange={onValueChange} trackColor={{ true: theme.success }} />} />;
 }
 
 export function Pill({ theme, label, selected, onPress }: {
@@ -116,6 +126,7 @@ const styles = StyleSheet.create({
   screenContent: { flex: 1 },
   scrollContent: { paddingBottom: 44 },
   chromeGap: { height: 56, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 82 },
+  largeTitle: { fontSize: 34, lineHeight: 41, fontWeight: '700', letterSpacing: .4, paddingHorizontal: grouped.inset, paddingBottom: 8 },
   chromeTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -.2, textAlign: 'center' },
   sectionWrap: { marginHorizontal: grouped.inset, marginBottom: 20 },
   sectionLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 7, marginLeft: grouped.content },

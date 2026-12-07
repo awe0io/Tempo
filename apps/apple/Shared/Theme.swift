@@ -10,11 +10,14 @@ enum TempoPalette {
   }
   static let ink = Color(tabInk)
   static let quiet = Color.adaptive(lightHex: 0x535353, darkHex: 0xA5A5A5)
-  static let accent = Color.adaptive(lightHex: 0x2B3B79, darkHex: 0xAAB7F2)
-  static let accentFill = Color.adaptive(lightHex: 0x2B3B79, darkHex: 0x2B3B79)
+  // iOS system blue, matching the React Native accent.
+  static let accent = Color(uiColor: .systemBlue)
+  static let accentFill = Color(uiColor: .systemBlue)
+  /// Selected tab: system blue, as in Music, TV and Phone.
+  static let tabSelected = UIColor.systemBlue
   static let danger = Color.adaptive(
-    lightHex: 0xA3484F,
-    darkHex: 0xFF6B65
+    lightHex: 0xFF3B30,
+    darkHex: 0xFF453A
   )
 }
 

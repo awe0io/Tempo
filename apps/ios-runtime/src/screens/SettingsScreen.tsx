@@ -6,7 +6,7 @@ import { useTransitionProgress } from 'react-native-screens';
 import DragList, { type DragListRenderItemInfo } from 'react-native-draglist';
 
 import { NativeSymbol } from '../components/NativeControls';
-import { GroupedNavigationRow as SettingRow } from '../components/GroupedNavigationRow';
+import { GroupedNavigationRow as SettingRow, tileTextInset } from '../components/GroupedNavigationRow';
 import { Divider, Row, Screen, Section, ToggleRow } from '../components/Primitives';
 import { SlidingSegmentedControl } from '../components/SlidingSegmentedControl';
 import { t } from '../i18n';
@@ -53,7 +53,7 @@ export function SettingsScreen({ theme, snapshot, perform }: { theme: TempoTheme
       animationMatchesGesture: true,
       animation: 'slide_from_right',
     }}>
-      <Stack.Screen name="home" options={{ title: t('settings.title') }}>
+      <Stack.Screen name="home" options={{ title: t('settings.title'), headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: theme.text, fontSize: 34, fontWeight: '700' }, headerTransparent: false }}>
         {({ navigation }) => <SettingsHome theme={theme} snapshot={snapshot} openPage={(page) => { setMessage(''); navigation.navigate('detail', { page }); }} />}
       </Stack.Screen>
       <Stack.Screen name="detail" options={({ route }) => ({ title: pageTitle(route.params.page) })}>
@@ -67,17 +67,17 @@ function SettingsHome({ theme, snapshot, openPage }: { theme: TempoTheme; snapsh
   return <Screen theme={theme} backgroundColor={theme.background}>
     <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       <Section theme={theme}>
-        <SettingRow theme={theme} icon="arrow.triangle.2.circlepath" title={t('settings.sync')} onPress={() => openPage('sync')} /><Divider theme={theme} inset={68} />
-        <SettingRow theme={theme} icon="sparkles" title={t('settings.ai')} onPress={() => openPage('ai')} /><Divider theme={theme} inset={68} />
-        <SettingRow theme={theme} icon="timer" title={t('settings.pomodoro')} onPress={() => openPage('focus')} />
+        <SettingRow theme={theme} icon="arrow.triangle.2.circlepath" tile="green" title={t('settings.sync')} onPress={() => openPage('sync')} /><Divider theme={theme} inset={tileTextInset} />
+        <SettingRow theme={theme} icon="sparkles" tile="indigo" title={t('settings.ai')} onPress={() => openPage('ai')} /><Divider theme={theme} inset={tileTextInset} />
+        <SettingRow theme={theme} icon="timer" tile="orange" title={t('settings.pomodoro')} onPress={() => openPage('focus')} />
       </Section>
       <Section theme={theme}>
-        <SettingRow theme={theme} icon="circle.lefthalf.filled" title={t('settings.appearance')} detail={appearanceLabel(snapshot.preferences?.appearance)} onPress={() => openPage('appearance')} /><Divider theme={theme} inset={68} />
-        <SettingRow theme={theme} icon="calendar" title={t('settings.calendar')} onPress={() => openPage('calendar')} /><Divider theme={theme} inset={68} />
-        <SettingRow theme={theme} icon="square.grid.2x2" title={t('settings.modules')} onPress={() => openPage('modules')} />
+        <SettingRow theme={theme} icon="circle.lefthalf.filled" tile="blue" title={t('settings.appearance')} detail={appearanceLabel(snapshot.preferences?.appearance)} onPress={() => openPage('appearance')} /><Divider theme={theme} inset={tileTextInset} />
+        <SettingRow theme={theme} icon="calendar" tile="red" title={t('settings.calendar')} onPress={() => openPage('calendar')} /><Divider theme={theme} inset={tileTextInset} />
+        <SettingRow theme={theme} icon="square.grid.2x2" tile="purple" title={t('settings.modules')} onPress={() => openPage('modules')} />
       </Section>
       <Section theme={theme}>
-        <SettingRow theme={theme} icon="info.circle" title={t('settings.about')} detail={`${t('settings.tagline')} · v${snapshot.app?.version ?? t('common.notAvailable')}`} onPress={() => openPage('about')} />
+        <SettingRow theme={theme} icon="info.circle" tile="gray" title={t('settings.about')} detail={`${t('settings.tagline')} · v${snapshot.app?.version ?? t('common.notAvailable')}`} onPress={() => openPage('about')} />
       </Section>
     </ScrollView>
   </Screen>;

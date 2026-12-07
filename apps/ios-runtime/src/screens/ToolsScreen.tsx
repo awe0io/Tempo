@@ -3,10 +3,10 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { NativeSymbolName } from '../components/NativeControls';
-import { GroupedNavigationRow } from '../components/GroupedNavigationRow';
+import { GroupedNavigationRow, tileTextInset } from '../components/GroupedNavigationRow';
 import { Divider, NativeChromeGap, Screen, Section } from '../components/Primitives';
 import { t } from '../i18n';
-import { spacing, type TempoTheme } from '../theme';
+import { spacing, type TempoTheme, type TileColor } from '../theme';
 import type { TempoSnapshot } from '../types';
 
 type Tool = 'pomodoro' | 'rss';
@@ -19,10 +19,11 @@ export function ToolsScreen({ theme, snapshot, perform }: {
   const insets = useSafeAreaInsets();
   const [opening, setOpening] = useState<Tool>();
   const timer = snapshot.pomodoro;
-  const tools: { id: Tool; icon: NativeSymbolName; title: string; detail: string; status?: string }[] = [
+  const tools: { id: Tool; icon: NativeSymbolName; tile: TileColor; title: string; detail: string; status?: string }[] = [
     {
       id: 'pomodoro',
       icon: 'timer',
+      tile: 'red',
       title: t('settings.pomodoro'),
       detail: t('tools.focusDetail'),
       status: timer?.status === 'running' ? t('focus.running') : timer?.status === 'paused' ? t('focus.paused') : undefined,
@@ -30,6 +31,7 @@ export function ToolsScreen({ theme, snapshot, perform }: {
     {
       id: 'rss',
       icon: 'dot.radiowaves.left.and.right',
+      tile: 'orange',
       title: 'RSS',
       detail: t('tools.rssDetail'),
       status: snapshot.rss?.unreadCount ? t('rss.unread', { count: snapshot.rss.unreadCount }) : undefined,
@@ -49,13 +51,14 @@ export function ToolsScreen({ theme, snapshot, perform }: {
   }
 
   return <Screen theme={theme}>
-    <NativeChromeGap title={t('tools.title')} theme={theme} />
+    <NativeChromeGap large title={t('tools.title')} theme={theme} />
     <ScrollView alwaysBounceVertical showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: 49 + insets.bottom + spacing.xl }]}>
       <View style={styles.directory}><Section theme={theme}>
         {tools.map((tool, index) => <View key={tool.id}>
           <GroupedNavigationRow
             theme={theme}
             icon={tool.icon}
+            tile={tool.tile}
             title={tool.title}
             detail={tool.status ?? tool.detail}
             disabled={Boolean(opening)}
@@ -63,7 +66,7 @@ export function ToolsScreen({ theme, snapshot, perform }: {
             onPress={() => void openTool(tool.id)}
             right={opening === tool.id ? <ActivityIndicator size="small" color={theme.accent} /> : undefined}
           />
-          {index < tools.length - 1 ? <Divider theme={theme} inset={68} /> : null}
+          {index < tools.length - 1 ? <Divider theme={theme} inset={tileTextInset} /> : null}
         </View>)}
       </Section></View>
     </ScrollView>

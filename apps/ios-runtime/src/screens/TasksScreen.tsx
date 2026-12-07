@@ -246,7 +246,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
   return (
     <Screen theme={theme}>
       <View style={styles.flex}>
-        <NativeChromeGap title={chromeTitle} theme={theme} />
+        <NativeChromeGap large={!searchActive} title={chromeTitle} theme={theme} />
 
         {route === 'today' ? <CalendarStrip
           theme={theme}

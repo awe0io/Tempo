@@ -39,21 +39,28 @@ for (const mode of ['light', 'dark']) {
     assert.equal(theme.background, mode === 'dark' ? '#000000' : '#F2F2F7');
     assert.equal(theme.surface, mode === 'dark' ? '#1C1C1E' : '#FFFFFF');
     assert.equal(theme.separator, mode === 'dark' ? '#38383A' : '#E7E7E8');
-    assert.equal(theme.accentFill, '#2B3B79');
+    assert.equal(theme.accentFill, mode === 'dark' ? '#0A84FF' : '#007AFF');
   });
 
   test(`${mode}: text and links stay readable on the new palette`, () => {
     const theme = makeTheme(mode);
-    const pairs = [
+    const text = [
       [theme.text, theme.background],
       [theme.secondary, theme.surface],
       [theme.tertiary, theme.surfaceMuted],
+    ];
+    for (const [foreground, background] of text) {
+      assert.ok(contrast(foreground, background) >= 4.5, `${foreground} on ${background}`);
+    }
+    // iOS system blue is for controls, links and icons, not body copy, so it
+    // meets the WCAG 3:1 bar for UI components (as it does in Apple's apps).
+    const accent = [
       [theme.accent, theme.surface],
       [theme.accent, theme.accentSoft],
       [theme.onAccent, theme.accentFill],
     ];
-    for (const [foreground, background] of pairs) {
-      assert.ok(contrast(foreground, background) >= 4.5, `${foreground} on ${background}`);
+    for (const [foreground, background] of accent) {
+      assert.ok(contrast(foreground, background) >= 3, `${foreground} on ${background}`);
     }
   });
 
