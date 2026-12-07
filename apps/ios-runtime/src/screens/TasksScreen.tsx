@@ -648,13 +648,13 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
       onExpandedChange(position >= .5);
     },
   }), [onExpandedChange, progress, expansionDistance, windowWidth]);
-  // Padding, weekday row and handle around the rows of dates.
-  const chrome = 68;
+  // The weekday row and the handle around the rows of dates.
+  const chrome = 44;
   const height = progress.interpolate({ inputRange: [0, 1], outputRange: [chrome + rowHeight, chrome + rowHeight * 6] });
   const gridHeight = progress.interpolate({ inputRange: [0, 1], outputRange: [rowHeight, rowHeight * 6] });
   const gridOffset = progress.interpolate({ inputRange: [0, 1], outputRange: [-selectedRow * rowHeight, 0] });
   return (
-    <Animated.View {...pan.panHandlers} style={[styles.calendar, { height, backgroundColor: theme.groupedSurface, borderColor: theme.cardBorder }]}>
+    <Animated.View {...pan.panHandlers} style={[styles.calendar, { height, borderBottomColor: theme.separator }]}>
       <View style={styles.weekdayRow}>{weekdayLabels(mondayFirst).map((day, index) => <Text key={`${day}-${index}`} style={[styles.weekday, { color: theme.secondary }]}>{day}</Text>)}</View>
       <Animated.View style={[styles.calendarGridViewport, { height: gridHeight }]}>
         <Animated.View style={{ transform: [{ translateX: slide }] }}>
@@ -929,9 +929,11 @@ function shortDate(date: Date) { return formatDate(date, { month: 'numeric', day
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  calendar: { overflow: 'hidden', marginTop: 12, marginHorizontal: grouped.inset, paddingHorizontal: 10, paddingVertical: 8, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth },
+  // Part of the page's header, under the title: no card of its own, and a
+  // hairline where the list begins.
+  calendar: { overflow: 'hidden', paddingHorizontal: grouped.inset - 4, borderBottomWidth: StyleSheet.hairlineWidth },
   monthTitleButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 6 },
-  weekdayRow: { height: 28, flexDirection: 'row', alignItems: 'center' },
+  weekdayRow: { height: 24, flexDirection: 'row', alignItems: 'center' },
   weekday: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '500' },
   calendarGridViewport: { overflow: 'hidden' },
   weekRow: { flexDirection: 'row' },
@@ -941,8 +943,8 @@ const styles = StyleSheet.create({
   dateMeta: { height: 11, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
   festival: { fontSize: 9, lineHeight: 11, fontWeight: '500' },
   taskMark: { width: 4, height: 4, borderRadius: 2 },
-  calendarHandleTouch: { height: 22, alignItems: 'center', justifyContent: 'center' },
-  calendarHandleButton: { width: 104, height: 22, alignItems: 'center', justifyContent: 'center' },
+  calendarHandleTouch: { height: 20, alignItems: 'center', justifyContent: 'center' },
+  calendarHandleButton: { width: 104, height: 20, alignItems: 'center', justifyContent: 'center' },
   calendarHandle: { width: 34, height: 4, borderRadius: 2, opacity: .38 },
   listPanel: { flex: 1, marginTop: 10 },
   listContent: { paddingHorizontal: grouped.inset, paddingBottom: 18 },
