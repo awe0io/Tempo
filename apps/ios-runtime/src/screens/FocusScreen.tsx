@@ -194,8 +194,9 @@ const styles = StyleSheet.create({
   time: { fontWeight: '300', letterSpacing: -1.6, fontVariant: ['tabular-nums'] },
   status: { fontSize: 15, lineHeight: 20, marginTop: 6, fontVariant: ['tabular-nums'] },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  actionButton: { width: 136, height: 54, borderRadius: 27, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  actionLabel: { maxWidth: 88, fontSize: 14, fontWeight: '600' },
+  // Wide enough for "Resume timer" in English; equal widths keep the pair balanced.
+  actionButton: { width: 158, height: 54, borderRadius: 27, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  actionLabel: { flexShrink: 1, fontSize: 14, fontWeight: '600' },
   startButton: { width: 180, height: 56, borderRadius: 28, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   startText: { fontSize: 17, fontWeight: '700' },
   buttonPressed: { opacity: .76, transform: [{ scale: .94 }] },

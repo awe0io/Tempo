@@ -123,7 +123,7 @@ function DetailPage({ navigation, page, theme, snapshot, perform, message, setMe
       tempoNative.setNavigationDepth(0);
     };
   }, [navigation, transition.closing, transition.progress]);
-  const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} perform={perform} setMessage={setMessage} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} perform={perform} /> : page === 'appearance' ? <AppearanceSettings theme={theme} value={snapshot.preferences?.appearance} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
+  const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} syncConfigured={snapshot.sync?.configured ?? false} perform={perform} setMessage={setMessage} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} perform={perform} /> : page === 'appearance' ? <AppearanceSettings theme={theme} value={snapshot.preferences?.appearance} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
 
   return <Screen theme={theme} backgroundColor={theme.background}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>{page === 'modules' ? <View style={styles.modulePage}>{content}</View> : <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>{content}{message ? <Text style={[styles.message, { color: theme.secondary }]}>{message}</Text> : null}</ScrollView>}</KeyboardAvoidingView></Screen>;
 }
@@ -157,17 +157,22 @@ function SyncSettings({ theme, value, supportsPairing, perform, setMessage }: {
     </Section> : null}
   </>;
 }
-function AISettings({ theme, value, perform, setMessage }: any) {
-  const [mode, setMode] = useState(value?.mode ?? 'openAI');
-  const [baseURL, setBaseURL] = useState(value?.baseURL ?? 'https://api.openai.com/v1');
-  const [model, setModel] = useState(value?.model ?? 'gpt-5-mini');
+// The native default is 'selfHosted' (AI through the paired sync server), so
+// it must be one of the choices: without it no segment was selected and the
+// indicator sat under "OpenAI" with grey text. Presets match AIConnectionMode.
+const aiProviders = ['selfHosted', 'openAI', 'deepSeek', 'compatible'] as const;
+type AIProvider = typeof aiProviders[number];
+const aiPresets: Partial<Record<AIProvider, { url: string; model: string }>> = {
+  openAI: { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-5.6-terra' },
+  deepSeek: { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-flash' },
+};
+function AISettings({ theme, value, syncConfigured, perform, setMessage }: any) {
+  const initialMode: AIProvider = aiProviders.includes(value?.mode) ? value.mode : 'selfHosted';
+  const [mode, setMode] = useState<AIProvider>(initialMode);
+  const [baseURL, setBaseURL] = useState(value?.baseURL ?? aiPresets.openAI!.url);
+  const [model, setModel] = useState(value?.model ?? aiPresets.openAI!.model);
   const [apiKey, setAPIKey] = useState('');
   const [summaryPrompt, setPrompt] = useState(value?.summaryPrompt ?? '');
-  const presets: Record<string, { url: string; model: string }> = {
-    openAI: { url: 'https://api.openai.com/v1', model: 'gpt-5-mini' },
-    deepSeek: { url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-    compatible: { url: baseURL, model },
-  };
   async function save(test = false) {
     const payload = { mode, baseURL, model, apiKey, summaryPrompt };
     setMessage(t('settings.saving'));
@@ -179,10 +184,9 @@ function AISettings({ theme, value, perform, setMessage }: any) {
       setMessage(t('settings.modelConnectionFailed'));
     }
   }
-  const providers = ['openAI', 'deepSeek', 'compatible'] as const;
-  const selectProvider = (item: typeof providers[number]) => {
+  const selectProvider = (item: AIProvider) => {
     setMode(item);
-    const preset = presets[item];
+    const preset = aiPresets[item];
     if (preset) {
       setBaseURL(preset.url);
       setModel(preset.model);
@@ -190,9 +194,11 @@ function AISettings({ theme, value, perform, setMessage }: any) {
   };
   return <>
     <Section theme={theme} title={t('settings.provider')}>
-      <SlidingSegmentedControl theme={theme} values={providers} value={mode} label={(item) => item === 'openAI' ? 'OpenAI' : item === 'deepSeek' ? 'DeepSeek' : t('settings.compatibleAPI')} onChange={selectProvider} height={42} style={styles.providerControl} />
+      <SlidingSegmentedControl theme={theme} values={aiProviders} value={mode} label={(item) => item === 'selfHosted' ? t('settings.aiSelfHosted') : item === 'openAI' ? 'OpenAI' : item === 'deepSeek' ? 'DeepSeek' : t('settings.compatibleAPI')} onChange={selectProvider} height={42} style={styles.providerControl} />
     </Section>
-    <Section theme={theme} title={t('settings.model')}><Field theme={theme} label={t('settings.apiURL')} value={baseURL} onChange={setBaseURL} /><Divider theme={theme} /><Field theme={theme} label={t('settings.model')} value={model} onChange={setModel} /><Divider theme={theme} /><Field theme={theme} label={t('settings.apiKey')} value={apiKey} onChange={setAPIKey} secure placeholder={value?.hasAPIKey ? t('settings.apiKeySavedPlaceholder') : 'sk-…'} /><Divider theme={theme} /><Field theme={theme} label={t('settings.rssPrompt')} value={summaryPrompt} onChange={setPrompt} placeholder={t('settings.rssPromptPlaceholder')} multiline /></Section>
+    {mode === 'selfHosted'
+      ? <Section theme={theme} title={t('settings.model')}><Row theme={theme} title={t('settings.aiSelfHosted')} detail={syncConfigured ? t('settings.aiSelfHostedReady') : t('settings.aiSelfHostedNeedsSync')} /><Divider theme={theme} /><Field theme={theme} label={t('settings.rssPrompt')} value={summaryPrompt} onChange={setPrompt} placeholder={t('settings.rssPromptPlaceholder')} multiline /></Section>
+      : <Section theme={theme} title={t('settings.model')}><Field theme={theme} label={t('settings.apiURL')} value={baseURL} onChange={setBaseURL} /><Divider theme={theme} /><Field theme={theme} label={t('settings.model')} value={model} onChange={setModel} /><Divider theme={theme} /><Field theme={theme} label={t('settings.apiKey')} value={apiKey} onChange={setAPIKey} secure placeholder={value?.hasAPIKey ? t('settings.apiKeySavedPlaceholder') : 'sk-…'} /><Divider theme={theme} /><Field theme={theme} label={t('settings.rssPrompt')} value={summaryPrompt} onChange={setPrompt} placeholder={t('settings.rssPromptPlaceholder')} multiline /></Section>}
     <Section theme={theme}><ActionRow theme={theme} title={t('common.save')} onPress={() => save(false)} /><Divider theme={theme} /><ActionRow theme={theme} title={t('settings.saveAndTest')} onPress={() => save(true)} /></Section>
   </>;
 }
