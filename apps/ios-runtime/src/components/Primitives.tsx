@@ -2,7 +2,7 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import BottomSheet, { BottomSheetView } from '@expo/ui/community/bottom-sheet';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { NativeSymbol } from './NativeControls';
+import { NativeSymbol, type NativeSymbolName } from './NativeControls';
 import { grouped, radius, spacing, type TempoTheme } from '../theme';
 
 export function Screen({ children, theme, scroll = false, backgroundColor }: PropsWithChildren<{ theme: TempoTheme; scroll?: boolean; backgroundColor?: string }>) {
@@ -28,6 +28,23 @@ export function NativeChromeGap({ title, theme }: { title?: string; theme?: Temp
     </View>
   );
 }
+
+/**
+ * An empty page the way iOS draws one (Messages' Recently Deleted, the TV
+ * library): centered on the page, an optional filled system-gray symbol,
+ * a bold 22pt title and a 17pt secondary line, with no card around them.
+ */
+export function EmptyState({ theme, symbol, title, message }: { theme: TempoTheme; symbol?: NativeSymbolName; title: string; message?: string }) {
+  return (
+    <View style={styles.empty} accessible accessibilityLabel={message ? `${title}. ${message}` : title}>
+      {symbol ? <NativeSymbol name={symbol} color={emptySymbolColor} size={52} containerSize={64} /> : null}
+      <Text style={[styles.emptyTitle, { color: theme.text }, symbol && styles.emptyTitleAfterSymbol]}>{title}</Text>
+      {message ? <Text style={[styles.emptyMessage, { color: theme.secondary }]}>{message}</Text> : null}
+    </View>
+  );
+}
+// iOS systemGray, the same in light and dark, as on system empty pages.
+const emptySymbolColor = '#8E8E93';
 
 export function Section({ children, theme, title }: PropsWithChildren<{ theme: TempoTheme; title?: string }>) {
   return (
@@ -137,5 +154,9 @@ const styles = StyleSheet.create({
   primary: { height: 52, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center', marginHorizontal: grouped.inset },
   primaryText: { fontSize: 17, fontWeight: '600' },
   sheet: { flex: 1 },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingVertical: 24 },
+  emptyTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.3, textAlign: 'center' },
+  emptyTitleAfterSymbol: { marginTop: 14 },
+  emptyMessage: { fontSize: 17, lineHeight: 22, marginTop: 6, textAlign: 'center', maxWidth: 320 },
   pressed: { opacity: .62 },
 });

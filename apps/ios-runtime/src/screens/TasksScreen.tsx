@@ -8,7 +8,7 @@ import { DatePicker, Host } from '@expo/ui/swift-ui';
 import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
 
 import { NativeSymbol } from '../components/NativeControls';
-import { NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
+import { EmptyState as PageEmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
 import { formatDate, isChineseLanguage, t, weekdayLabels } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
 import { grouped, radius, type TempoTheme } from '../theme';
@@ -802,9 +802,12 @@ function UndoBanner({ task, theme, bottomInset, onUndo, onDismiss }: { task: Tem
 
 function EmptyState({ theme, route, searching }: { theme: TempoTheme; route: string; searching: boolean }) {
   return <View style={styles.empty}>
-    <NativeSymbol name={searching ? 'magnifyingglass' : 'checkmark.circle'} color={theme.tertiary} size={34} containerSize={48} />
-    <Text style={[styles.emptyTitle, { color: theme.text }]}>{searching ? t('tasks.noMatches') : route === 'today' ? t('tasks.noToday') : t('tasks.inboxEmpty')}</Text>
-    <Text style={[styles.emptyBody, { color: theme.secondary }]}>{searching ? t('tasks.tryAnotherSearch') : route === 'today' ? t('tasks.timeForYourself') : t('tasks.captureAnything')}</Text>
+    <PageEmptyState
+      theme={theme}
+      symbol={searching ? 'magnifyingglass' : route === 'today' ? 'checkmark.circle.fill' : 'tray.fill'}
+      title={searching ? t('tasks.noMatches') : route === 'today' ? t('tasks.noToday') : t('tasks.inboxEmpty')}
+      message={searching ? t('tasks.tryAnotherSearch') : route === 'today' ? t('tasks.timeForYourself') : t('tasks.captureAnything')}
+    />
   </View>;
 }
 
@@ -887,9 +890,8 @@ const styles = StyleSheet.create({
   taskNotes: { fontSize: 13, lineHeight: 18, marginTop: 1 },
   taskDate: { fontSize: 13, lineHeight: 18, fontWeight: '500', fontVariant: ['tabular-nums'], marginLeft: 12 },
   rowDivider: { position: 'absolute', height: grouped.separator, left: 51, right: grouped.content, bottom: 0 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40, paddingVertical: 20, paddingBottom: 72 },
-  emptyTitle: { fontSize: 20, lineHeight: 25, fontWeight: '600', letterSpacing: -.3, marginTop: 12, textAlign: 'center' },
-  emptyBody: { fontSize: 15, lineHeight: 21, marginTop: 6, textAlign: 'center', maxWidth: 280 },
+  // Room for the floating tab bar, so the empty state reads as centered.
+  empty: { flex: 1, paddingBottom: 72 },
   undoBanner: { position: 'absolute', left: 18, right: 18, zIndex: 20, minHeight: 58, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', shadowColor: '#000000', shadowOpacity: .1, shadowRadius: 16, shadowOffset: { width: 0, height: 7 }, elevation: 5 },
   undoText: { flex: 1, minWidth: 0, paddingVertical: 9 },
   undoTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
