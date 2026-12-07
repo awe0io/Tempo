@@ -79,3 +79,7 @@
 "打开系统设置" = "Open Settings";
 "重新检查权限" = "Check permission again";
 "扫码配对" = "Scan to pair";
+"将二维码放入框内" = "Fit the QR code in the frame";
+"在服务器终端运行 tempo-sync pair 生成，5 分钟内有效" = "Run tempo-sync pair in your server terminal. The code works for 5 minutes.";
+"打开手电筒" = "Turn On Flashlight";
+"关闭手电筒" = "Turn Off Flashlight";
