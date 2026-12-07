@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTransitionProgress } from 'react-native-screens';
@@ -131,7 +131,7 @@ function DetailPage({ navigation, page, theme, snapshot, perform, message, setMe
       tempoNative.setNavigationDepth(0);
     };
   }, [navigation, transition.closing, transition.progress]);
-  const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} syncConfigured={snapshot.sync?.configured ?? false} capabilities={snapshot.capabilities ?? []} preferences={snapshot.preferences} perform={perform} setMessage={setMessage} openSync={() => { setMessage(''); navigation.setParams({ page: 'sync' }); }} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
+  const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} syncConfigured={snapshot.sync?.configured ?? false} capabilities={snapshot.capabilities ?? []} preferences={snapshot.preferences} perform={perform} openSync={() => { setMessage(''); navigation.setParams({ page: 'sync' }); }} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
 
   return <Screen theme={theme} backgroundColor={theme.background}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>{page === 'modules' ? <View style={styles.modulePage}>{content}</View> : <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>{content}{message ? <Text style={[styles.message, { color: theme.secondary }]}>{message}</Text> : null}</ScrollView>}</KeyboardAvoidingView></Screen>;
 }
@@ -174,11 +174,15 @@ const aiPresets: Partial<Record<AIProvider, { url: string; model: string }>> = {
   openAI: { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-5.6-terra' },
   deepSeek: { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-flash' },
 };
-function AISettings({ theme, value, syncConfigured, capabilities, preferences, perform, setMessage, openSync }: {
+type ConnectionTest = { state: 'idle' | 'testing' | 'ok' | 'failed'; message?: string };
+
+// Laid out like an iOS Settings feature page: what it is and whether it works
+// at the top, then what it does, then the model behind it. Every change saves
+// as it is made, so there is no Save button to forget.
+function AISettings({ theme, value, syncConfigured, capabilities, preferences, perform, openSync }: {
   theme: TempoTheme; value: TempoSnapshot['ai']; syncConfigured: boolean; capabilities: string[];
   preferences: TempoSnapshot['preferences'];
   perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
-  setMessage: (message: string) => void;
   openSync: () => void;
 }) {
   const initialMode: AIProvider = value && aiProviders.includes(value.mode) ? value.mode : 'selfHosted';
@@ -187,93 +191,160 @@ function AISettings({ theme, value, syncConfigured, capabilities, preferences, p
   const [model, setModel] = useState(value?.model ?? aiPresets.openAI!.model);
   const [apiKey, setAPIKey] = useState('');
   const [summaryPrompt, setPrompt] = useState(value?.summaryPrompt ?? '');
-  // One at a time: the other button waits while either is working.
-  const [pending, setPending] = useState<'save' | 'test' | null>(null);
-  async function save(test = false) {
-    const payload = { mode, baseURL, model, apiKey, summaryPrompt };
-    setPending(test ? 'test' : 'save');
-    setMessage(t('settings.saving'));
+  const [promptOpen, setPromptOpen] = useState(!!value?.summaryPrompt);
+  const [test, setTest] = useState<ConnectionTest>({ state: 'idle' });
+  // Leaving the page doesn't always end editing first, so an edit no save has
+  // stored yet (one still running, or one that failed) is saved on the way out.
+  const draft = useRef({ edits: 0, saved: 0, payload: { mode, baseURL, model, apiKey, summaryPrompt } });
+  draft.current.payload = { mode, baseURL, model, apiKey, summaryPrompt };
+  const edit = (setter: (value: string) => void) => (value: string) => { draft.current.edits += 1; setter(value); };
+  useEffect(() => () => {
+    if (draft.current.saved < draft.current.edits) void perform('ai.save', draft.current.payload).catch(() => undefined);
+  }, [perform]);
+
+  // An empty key keeps the saved one, so saving on every edit is safe.
+  async function save(overrides: Partial<{ mode: AIProvider; baseURL: string; model: string }> = {}) {
+    const payload = { mode, baseURL, model, apiKey, summaryPrompt, ...overrides };
+    const edits = draft.current.edits;
+    await perform('ai.save', payload);
+    draft.current.saved = Math.max(draft.current.saved, edits);
+    if (apiKey && draft.current.edits === edits) setAPIKey('');
+  }
+  async function saveQuietly(overrides?: Partial<{ mode: AIProvider; baseURL: string; model: string }>) {
+    setTest({ state: 'idle' });
+    try { await save(overrides); } catch { setTest({ state: 'failed', message: t('settings.aiSaveFailed') }); }
+  }
+  async function runTest() {
+    setTest({ state: 'testing' });
     try {
-      await perform('ai.save', payload);
-      if (test) await perform('ai.test');
-      setAPIKey('');
-      setMessage(test ? t('settings.modelConnected') : t('settings.aiSaved'));
-    } catch {
-      setMessage(t('settings.modelConnectionFailed'));
-    } finally {
-      setPending(null);
+      await save();
+      await perform('ai.test');
+      setTest({ state: 'ok' });
+    } catch (reason) {
+      setTest({ state: 'failed', message: reason instanceof Error && reason.message ? reason.message : t('settings.modelConnectionFailed') });
     }
   }
   const selectProvider = (item: AIProvider) => {
-    setMode(item);
     const preset = aiPresets[item];
+    draft.current.edits += 1;
+    setMode(item);
     if (preset) {
       setBaseURL(preset.url);
       setModel(preset.model);
     }
+    void saveQuietly({ mode: item, ...(preset ? { baseURL: preset.url, model: preset.model } : {}) });
   };
   const savePreference = (payload: Record<string, boolean>) => { void perform('preferences.save', payload).catch(() => undefined); };
+
   // The header shows what is saved, not the draft below it.
   const configured = value?.configured ?? false;
   const savedMode: AIProvider = value?.mode ?? 'selfHosted';
   const status = configured
     ? [providerLabel(savedMode), savedMode === 'selfHosted' ? undefined : value?.model].filter(Boolean).join(' · ')
-    : savedMode === 'selfHosted' && !syncConfigured ? t('settings.aiNeedsSyncShort') : t('settings.aiNotConfiguredDetail');
+    : savedMode === 'selfHosted' && !syncConfigured ? t('settings.aiNeedsSyncShort') : t('settings.aiNotConfigured');
   const supportsBrief = capabilities.includes('ai.brief');
   const supportsListSummary = capabilities.includes('rss.listSummary');
-  const supportsQuickAdd = capabilities.includes('ai.parseTask');
-  const noSwitch = <View />;
+  const direct = mode !== 'selfHosted';
+
   return <>
-    <Section theme={theme}>
-      <View style={styles.aiHero}>
-        <View style={[styles.aiHeroTile, { backgroundColor: tileColors.indigo }]}><NativeSymbol name="sparkles" color="#FFFFFF" size={24} containerSize={32} /></View>
-        <View style={styles.aiHeroCopy}>
-          <View style={styles.aiHeroStatus}>
-            <View style={[styles.aiStatusDot, { backgroundColor: configured ? theme.success : theme.warning }]} />
-            <Text style={[styles.aiHeroTitle, { color: theme.text }]}>{configured ? t('settings.aiReady') : t('settings.aiNotConfigured')}</Text>
-          </View>
-          <Text numberOfLines={2} style={[styles.aiHeroDetail, { color: theme.secondary }]}>{status}</Text>
-        </View>
+    <View style={styles.aiHeader}>
+      <View style={[styles.aiIcon, { backgroundColor: tileColors.indigo }]}><NativeSymbol name="sparkles" color="#FFFFFF" size={30} containerSize={40} /></View>
+      <Text style={[styles.aiTitle, { color: theme.text }]}>{t('settings.ai')}</Text>
+      <Text style={[styles.aiTagline, { color: theme.secondary }]}>{t('settings.aiTagline')}</Text>
+      <View accessible accessibilityLabel={`${configured ? t('settings.aiReady') : t('settings.aiNotConfigured')}, ${status}`} style={[styles.aiStatus, { backgroundColor: configured ? `${theme.success}1F` : `${theme.warning}1F` }]}>
+        <View style={[styles.aiStatusDot, { backgroundColor: configured ? theme.success : theme.warning }]} />
+        <Text numberOfLines={1} style={[styles.aiStatusText, { color: configured ? theme.success : theme.warning }]}>{configured ? `${t('settings.aiReady')} · ${status}` : status}</Text>
       </View>
-    </Section>
-    <Section theme={theme} title={t('settings.aiConnection')}>
+    </View>
+
+    {supportsBrief || supportsListSummary ? <>
+      <Section theme={theme} title={t('settings.aiAutomatic')}>
+        {supportsBrief ? <SettingRow theme={theme} icon="sun.max.fill" tile="orange" title={t('settings.aiBrief')} right={<Switch value={preferences?.aiDailyBrief ?? true} onValueChange={(aiDailyBrief) => savePreference({ aiDailyBrief })} trackColor={{ true: theme.success }} />} /> : null}
+        {supportsBrief && supportsListSummary ? <Divider theme={theme} inset={tileTextInset} /> : null}
+        {supportsListSummary ? <SettingRow theme={theme} icon="newspaper.fill" tile="teal" title={t('settings.aiListSummary')} right={<Switch value={preferences?.aiRSSListSummary ?? true} onValueChange={(aiRSSListSummary) => savePreference({ aiRSSListSummary })} trackColor={{ true: theme.success }} />} /> : null}
+      </Section>
+      <Text style={[styles.sectionFooter, { color: theme.secondary }]}>{t('settings.aiAlwaysAvailable')}</Text>
+    </> : null}
+
+    <Section theme={theme} title={t('settings.model')}>
       <View style={styles.choice}>
         <Text style={[styles.choiceTitle, { color: theme.text }]}>{t('settings.provider')}</Text>
         <NativeMenuPicker title={t('settings.provider')} value={mode} options={aiProviders} label={providerLabel} color={theme.secondary} onChange={selectProvider} />
       </View>
       <Divider theme={theme} />
-      {mode === 'selfHosted'
-        ? <Row theme={theme} title={t('settings.sync')} detail={syncConfigured ? t('settings.aiSelfHostedReady') : t('settings.aiSelfHostedNeedsSync')} onPress={syncConfigured ? undefined : openSync} />
-        : <>
-          <Field theme={theme} label={t('settings.apiURL')} value={baseURL} onChange={setBaseURL} />
+      {direct ? <>
+        {mode === 'compatible' ? <>
+          <FormField theme={theme} label={t('settings.apiURL')} value={baseURL} onChangeText={edit(setBaseURL)} onEndEditing={() => { void saveQuietly(); }} placeholder="https://…/chat/completions" keyboardType="url" />
           <Divider theme={theme} />
-          <Field theme={theme} label={t('settings.model')} value={model} onChange={setModel} />
-          <Divider theme={theme} />
-          <Field theme={theme} label={t('settings.apiKey')} value={apiKey} onChange={setAPIKey} secure placeholder={value?.hasAPIKey ? t('settings.apiKeySavedPlaceholder') : 'sk-...'} />
-        </>}
+        </> : null}
+        <FormField theme={theme} label={t('settings.model')} value={model} onChangeText={edit(setModel)} onEndEditing={() => { void saveQuietly(); }} placeholder={aiPresets[mode]?.model ?? 'model'} />
+        <Divider theme={theme} />
+        <FormField theme={theme} label={t('settings.apiKey')} value={apiKey} onChangeText={edit(setAPIKey)} onEndEditing={() => { if (apiKey) void saveQuietly(); }} placeholder={value?.hasAPIKey ? t('settings.apiKeySaved') : t('settings.apiKeyRequired')} secure />
+      </> : <Row theme={theme} title={t('settings.syncServer')} onPress={syncConfigured ? undefined : openSync} right={<RowValue theme={theme} text={syncConfigured ? t('settings.paired') : t('settings.notPaired')} chevron={!syncConfigured} />} />}
       <Divider theme={theme} />
-      <Field theme={theme} label={t('settings.rssPrompt')} value={summaryPrompt} onChange={setPrompt} placeholder={t('settings.rssPromptPlaceholder')} multiline />
+      <Pressable accessibilityRole="button" accessibilityState={{ busy: test.state === 'testing' }} disabled={test.state === 'testing'} onPress={() => { void runTest(); }} style={({ pressed }) => [styles.choice, pressed && styles.rowPressed]}>
+        <Text style={[styles.choiceTitle, { color: theme.accent }]}>{t('settings.testConnection')}</Text>
+        {test.state === 'testing' ? <ActivityIndicator size="small" color={theme.secondary} />
+          : test.state === 'ok' ? <View style={styles.testResult}><NativeSymbol name="checkmark.circle.fill" color={theme.success} size={15} containerSize={18} /><Text style={[styles.testText, { color: theme.success }]}>{t('settings.modelConnected')}</Text></View>
+          : test.state === 'failed' ? <NativeSymbol name="exclamationmark.circle.fill" color={theme.danger} size={15} containerSize={18} /> : null}
+      </Pressable>
     </Section>
-    <View style={styles.pageButtons}>
-      <Button theme={theme} kind="tinted" title={t('common.save')} busy={pending === 'save'} disabled={pending === 'test'} onPress={() => { void save(false); }} style={styles.pageButtonsItem} />
-      <Button theme={theme} title={t('settings.saveAndTest')} busy={pending === 'test'} disabled={pending === 'save'} onPress={() => { void save(true); }} style={styles.pageButtonsItem} />
-    </View>
-    {/* What the connection is for: the features that use it, with switches for the ones that run on their own. */}
-    <Section theme={theme} title={t('settings.aiFeatures')}>
-      {supportsBrief ? <><SettingRow theme={theme} icon="sun.max.fill" tile="orange" title={t('settings.aiBrief')} detail={t('settings.aiBriefDetail')} right={<Switch value={preferences?.aiDailyBrief ?? true} onValueChange={(aiDailyBrief) => savePreference({ aiDailyBrief })} trackColor={{ true: theme.success }} />} /><Divider theme={theme} inset={tileTextInset} /></> : null}
-      {supportsListSummary ? <><SettingRow theme={theme} icon="newspaper.fill" tile="teal" title={t('settings.aiListSummary')} detail={t('settings.aiListSummaryDetail')} right={<Switch value={preferences?.aiRSSListSummary ?? true} onValueChange={(aiRSSListSummary) => savePreference({ aiRSSListSummary })} trackColor={{ true: theme.success }} />} /><Divider theme={theme} inset={tileTextInset} /></> : null}
-      <SettingRow theme={theme} icon="text.cursor" tile="blue" title={t('settings.aiQuickAdd')} detail={supportsQuickAdd ? t('settings.aiQuickAddDetail') : t('settings.aiNeedsUpdate')} right={noSwitch} /><Divider theme={theme} inset={tileTextInset} />
-      <SettingRow theme={theme} icon="checklist" tile="green" title={t('settings.aiPlanner')} detail={t('settings.aiPlannerDetail')} right={noSwitch} /><Divider theme={theme} inset={tileTextInset} />
-      <SettingRow theme={theme} icon="translate" tile="purple" title={t('settings.aiReader')} detail={t('settings.aiReaderDetail')} right={noSwitch} />
+    {test.state === 'failed' && test.message
+      ? <Text accessibilityRole="alert" style={[styles.sectionFooter, { color: theme.danger }]}>{test.message}</Text>
+      : <Text style={[styles.sectionFooter, { color: theme.secondary }]}>{direct ? t('settings.aiDirectFooter') : t('settings.aiSelfHostedReady')}</Text>}
+
+    <Section theme={theme} title={t('settings.aiAdvanced')}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: promptOpen }} onPress={() => setPromptOpen((open) => !open)} style={({ pressed }) => [styles.choice, pressed && styles.rowPressed]}>
+        <Text style={[styles.choiceTitle, { color: theme.text }]}>{t('settings.summaryPrompt')}</Text>
+        <Text numberOfLines={1} style={[styles.rowValueText, styles.promptValue, { color: theme.secondary }]}>{summaryPrompt.trim() ? t('settings.custom') : t('settings.builtIn')}</Text>
+        <NativeSymbol name={promptOpen ? 'chevron.up' : 'chevron.down'} color={theme.tertiary} size={13} containerSize={20} />
+      </Pressable>
+      {promptOpen ? <>
+        <Divider theme={theme} />
+        <TextInput
+          value={summaryPrompt}
+          onChangeText={edit(setPrompt)}
+          onEndEditing={() => { void saveQuietly(); }}
+          placeholder={t('settings.rssPromptPlaceholder')}
+          placeholderTextColor={theme.tertiary}
+          multiline
+          textAlignVertical="top"
+          style={[styles.promptInput, { color: theme.text }]}
+        />
+      </> : null}
     </Section>
-    <Text style={[styles.aiFooter, { color: theme.secondary }]}>{t('settings.aiFeaturesFooter')}</Text>
+    <Text style={[styles.sectionFooter, { color: theme.secondary }]}>{t('settings.aiFeaturesFooter')}</Text>
   </>;
 }
+
+/** A Settings form row: the label on the left, the editable value on the right. */
+function FormField({ theme, label, value, onChangeText, onEndEditing, placeholder, secure, keyboardType }: {
+  theme: TempoTheme; label: string; value: string; onChangeText: (value: string) => void; onEndEditing: () => void;
+  placeholder?: string; secure?: boolean; keyboardType?: 'default' | 'url';
+}) {
+  return <View style={styles.choice}>
+    <Text style={[styles.formLabel, { color: theme.text }]}>{label}</Text>
+    <TextInput
+      value={value}
+      onChangeText={onChangeText}
+      onEndEditing={onEndEditing}
+      placeholder={placeholder}
+      placeholderTextColor={theme.tertiary}
+      secureTextEntry={secure}
+      keyboardType={keyboardType}
+      autoCapitalize="none"
+      autoCorrect={false}
+      returnKeyType="done"
+      accessibilityLabel={label}
+      style={[styles.formInput, { color: theme.secondary }]}
+    />
+  </View>;
+}
 // The value-then-chevron of a Settings row, like "Wi-Fi   Home ›".
-function RowValue({ theme, text }: { theme: TempoTheme; text: string }) {
+function RowValue({ theme, text, chevron = true }: { theme: TempoTheme; text: string; chevron?: boolean }) {
   return <View style={styles.rowValue}>
     <Text numberOfLines={1} style={[styles.rowValueText, { color: theme.secondary }]}>{text}</Text>
-    <NativeSymbol name="chevron.right" color={theme.tertiary} size={13} containerSize={20} />
+    {chevron ? <NativeSymbol name="chevron.right" color={theme.tertiary} size={13} containerSize={20} /> : null}
   </View>;
 }
 function providerLabel(item: AIProvider) {
@@ -425,20 +496,26 @@ function ModuleDragRow({ theme, title, index, isActive, onDragStart, onDragEnd, 
   </Animated.View>;
 }
 function AboutSettings({ theme, value, perform, setMessage }: any) { const update = value?.update; const updateAction = async () => { if (update?.state === 'available') { await perform('update.download'); return; } setMessage(t('settings.checking')); await perform('update.check'); setMessage(t('settings.checkComplete')); }; return <><Section theme={theme}><Row theme={theme} title="Tempo" detail={t('settings.tagline')} /><Divider theme={theme} /><Row theme={theme} title={t('settings.currentVersion')} detail={`v${value?.version ?? t('common.notAvailable')} (${value?.build ?? t('common.notAvailable')})`} /><Divider theme={theme} /><Row theme={theme} title={t('settings.updateStatus')} detail={update?.state === 'available' ? t('settings.updateAvailable', { version: update.version }) : update?.state === 'current' ? t('settings.upToDate') : update?.message ?? t('settings.notChecked')} /></Section><Button theme={theme} icon={update?.state === 'available' ? 'arrow.down.circle' : 'arrow.clockwise'} title={update?.state === 'available' ? t('settings.downloadUpdate') : t('settings.checkUpdate')} onPress={updateAction} style={styles.pageButton} /></>; }
-function Field({ theme, label, value, onChange, placeholder, secure, multiline }: any) { return <View style={[styles.field, multiline && styles.fieldMultiline]}><Text style={[styles.fieldLabel, { color: theme.secondary }]}>{label}</Text><TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={theme.tertiary} secureTextEntry={secure} multiline={multiline} numberOfLines={multiline ? 3 : 1} autoCapitalize="none" style={[styles.fieldInput, multiline && styles.fieldInputMultiline, { color: theme.text, backgroundColor: theme.surfaceMuted }]} /></View>; }
 function ChoiceRow({ theme, title, current, choices, unitKey, action }: { theme: TempoTheme; title: string; current: number; choices: number[]; unitKey: TranslationKey; action: (value: number) => unknown }) { return <View style={styles.choice}><Text style={[styles.choiceTitle, { color: theme.text }]}>{title}</Text><NativeMenuPicker title={title} value={current} options={choices} label={(value) => t(unitKey, { count: value })} color={theme.secondary} onChange={action} /></View>; }
 function appearanceLabel(value: 'system' | 'light' | 'dark' | undefined) { return value === 'light' ? t('settings.appearanceLight') : value === 'dark' ? t('settings.appearanceDark') : t('settings.appearanceSystem'); }
 function pageTitle(page: Page) { return ({ sync: t('settings.sync'), ai: t('settings.ai'), focus: t('settings.pomodoro'), appearance: t('settings.appearance'), calendar: t('settings.calendar'), modules: t('settings.modules'), about: t('settings.about') } as const)[page]; }
 function moduleTitle(value: string) { return ({ inbox: t('settings.inbox'), today: t('settings.today'), tools: t('tools.title'), focus: t('settings.pomodoro'), pomodoro: t('settings.pomodoro'), rss: t('settings.rss'), settings: t('settings.title') } as Record<string, string>)[value] ?? value; }
 const styles = StyleSheet.create({
-  aiHero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 16 },
-  aiHeroTile: { width: 52, height: 52, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  aiHeroCopy: { flex: 1, minWidth: 0 },
-  aiHeroStatus: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  aiStatusDot: { width: 8, height: 8, borderRadius: 4 },
-  aiHeroTitle: { fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -.3 },
-  aiHeroDetail: { fontSize: 14, lineHeight: 19, marginTop: 3 },
-  aiFooter: { fontSize: 13, lineHeight: 18, marginHorizontal: grouped.inset + grouped.content, marginTop: -12, marginBottom: 24 },
+  aiHeader: { alignItems: 'center', paddingHorizontal: 32, paddingTop: 8, paddingBottom: 24 },
+  aiIcon: { width: 64, height: 64, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  aiTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -.5, marginTop: 14 },
+  aiTagline: { fontSize: 15, lineHeight: 21, textAlign: 'center', marginTop: 4 },
+  aiStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, marginTop: 14 },
+  aiStatusDot: { width: 7, height: 7, borderRadius: 4 },
+  aiStatusText: { flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  sectionFooter: { fontSize: 13, lineHeight: 18, marginHorizontal: grouped.inset + grouped.content, marginTop: -12, marginBottom: 24 },
+  rowPressed: { opacity: .55 },
+  testResult: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  testText: { fontSize: 15, lineHeight: 20 },
+  formLabel: { fontSize: 17, lineHeight: 22, letterSpacing: -.2 },
+  formInput: { flex: 1, minHeight: 44, fontSize: 17, textAlign: 'right' },
+  promptValue: { flex: 0 },
+  promptInput: { minHeight: 112, fontSize: 15, lineHeight: 21, paddingHorizontal: grouped.content, paddingTop: 14, paddingBottom: 14 },
   rowValue: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 8, maxWidth: '45%' },
   rowValueText: { fontSize: 17, lineHeight: 22, flexShrink: 1 },
-  pairingHint: { paddingHorizontal: grouped.content, paddingTop: 10, paddingBottom: 16 }, cardButton: { marginHorizontal: 12, marginTop: 12 }, pageButton: { marginHorizontal: grouped.inset, marginBottom: 20 }, pageButtons: { flexDirection: 'row', gap: 12, marginHorizontal: grouped.inset, marginBottom: 20 }, pageButtonsItem: { flex: 1 }, checkSpace: { width: 24, height: 24 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, field: { paddingHorizontal: 17, paddingTop: 12, paddingBottom: 14 }, fieldMultiline: {}, fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 6, marginLeft: 2 }, fieldInput: { minHeight: 44, fontSize: 17, lineHeight: 22, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 12 }, fieldInputMultiline: { minHeight: 88, paddingTop: 11, textAlignVertical: 'top' }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, choice: { minHeight: grouped.rowHeight, paddingHorizontal: grouped.content, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },  moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });
+  pairingHint: { paddingHorizontal: grouped.content, paddingTop: 10, paddingBottom: 16 }, cardButton: { marginHorizontal: 12, marginTop: 12 }, pageButton: { marginHorizontal: grouped.inset, marginBottom: 20 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, choice: { minHeight: grouped.rowHeight, paddingHorizontal: grouped.content, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },  moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });
