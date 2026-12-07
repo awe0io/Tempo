@@ -15,7 +15,8 @@ import { normalizeModuleOrder } from '../navigation';
 import { grouped, type TempoTheme } from '../theme';
 import type { TempoSnapshot } from '../types';
 
-type Page = 'sync' | 'ai' | 'focus' | 'appearance' | 'calendar' | 'modules' | 'about';
+type Page = 'sync' | 'ai' | 'focus' | 'calendar' | 'modules' | 'about';
+const appearances = ['system', 'light', 'dark'] as const;
 type SettingsStackParamList = {
   home: undefined;
   detail: { page: Page };
@@ -54,7 +55,7 @@ export function SettingsScreen({ theme, snapshot, perform }: { theme: TempoTheme
       animation: 'slide_from_right',
     }}>
       <Stack.Screen name="home" options={{ title: t('settings.title'), headerTransparent: false }}>
-        {({ navigation }) => <SettingsHome theme={theme} snapshot={snapshot} openPage={(page) => { setMessage(''); navigation.navigate('detail', { page }); }} />}
+        {({ navigation }) => <SettingsHome theme={theme} snapshot={snapshot} perform={perform} openPage={(page) => { setMessage(''); navigation.navigate('detail', { page }); }} />}
       </Stack.Screen>
       <Stack.Screen name="detail" options={({ route }) => ({ title: pageTitle(route.params.page) })}>
         {({ route, navigation }) => <DetailPage navigation={navigation} page={route.params.page} theme={theme} snapshot={snapshot} perform={perform} message={message} setMessage={setMessage} />}
@@ -63,7 +64,7 @@ export function SettingsScreen({ theme, snapshot, perform }: { theme: TempoTheme
   </NavigationContainer>;
 }
 
-function SettingsHome({ theme, snapshot, openPage }: { theme: TempoTheme; snapshot: TempoSnapshot; openPage: (page: Page) => void }) {
+function SettingsHome({ theme, snapshot, perform, openPage }: { theme: TempoTheme; snapshot: TempoSnapshot; perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T>; openPage: (page: Page) => void }) {
   return <Screen theme={theme} backgroundColor={theme.background}>
     <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       <Section theme={theme}>
@@ -72,7 +73,17 @@ function SettingsHome({ theme, snapshot, openPage }: { theme: TempoTheme; snapsh
         <SettingRow theme={theme} icon="timer" tile="orange" title={t('settings.pomodoro')} onPress={() => openPage('focus')} />
       </Section>
       <Section theme={theme}>
-        <SettingRow theme={theme} icon="circle.lefthalf.filled" tile="blue" title={t('settings.appearance')} detail={appearanceLabel(snapshot.preferences?.appearance)} onPress={() => openPage('appearance')} /><Divider theme={theme} inset={tileTextInset} />
+        {/* Picked right here: three choices don't need a page of their own. */}
+        <SettingRow theme={theme} icon="circle.lefthalf.filled" tile="blue" title={t('settings.appearance')} right={<SlidingSegmentedControl
+          theme={theme}
+          values={appearances}
+          value={snapshot.preferences?.appearance ?? 'system'}
+          label={appearanceLabel}
+          accessibilityLabel={(choice) => `${t('settings.appearance')}, ${appearanceLabel(choice)}`}
+          onChange={(appearance) => perform('preferences.save', { appearance })}
+          height={34}
+          style={styles.appearanceControl}
+        />} /><Divider theme={theme} inset={tileTextInset} />
         <SettingRow theme={theme} icon="calendar" tile="red" title={t('settings.calendar')} onPress={() => openPage('calendar')} /><Divider theme={theme} inset={tileTextInset} />
         <SettingRow theme={theme} icon="square.grid.2x2" tile="purple" title={t('settings.modules')} onPress={() => openPage('modules')} />
       </Section>
@@ -123,7 +134,7 @@ function DetailPage({ navigation, page, theme, snapshot, perform, message, setMe
       tempoNative.setNavigationDepth(0);
     };
   }, [navigation, transition.closing, transition.progress]);
-  const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} syncConfigured={snapshot.sync?.configured ?? false} perform={perform} setMessage={setMessage} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} perform={perform} /> : page === 'appearance' ? <AppearanceSettings theme={theme} value={snapshot.preferences?.appearance} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
+  const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} syncConfigured={snapshot.sync?.configured ?? false} perform={perform} setMessage={setMessage} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
 
   return <Screen theme={theme} backgroundColor={theme.background}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>{page === 'modules' ? <View style={styles.modulePage}>{content}</View> : <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>{content}{message ? <Text style={[styles.message, { color: theme.secondary }]}>{message}</Text> : null}</ScrollView>}</KeyboardAvoidingView></Screen>;
 }
@@ -211,7 +222,6 @@ function FocusSettings({ theme, value, perform }: any) {
     <ChoiceRow theme={theme} title={t('settings.longBreakInterval')} current={value?.longBreakEvery ?? 4} choices={[2, 3, 4, 5]} unitKey="unit.time" action={(longBreakEvery: number) => perform('pomodoro.settings', { longBreakEvery })} />
   </Section>;
 }
-function AppearanceSettings({ theme, value = 'system', perform }: { theme: TempoTheme; value?: 'system' | 'light' | 'dark'; perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T> }) { const choices = ['system', 'light', 'dark'] as const; return <Section theme={theme}>{choices.map((choice, index) => <View key={choice}><Row theme={theme} title={appearanceLabel(choice)} onPress={() => perform('preferences.save', { appearance: choice })} right={value === choice ? <NativeSymbol name="checkmark" color={theme.accent} size={17} /> : <View style={styles.choiceMark} />} />{index < choices.length - 1 ? <Divider theme={theme} /> : null}</View>)}</Section>; }
 function CalendarSettings({ theme, value, perform }: any) { const save = (payload: Record<string, boolean>) => perform('preferences.save', payload); return <Section theme={theme}><ToggleRow theme={theme} title={t('settings.weekStartsMonday')} value={value?.weekStartsMonday ?? true} onValueChange={(weekStartsMonday) => save({ weekStartsMonday })} /><Divider theme={theme} /><ToggleRow theme={theme} title={t('settings.showFestivals')} value={value?.showFestivals ?? true} onValueChange={(showFestivals) => save({ showFestivals })} /><Divider theme={theme} /><ToggleRow theme={theme} title={t('settings.showTaskIndicators')} value={value?.showTaskIndicators ?? true} onValueChange={(showTaskIndicators) => save({ showTaskIndicators })} /></Section>; }
 function ModuleSettings({ theme, value, supportsSelectionFeedback, perform }: any) {
   const initial = normalizeModuleOrder(value);
@@ -355,4 +365,4 @@ function ActionRow({ theme, title, onPress }: { theme: TempoTheme; title: string
 function appearanceLabel(value: 'system' | 'light' | 'dark' | undefined) { return value === 'light' ? t('settings.appearanceLight') : value === 'dark' ? t('settings.appearanceDark') : t('settings.appearanceSystem'); }
 function pageTitle(page: Page) { return ({ sync: t('settings.sync'), ai: t('settings.ai'), focus: t('settings.pomodoro'), appearance: t('settings.appearance'), calendar: t('settings.calendar'), modules: t('settings.modules'), about: t('settings.about') } as const)[page]; }
 function moduleTitle(value: string) { return ({ inbox: t('settings.inbox'), today: t('settings.today'), tools: t('tools.title'), focus: t('settings.pomodoro'), pomodoro: t('settings.pomodoro'), rss: t('settings.rss'), settings: t('settings.title') } as Record<string, string>)[value] ?? value; }
-const styles = StyleSheet.create({ pairingHint: { paddingHorizontal: grouped.content, paddingBottom: 14 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, choiceMark: { width: 40, height: 40 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, field: { minHeight: 60, paddingHorizontal: 17, paddingVertical: 10 }, fieldMultiline: { minHeight: 94 }, fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 3 }, fieldInput: { fontSize: 17, lineHeight: 22, padding: 0 }, fieldInputMultiline: { minHeight: 54, textAlignVertical: 'top' }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, providerControl: { marginHorizontal: 11, marginVertical: 10 }, choice: { minHeight: 64, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, choiceControl: { width: 194 }, actionRow: { minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }, actionTitle: { fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });
+const styles = StyleSheet.create({ pairingHint: { paddingHorizontal: grouped.content, paddingBottom: 14 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, field: { minHeight: 60, paddingHorizontal: 17, paddingVertical: 10 }, fieldMultiline: { minHeight: 94 }, fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginBottom: 3 }, fieldInput: { fontSize: 17, lineHeight: 22, padding: 0 }, fieldInputMultiline: { minHeight: 54, textAlignVertical: 'top' }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, providerControl: { marginHorizontal: 11, marginVertical: 10 }, choice: { minHeight: 64, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, choiceControl: { width: 194 }, appearanceControl: { width: 196, marginLeft: 8 }, actionRow: { minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }, actionTitle: { fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });

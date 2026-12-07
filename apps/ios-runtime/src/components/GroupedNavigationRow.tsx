@@ -14,19 +14,13 @@ export function GroupedNavigationRow({ theme, icon, tile, title, detail, onPress
   tile?: TileColor;
   title: string;
   detail?: string;
-  onPress: () => void;
+  /** Without it the row is a label for the control in `right`, not a button. */
+  onPress?: () => void;
   disabled?: boolean;
   busy?: boolean;
   right?: ReactNode;
 }) {
-  return <Pressable
-    accessibilityRole="button"
-    accessibilityLabel={[title, detail].filter(Boolean).join(', ')}
-    accessibilityState={{ disabled, busy }}
-    disabled={disabled}
-    onPress={onPress}
-    style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.surfaceMuted : 'transparent' }]}
-  >
+  const content = <>
     {tile
       ? <View style={[styles.tile, { backgroundColor: tileColors[tile] }]}><NativeSymbol name={icon} color="#FFFFFF" size={16} /></View>
       : <View style={styles.icon}><NativeSymbol name={icon} color={theme.text} size={21} /></View>}
@@ -35,6 +29,17 @@ export function GroupedNavigationRow({ theme, icon, tile, title, detail, onPress
       {detail ? <Text style={[styles.detail, { color: theme.secondary }]}>{detail}</Text> : null}
     </View>
     {right ?? <View style={styles.chevron}><NativeSymbol name="chevron.right" color={theme.tertiary} size={13} containerSize={20} /></View>}
+  </>;
+  if (!onPress) return <View style={styles.row}>{content}</View>;
+  return <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={[title, detail].filter(Boolean).join(', ')}
+    accessibilityState={{ disabled, busy }}
+    disabled={disabled}
+    onPress={onPress}
+    style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.surfaceMuted : 'transparent' }]}
+  >
+    {content}
   </Pressable>;
 }
 
