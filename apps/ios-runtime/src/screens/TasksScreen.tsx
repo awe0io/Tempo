@@ -542,14 +542,17 @@ function MonthTitle({ theme, selected, progress, expanded, onToggle, onSelect }:
   onToggle: () => void;
   onSelect: (date: Date) => void;
 }) {
-  // Folded, the title names the chosen day; open, the month being shown.
+  // Folded, the title names the chosen day: today, yesterday and tomorrow by
+  // name, any other day by its date. Open, it names the month being shown.
+  const relative = expanded ? undefined : relativeDayLabel(selected);
   const label = expanded
     ? formatDate(selected, { year: 'numeric', month: 'long' })
-    : formatDate(selected, { month: 'long', day: 'numeric', weekday: 'short' });
+    : relative ?? formatDate(selected, { month: 'long', day: 'numeric' });
+  const spoken = relative ? `${relative}, ${fullDate(selected)}` : label;
   const turn = progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
   return <Pressable
     accessibilityRole="button"
-    accessibilityLabel={label}
+    accessibilityLabel={spoken}
     accessibilityHint={expanded ? t('tasks.collapseCalendar') : t('tasks.expandCalendar')}
     accessibilityState={{ expanded }}
     accessibilityActions={[
