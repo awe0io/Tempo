@@ -8,8 +8,8 @@ export function makeTheme(scheme: ColorSchemeName, palette: TempoPaletteName = '
   // A new native palette must agree with launch and the SwiftUI chrome.
   // Older hosts can receive this JS by OTA and still need the old colors.
   const abyss = palette === 'abyss';
-  const background = abyss ? (dark ? '#0B0B0B' : '#E4E4E4') : (dark ? '#000000' : '#F2F2F7');
-  const surface = abyss ? (dark ? '#191919' : '#F6F6F6') : (dark ? '#1C1C1E' : '#FFFFFF');
+  const background = abyss ? (dark ? '#0B0B0B' : '#F2F2F7') : (dark ? '#000000' : '#F2F2F7');
+  const surface = abyss ? (dark ? '#191919' : '#FFFFFF') : (dark ? '#1C1C1E' : '#FFFFFF');
   const accentFill = abyss ? '#2B3B79' : '#339CFF';
   return {
     dark,
@@ -17,7 +17,7 @@ export function makeTheme(scheme: ColorSchemeName, palette: TempoPaletteName = '
     groupedBackground: background,
     groupedSurface: surface,
     surface,
-    surfaceElevated: abyss ? (dark ? '#232323' : '#FCFCFC') : (dark ? '#2C2C2E' : '#FFFFFF'),
+    surfaceElevated: abyss ? (dark ? '#232323' : '#FFFFFF') : (dark ? '#2C2C2E' : '#FFFFFF'),
     surfaceMuted: abyss ? (dark ? '#282828' : '#DADADA') : (dark ? '#2C2C2E' : '#E5E5EA'),
     text: abyss ? (dark ? '#E4E4E4' : '#0B0B0B') : (dark ? '#F5F5F5' : '#1A1C1F'),
     secondary: abyss ? (dark ? '#A5A5A5' : '#535353') : (dark ? '#A3A3A3' : '#74777C'),
