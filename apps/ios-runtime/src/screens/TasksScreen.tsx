@@ -8,7 +8,7 @@ import { DatePicker, Host } from '@expo/ui/swift-ui';
 import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
 
 import { NativeSymbol } from '../components/NativeControls';
-import { EmptyState as PageEmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
+import { EmptyState as PageEmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet, chromeTitleStyle } from '../components/Primitives';
 import { formatDate, isChineseLanguage, t, weekdayLabels } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
 import { grouped, radius, type TempoTheme } from '../theme';
@@ -241,12 +241,22 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
     ];
   }, [weekStartsMonday, todayKey]);
 
-  const chromeTitle = searchActive ? undefined : route === 'today' ? dayTitle(selectedDate) : t('tasks.inbox');
+  // On Today the month is the page title, and it opens the calendar.
+  const showMonthTitle = route === 'today' && !searchActive;
 
   return (
     <Screen theme={theme}>
       <View style={styles.flex}>
-        <NativeChromeGap title={chromeTitle} theme={theme} />
+        <NativeChromeGap title={searchActive ? undefined : t('tasks.inbox')} theme={theme}>
+          {showMonthTitle ? <MonthTitle
+            theme={theme}
+            selected={selectedDate}
+            progress={calendar}
+            expanded={calendarExpanded}
+            onToggle={() => setCalendarExpanded(!calendarExpanded)}
+            onSelect={setSelectedDate}
+          /> : null}
+        </NativeChromeGap>
 
         {route === 'today' ? <CalendarStrip
           theme={theme}
@@ -511,6 +521,47 @@ function AIPlanner({ theme, selectedDate, perform, onClose }: {
   </ScrollView>;
 }
 
+/**
+ * The month in the title band: tap it to open or close the calendar. Its
+ * chevron turns with the calendar, following a drag too. VoiceOver users
+ * page months with its actions; everyone else swipes the calendar sideways.
+ */
+function MonthTitle({ theme, selected, progress, expanded, onToggle, onSelect }: {
+  theme: TempoTheme;
+  selected: Date;
+  progress: Animated.Value;
+  expanded: boolean;
+  onToggle: () => void;
+  onSelect: (date: Date) => void;
+}) {
+  const month = formatDate(selected, { year: 'numeric', month: 'long' });
+  const turn = progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
+  return <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={month}
+    accessibilityHint={expanded ? t('tasks.collapseCalendar') : t('tasks.expandCalendar')}
+    accessibilityState={{ expanded }}
+    accessibilityActions={[
+      { name: 'activate' },
+      { name: 'previousMonth', label: t('tasks.previousMonth') },
+      { name: 'nextMonth', label: t('tasks.nextMonth') },
+    ]}
+    onAccessibilityAction={({ nativeEvent }) => {
+      if (nativeEvent.actionName === 'previousMonth') onSelect(shiftMonth(selected, -1));
+      else if (nativeEvent.actionName === 'nextMonth') onSelect(shiftMonth(selected, 1));
+      else onToggle();
+    }}
+    onPress={onToggle}
+    hitSlop={6}
+    style={({ pressed }) => [styles.monthTitleButton, pressed && { opacity: .55 }]}
+  >
+    <Text numberOfLines={1} style={[chromeTitleStyle, { color: theme.text }]}>{month}</Text>
+    <Animated.View style={{ transform: [{ rotate: turn }] }}>
+      <NativeSymbol name="chevron.down" color={theme.secondary} size={11} containerSize={16} />
+    </Animated.View>
+  </Pressable>;
+}
+
 function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpandedChange, mondayFirst, markedDays, showFestivals }: {
   theme: TempoTheme;
   selected: Date;
@@ -526,7 +577,7 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
     () => startOfWeek(new Date(selected.getFullYear(), selected.getMonth(), 1), mondayFirst),
     [selected.getFullYear(), selected.getMonth(), mondayFirst],
   );
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   // Each cell holds the date plus one line for a festival label or task dot.
   const rowHeight = Math.max(44, Math.min(52, Math.floor((windowHeight * .5 - 108) / 6)));
   const expansionDistance = rowHeight * 5;
@@ -541,41 +592,72 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
     const listener = progress.addListener(({ value }) => { liveProgress.current = value; });
     return () => progress.removeListener(listener);
   }, [progress]);
-  const wantsVerticalDrag = (_: unknown, gesture: { dx: number; dy: number }) => Math.abs(gesture.dy) > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.08;
+  // Up and down opens and closes the calendar; sideways pages it, a week at
+  // a time when closed and a month at a time when open.
+  const slide = useRef(new Animated.Value(0)).current;
+  const axis = useRef<'vertical' | 'horizontal'>('vertical');
+  const page = useRef({ selected, expanded, onSelect });
+  page.current = { selected, expanded, onSelect };
+  const wantsDrag = (_: unknown, gesture: { dx: number; dy: number }) => {
+    if (Math.abs(gesture.dy) > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.08) { axis.current = 'vertical'; return true; }
+    if (Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2) { axis.current = 'horizontal'; return true; }
+    return false;
+  };
+  const turnPage = (direction: 1 | -1) => {
+    const { selected: current, expanded: open, onSelect: select } = page.current;
+    const distance = windowWidth * .32;
+    Animated.timing(slide, { toValue: -direction * distance, duration: 90, useNativeDriver: true }).start(() => {
+      select(open ? shiftMonth(current, direction) : addDays(current, direction * 7));
+      slide.setValue(direction * distance);
+      Animated.spring(slide, { toValue: 0, useNativeDriver: true, stiffness: 260, damping: 26, mass: .7 }).start();
+    });
+  };
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: wantsVerticalDrag,
-    onMoveShouldSetPanResponderCapture: wantsVerticalDrag,
+    onMoveShouldSetPanResponder: wantsDrag,
+    onMoveShouldSetPanResponderCapture: wantsDrag,
     onPanResponderGrant: () => {
+      if (axis.current === 'horizontal') {
+        slide.stopAnimation();
+        return;
+      }
       progress.stopAnimation();
       dragStart.current = liveProgress.current;
     },
-    onPanResponderMove: (_, gesture) => progress.setValue(Math.max(0, Math.min(1, dragStart.current + gesture.dy / expansionDistance))),
+    onPanResponderMove: (_, gesture) => {
+      if (axis.current === 'horizontal') slide.setValue(gesture.dx * .45);
+      else progress.setValue(Math.max(0, Math.min(1, dragStart.current + gesture.dy / expansionDistance)));
+    },
     onPanResponderRelease: (_, gesture) => {
+      if (axis.current === 'horizontal') {
+        if (gesture.dx < -48 || gesture.vx < -.35) turnPage(1);
+        else if (gesture.dx > 48 || gesture.vx > .35) turnPage(-1);
+        else Animated.spring(slide, { toValue: 0, useNativeDriver: true, stiffness: 260, damping: 26 }).start();
+        return;
+      }
       const position = Math.max(0, Math.min(1, dragStart.current + gesture.dy / expansionDistance));
       onExpandedChange(gesture.vy > .22 ? true : gesture.vy < -.22 ? false : position >= .5);
     },
     onPanResponderTerminationRequest: () => false,
     onPanResponderTerminate: (_, gesture) => {
+      if (axis.current === 'horizontal') {
+        Animated.spring(slide, { toValue: 0, useNativeDriver: true }).start();
+        return;
+      }
       const position = Math.max(0, Math.min(1, dragStart.current + gesture.dy / expansionDistance));
       onExpandedChange(position >= .5);
     },
-  }), [onExpandedChange, progress, expansionDistance]);
-  const height = progress.interpolate({ inputRange: [0, 1], outputRange: [108 + rowHeight, 108 + rowHeight * 6] });
+  }), [onExpandedChange, progress, expansionDistance, windowWidth]);
+  // Padding, weekday row and handle around the rows of dates.
+  const chrome = 68;
+  const height = progress.interpolate({ inputRange: [0, 1], outputRange: [chrome + rowHeight, chrome + rowHeight * 6] });
   const gridHeight = progress.interpolate({ inputRange: [0, 1], outputRange: [rowHeight, rowHeight * 6] });
   const gridOffset = progress.interpolate({ inputRange: [0, 1], outputRange: [-selectedRow * rowHeight, 0] });
   return (
     <Animated.View {...pan.panHandlers} style={[styles.calendar, { height, backgroundColor: theme.groupedSurface, borderColor: theme.cardBorder }]}>
-      <View style={styles.monthToolbar}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('tasks.previousMonth')} onPress={() => onSelect(shiftMonth(selected, -1))} style={({ pressed }) => [styles.monthButton, pressed && { opacity: .5 }]}><NativeSymbol name="chevron.left" color={theme.secondary} size={14} containerSize={28} /></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={expanded ? t('tasks.collapseCalendar') : t('tasks.expandCalendar')} accessibilityState={{ expanded }} onPress={() => onExpandedChange(!expanded)} style={styles.monthTitleButton}>
-          <Text style={[styles.monthTitle, { color: theme.text }]}>{formatDate(selected, { year: 'numeric', month: 'long' })}</Text>
-          <NativeSymbol name={expanded ? 'chevron.up' : 'chevron.down'} color={theme.tertiary} size={10} containerSize={18} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('tasks.nextMonth')} onPress={() => onSelect(shiftMonth(selected, 1))} style={({ pressed }) => [styles.monthButton, pressed && { opacity: .5 }]}><NativeSymbol name="chevron.right" color={theme.secondary} size={14} containerSize={28} /></Pressable>
-      </View>
       <View style={styles.weekdayRow}>{weekdayLabels(mondayFirst).map((day, index) => <Text key={`${day}-${index}`} style={[styles.weekday, { color: theme.secondary }]}>{day}</Text>)}</View>
       <Animated.View style={[styles.calendarGridViewport, { height: gridHeight }]}>
+        <Animated.View style={{ transform: [{ translateX: slide }] }}>
         <Animated.View style={{ transform: [{ translateY: gridOffset }] }}>
           {[0, 1, 2, 3, 4, 5].map((row) => <View key={row} style={[styles.weekRow, { height: rowHeight }]}>{days.slice(row * 7, row * 7 + 7).map((date) => {
             const key = dayKey(date);
@@ -591,6 +673,7 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
               onPress={() => onSelect(date)}
             />;
           })}</View>)}
+        </Animated.View>
         </Animated.View>
       </Animated.View>
       <View
@@ -841,17 +924,13 @@ function relativeDayLabel(date: Date) {
   return offset === 0 ? t('tasks.today') : offset === 1 ? t('tasks.tomorrow') : offset === -1 ? t('tasks.yesterday') : undefined;
 }
 /** Chrome title: one date meaning only, with the month left to the list header. */
-function dayTitle(date: Date) { return relativeDayLabel(date) ?? formatDate(date, { weekday: 'long' }); }
 function fullDate(date: Date) { return formatDate(date, { month: 'long', day: 'numeric', weekday: 'long' }); }
 function shortDate(date: Date) { return formatDate(date, { month: 'numeric', day: 'numeric' }); }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   calendar: { overflow: 'hidden', marginTop: 12, marginHorizontal: grouped.inset, paddingHorizontal: 10, paddingVertical: 8, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth },
-  monthToolbar: { height: 40, flexDirection: 'row', alignItems: 'center', marginBottom: 0 },
-  monthButton: { width: 44, height: 40, alignItems: 'center', justifyContent: 'center' },
-  monthTitleButton: { flex: 1, minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  monthTitle: { fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  monthTitleButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 6 },
   weekdayRow: { height: 28, flexDirection: 'row', alignItems: 'center' },
   weekday: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '500' },
   calendarGridViewport: { overflow: 'hidden' },

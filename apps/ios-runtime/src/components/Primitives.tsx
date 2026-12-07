@@ -21,10 +21,10 @@ export function Screen({ children, theme, scroll = false, backgroundColor }: Pro
 // 64pt centers the title 32pt below the safe area, where the system bar on
 // the settings pages centers its own, and where the native buttons sit
 // (48pt at 8pt before shell 1.0.1, 44pt at 10pt after).
-export function NativeChromeGap({ title, theme }: { title?: string; theme?: TempoTheme } = {}) {
+export function NativeChromeGap({ title, theme, children }: { title?: string; theme?: TempoTheme; children?: ReactNode } = {}) {
   return (
     <View style={styles.chromeGap}>
-      {title && theme ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.chromeTitle, { color: theme.text }]}>{title}</Text> : null}
+      {children ?? (title && theme ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.chromeTitle, { color: theme.text }]}>{title}</Text> : null)}
     </View>
   );
 }
@@ -160,3 +160,6 @@ const styles = StyleSheet.create({
   emptyMessage: { fontSize: 17, lineHeight: 22, marginTop: 6, textAlign: 'center', maxWidth: 320 },
   pressed: { opacity: .62 },
 });
+
+/** The type of a page title in the chrome band, for titles built by the page. */
+export const chromeTitleStyle = styles.chromeTitle;
