@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Host, Image, Picker, Text } from '@expo/ui/swift-ui';
-import { frame, pickerStyle, tag } from '@expo/ui/swift-ui/modifiers';
+import { frame, labelsHidden, pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
 
 import { t } from '../i18n';
 
@@ -16,6 +16,55 @@ export function NativeSymbol({ name, color, size = 25, containerSize = 40 }: {
   return (
     <Host style={{ width: containerSize, height: containerSize }} useViewportSizeMeasurement>
       <Image systemName={name} size={size} color={color} />
+    </Host>
+  );
+}
+
+/**
+ * The system's pop-up button: the current value with up-and-down chevrons,
+ * opening a menu of the choices with a checkmark on the chosen one.
+ */
+export function NativeMenuPicker<T extends string | number>({ value, options, label, title, color, onChange }: {
+  value: T;
+  options: readonly T[];
+  label: (option: T) => string;
+  /** What is being chosen, for VoiceOver. */
+  title: string;
+  color: string;
+  onChange: (value: T) => unknown;
+}) {
+  const [selection, setSelection] = useState(value);
+  const pending = useRef<T | undefined>(undefined);
+
+  useEffect(() => {
+    if (pending.current !== undefined) {
+      if (pending.current === value) pending.current = undefined;
+      else return;
+    }
+    setSelection(value);
+  }, [value]);
+
+  return (
+    <Host matchContents>
+      <Picker<T>
+        label={title}
+        selection={selection}
+        onSelectionChange={(next) => {
+          if (!options.includes(next)) return;
+          pending.current = next;
+          setSelection(next);
+          const result = onChange(next);
+          if (result && typeof (result as Promise<unknown>).catch === 'function') {
+            void (result as Promise<unknown>).catch(() => {
+              pending.current = undefined;
+              setSelection(value);
+            });
+          }
+        }}
+        modifiers={[pickerStyle('menu'), labelsHidden(), tint(color)]}
+      >
+        {options.map((option) => <Text key={String(option)} modifiers={[tag(option)]}>{label(option)}</Text>)}
+      </Picker>
     </Host>
   );
 }

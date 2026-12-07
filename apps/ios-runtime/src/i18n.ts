@@ -275,7 +275,7 @@ const zhCN = {
   'dev.note': '此进度来自系统 OTA 状态，不是模拟动画。下载完成后请彻底关闭并重新打开应用；这里不会显示或导出同步密钥、AI 密钥及其他敏感信息。',
 } as const;
 
-type TranslationKey = keyof typeof zhCN;
+export type TranslationKey = keyof typeof zhCN;
 type TranslationVariables = Record<string, string | number>;
 
 const en: Record<TranslationKey, string> = {
