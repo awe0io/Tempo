@@ -53,7 +53,7 @@ export function SettingsScreen({ theme, snapshot, perform }: { theme: TempoTheme
       animationMatchesGesture: true,
       animation: 'slide_from_right',
     }}>
-      <Stack.Screen name="home" options={{ title: t('settings.title'), headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: theme.text, fontSize: 34, fontWeight: '700' }, headerTransparent: false }}>
+      <Stack.Screen name="home" options={{ title: t('settings.title'), headerTransparent: false }}>
         {({ navigation }) => <SettingsHome theme={theme} snapshot={snapshot} openPage={(page) => { setMessage(''); navigation.navigate('detail', { page }); }} />}
       </Stack.Screen>
       <Stack.Screen name="detail" options={({ route }) => ({ title: pageTitle(route.params.page) })}>
