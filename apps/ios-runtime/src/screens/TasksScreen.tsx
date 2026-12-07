@@ -24,7 +24,7 @@ type Props = {
   perform: Perform;
 };
 
-type SectionKey = 'overdue' | 'main';
+type SectionKey = 'main' | 'overdue' | 'completed';
 type TaskSection = { key: SectionKey; title: string; data: TempoTask[] };
 
 type AIPlanSuggestion = { title: string; dayOffset: number };
@@ -95,11 +95,15 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
     const matches = (task: TempoTask) => !normalizedQuery || `${task.title} ${task.notes}`.toLowerCase().includes(normalizedQuery);
     const order = (a: TempoTask, b: TempoTask) => compareTasks(a, b, holding);
     const live = tasks.filter((task) => task.status !== 'cancelled');
-    const main = live
+    const shown = live
       .filter((task) => route === 'inbox' ? !task.startAt : isOnDay(task, selectedDate))
       .filter((task) => showCompleted || task.status !== 'completed' || holding.has(task.id))
       .filter(matches)
       .sort(order);
+    // A task just ticked off holds its place for a moment before it goes.
+    const isDone = (task: TempoTask) => task.status === 'completed' && !holding.has(task.id);
+    const main = shown.filter((task) => !isDone(task));
+    const completed = shown.filter(isDone);
     // Unfinished work from earlier days would otherwise vanish: it has a date,
     // so it is not in the inbox, and that date is no longer today.
     const todayStart = startOfDay(new Date());
@@ -110,9 +114,12 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
         .sort(order)
       : [];
     const mainTitle = route === 'today' ? fullDate(selectedDate) : normalizedQuery ? t('tasks.searchResults') : t('tasks.unorganized');
+    // What's left to do first; work carried over from earlier days and what's
+    // already done follow it.
     const result: TaskSection[] = [
-      { key: 'overdue', title: t('tasks.overdue'), data: overdue },
       { key: 'main', title: mainTitle, data: main },
+      { key: 'overdue', title: t('tasks.overdue'), data: overdue },
+      { key: 'completed', title: t('tasks.completed'), data: completed },
     ];
     return result.filter((section) => section.data.length > 0);
   }, [tasks, route, selectedDate, showCompleted, holding, normalizedQuery, viewingToday, todayKey]);
@@ -198,7 +205,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
   // Moving changes only the start date, so a task whose deadline falls on the
   // selected day stays in this section and its swiped row must slide back.
   function staysAfterMove(task: TempoTask, section: SectionKey) {
-    return route === 'today' && section === 'main' && sameDay(task.deadlineAt, selectedDate);
+    return route === 'today' && section !== 'overdue' && sameDay(task.deadlineAt, selectedDate);
   }
 
   function moveSwiped(task: TempoTask, section: SectionKey, closeRow: () => void) {
@@ -281,7 +288,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             renderSectionHeader={({ section }) => (
-              <View style={[styles.groupHeader, section.key === 'main' && sections.length > 1 && styles.groupHeaderSpaced]}>
+              <View style={[styles.groupHeader, section.key !== sections[0]?.key && styles.groupHeaderSpaced]}>
                 <Text style={[styles.groupTitle, { color: section.key === 'overdue' ? theme.danger : theme.text }]}>{section.title}</Text>
                 <Text style={[styles.groupCount, { color: theme.secondary }]}>{section.data.length}</Text>
               </View>
