@@ -93,11 +93,11 @@ struct TempoRuntimeScreen: View {
   }
 }
 
-// iOS navigation bar geometry: 44pt glass buttons on the 16pt margin that
-// the page titles and grouped cards also use. 6pt from the safe area puts
-// their center 28pt down, the middle of the 56pt band the runtime keeps
-// clear (NativeChromeGap), so inline titles and the timer's segmented
-// control line up with them and large titles get room below.
+// iOS 26 navigation bar geometry, measured on the system bar of the settings
+// pages: 44pt glass buttons on the 16pt margin, centered 32pt below the safe
+// area. 10pt from the safe area puts ours on that line, the middle of the
+// 64pt band the runtime keeps clear (NativeChromeGap), so titles, the
+// timer's segmented control and the system headers all share one height.
 private let chromeButtonSize: CGFloat = 44
 
 private struct TempoRuntimeChrome: View {
@@ -159,7 +159,7 @@ private struct TempoRuntimeChrome: View {
         }
       }
       .padding(.horizontal, 16)
-      .padding(.top, 6)
+      .padding(.top, 10)
       .opacity(chromeVisibility)
       .allowsHitTesting(chromeVisibility > 0.98 && selection != .tools)
       .accessibilityHidden(chromeVisibility < 0.98 || selection == .tools)
