@@ -78,7 +78,9 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
     const byID = new Map(articles.map((item) => [item.id, item]));
     const ids = visibleIDs.filter((id) => {
       const item = byID.get(id);
-      return item && !item.isRead && !item.aiSummary && !requestedSummaries.current.has(id);
+      // A title-only entry has nothing to summarize, and the sync server
+      // rejects it, which would end the host's batch before the rest.
+      return item && !item.isRead && !item.aiSummary && !!stripHTML(item.summary) && !requestedSummaries.current.has(id);
     }).slice(0, LIST_SUMMARY_BATCH);
     if (!ids.length) return;
     for (const id of ids) requestedSummaries.current.add(id);

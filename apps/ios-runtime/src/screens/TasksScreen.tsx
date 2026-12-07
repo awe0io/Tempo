@@ -70,6 +70,9 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   const notesInput = useRef<TextInput>(null);
   // Bumped whenever the composer opens, so a slow AI reply can't fill in a different draft.
   const composerSession = useRef(0);
+  // The title as typed right now, for checking a reply against after the await.
+  const latestTitle = useRef(draftTitle);
+  latestTitle.current = draftTitle;
   const calendar = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -173,8 +176,8 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
     setParseNote(undefined);
     try {
       const parsed = await tempoNative.perform('ai.parseTask', { text }, { timeoutMs: 60_000 }) as AIParsedTask;
-      // The sheet was closed or reopened for something else in the meantime.
-      if (token !== composerSession.current) return;
+      // The sheet was closed or reopened, or the sentence was rewritten, in the meantime.
+      if (token !== composerSession.current || latestTitle.current.trim() !== text) return;
       const title = parsed.title?.trim();
       if (title) setDraftTitle(title);
       if (typeof parsed.dayOffset === 'number') setDraftDate(addDays(startOfDay(new Date()), parsed.dayOffset));
