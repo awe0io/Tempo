@@ -17,9 +17,10 @@ export function Screen({ children, theme, scroll = false, backgroundColor }: Pro
 
 // `large` puts a left-aligned 34pt title under the glass buttons, as root
 // pages do in iOS (Settings, Music Library); pushed pages stay inline. The
-// native buttons are 48pt tall and sit 8pt below the safe area, so they fill
-// the whole 56pt chrome gap: the large title needs its own clearance below
-// them, which also lines it up with the native large title on Settings.
+// native glass buttons are centered in the 56pt chrome gap (44pt from shell
+// 1.0.1, 48pt before, which filled it). The large title starts 11pt below
+// the gap, clear of either, and level with the native large title on
+// Settings.
 export function NativeChromeGap({ title, theme, large = false }: { title?: string; theme?: TempoTheme; large?: boolean } = {}) {
   if (large) {
     return (
