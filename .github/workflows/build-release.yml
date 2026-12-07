@@ -337,9 +337,12 @@ jobs:
           cache: npm
           cache-dependency-path: apps/ios-runtime/package-lock.json
       # The runtime package takes about 25 minutes to build and depends only on
-      # apps/ios-runtime, the app version baked into it and the Xcode that
-      # builds it, so an identical one is reused: a retried release, or a pull
-      # request that changes only the native app. Caches made on main are
+      # apps/ios-runtime and the Xcode that builds it, so an identical one is
+      # reused: a retried release, a release or pull request that changes only
+      # the native app. The app version is left out of the key on purpose: it
+      # lands only in the Expo config inside the package, which nothing reads
+      # (the app shows the native shell's CFBundleShortVersionString, and the
+      # runtime only reads Updates.runtimeVersion). Caches made on main are
       # readable by every branch; caches made by a pull request stay in it.
       - name: Runtime package cache key
         id: runtime-key
@@ -347,7 +350,7 @@ jobs:
         run: |
           set -euo pipefail
           xcode="$(xcodebuild -version | tr '\n' ' ' | tr -cs 'A-Za-z0-9.' '-')"
-          echo "key=tempo-runtime-v1-${xcode}-${TEMPO_APP_VERSION}-${{ hashFiles('apps/ios-runtime/**', '!apps/ios-runtime/tests/**', '!apps/ios-runtime/**/*.md') }}" >> "$GITHUB_OUTPUT"
+          echo "key=tempo-runtime-v2-${xcode}-${{ hashFiles('apps/ios-runtime/**', '!apps/ios-runtime/tests/**', '!apps/ios-runtime/**/*.md') }}" >> "$GITHUB_OUTPUT"
       - name: Restore runtime package
         id: runtime-cache
         uses: actions/cache@v6
