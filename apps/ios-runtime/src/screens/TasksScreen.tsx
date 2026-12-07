@@ -543,11 +543,11 @@ function MonthTitle({ theme, selected, progress, expanded, onToggle, onSelect }:
   onSelect: (date: Date) => void;
 }) {
   // Folded, the title names the chosen day: today, yesterday and tomorrow by
-  // name, any other day by its date. Open, it names the month being shown.
+  // name, any other day by its date and weekday. Open, the month being shown.
   const relative = expanded ? undefined : relativeDayLabel(selected);
   const label = expanded
     ? formatDate(selected, { year: 'numeric', month: 'long' })
-    : relative ?? formatDate(selected, { month: 'long', day: 'numeric' });
+    : relative ?? formatDate(selected, { month: 'long', day: 'numeric', weekday: 'short' });
   const spoken = relative ? `${relative}, ${fullDate(selected)}` : label;
   const turn = progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
   return <Pressable
