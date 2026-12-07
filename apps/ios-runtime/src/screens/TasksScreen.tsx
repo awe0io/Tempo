@@ -68,6 +68,8 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   const [holding, setHolding] = useState<ReadonlySet<string>>(() => new Set());
   const holdTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const notesInput = useRef<TextInput>(null);
+  // Bumped whenever the composer opens, so a slow AI reply can't fill in a different draft.
+  const composerSession = useRef(0);
   const calendar = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -157,6 +159,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
       : route === 'today' ? startOfDay(selectedDate) : null);
     setDraftPriority(task?.priority ?? null);
     setParseNote(undefined);
+    composerSession.current += 1;
     setComposerVisible(true);
   }
 
@@ -165,10 +168,13 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   async function parseDraft() {
     const text = draftTitle.trim();
     if (!text || parsing) return;
+    const token = composerSession.current;
     setParsing(true);
     setParseNote(undefined);
     try {
-      const parsed = await tempoNative.perform('ai.parseTask', { text }) as AIParsedTask;
+      const parsed = await tempoNative.perform('ai.parseTask', { text }, { timeoutMs: 60_000 }) as AIParsedTask;
+      // The sheet was closed or reopened for something else in the meantime.
+      if (token !== composerSession.current) return;
       const title = parsed.title?.trim();
       if (title) setDraftTitle(title);
       if (typeof parsed.dayOffset === 'number') setDraftDate(addDays(startOfDay(new Date()), parsed.dayOffset));
@@ -177,6 +183,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
       if (notes && !draftNotes.trim()) setDraftNotes(notes);
       setParseNote({ text: t('tasks.aiParsed'), failed: false });
     } catch (reason) {
+      if (token !== composerSession.current) return;
       const message = reason instanceof Error && reason.message ? reason.message : t('tasks.aiParseFailed');
       setParseNote({ text: message, failed: true });
     } finally {
@@ -508,7 +515,7 @@ function DailyBrief({ theme, day }: { theme: TempoTheme; day: string }) {
     setLoading(true);
     setFailed(false);
     try {
-      const brief = await tempoNative.perform('ai.brief', { force }) as AIBrief;
+      const brief = await tempoNative.perform('ai.brief', { force }, { timeoutMs: 90_000 }) as AIBrief;
       if (request !== latest.current) return;
       const next = brief.text?.trim() ?? '';
       setText(next);
@@ -547,7 +554,7 @@ function DailyBrief({ theme, day }: { theme: TempoTheme; day: string }) {
         ? <Text style={[styles.briefText, { color: theme.secondary }]}>{t('tasks.briefLoading')}</Text>
         : <View style={styles.briefFailure}>
           <Text style={[styles.briefText, styles.briefFailureText, { color: theme.secondary }]}>{t('tasks.briefFailed')}</Text>
-          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { void load(true); }}><Text style={[styles.briefRetry, { color: theme.accent }]}>{t('tasks.briefRetry')}</Text></Pressable>
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { void load(false); }}><Text style={[styles.briefRetry, { color: theme.accent }]}>{t('tasks.briefRetry')}</Text></Pressable>
         </View>}
   </View>;
 }

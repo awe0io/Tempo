@@ -84,7 +84,8 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
     for (const id of ids) requestedSummaries.current.add(id);
     setSummarizing(true);
     // Each summary arrives with a snapshot; failures just leave the feed's own text.
-    tempoNative.perform('rss.listSummaries', { ids }).catch(() => undefined).finally(() => setSummarizing(false));
+    // The host writes them one after another, so a full batch can take a while.
+    tempoNative.perform('rss.listSummaries', { ids }, { timeoutMs: 240_000 }).catch(() => undefined).finally(() => setSummarizing(false));
   }, [listSummaries, summarizing, visibleIDs, articles]);
 
   function selectScope(next: Scope) {
