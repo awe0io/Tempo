@@ -9,6 +9,10 @@ enum TempoPreferenceKey {
   static let weekStartsMonday = "qingxu.calendar.weekStartsMonday"
   static let showFestivals = "qingxu.calendar.showFestivals"
   static let showTaskIndicators = "qingxu.calendar.showTaskIndicators"
+  static let aiDailyBrief = "qingxu.ai.dailyBrief"
+  static let aiRSSListSummary = "qingxu.ai.rssListSummary"
+  /// Today's brief, kept for the day: {"day": "2026-12-07", "text": "…"}.
+  static let aiBriefCache = "qingxu.ai.briefCache"
 }
 
 enum TempoModuleOrder {

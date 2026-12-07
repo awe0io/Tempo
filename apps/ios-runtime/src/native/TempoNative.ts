@@ -49,13 +49,16 @@ Brownfield.addMessageListener((message: NativeMessage) => {
   }
 });
 
-function request<T>(message: Record<string, unknown>): Promise<T> {
+// Most actions answer at once; model calls pass a longer limit of their own.
+const DEFAULT_TIMEOUT_MS = 15_000;
+
+function request<T>(message: Record<string, unknown>, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
   const requestId = `tempo-${Date.now()}-${nextRequestSequence++}`;
   return new Promise<T>((resolve, reject) => {
     const timeout = setTimeout(() => {
       pendingRequests.delete(requestId);
       reject(new Error(t('error.nativeTimeout')));
-    }, 15_000);
+    }, timeoutMs);
     pendingRequests.set(requestId, {
       resolve: resolve as (value: unknown) => void,
       reject,
@@ -88,8 +91,8 @@ export const tempoNative = {
     return request<TempoSnapshot>({ type: 'tempo.bootstrap' });
   },
 
-  perform(action: string, payload: Record<string, unknown> = {}) {
-    return request<unknown>({ type: 'tempo.perform', action, payload });
+  perform(action: string, payload: Record<string, unknown> = {}, options: { timeoutMs?: number } = {}) {
+    return request<unknown>({ type: 'tempo.perform', action, payload }, options.timeoutMs);
   },
 
   subscribe(listener: (snapshot: TempoSnapshot) => void) {

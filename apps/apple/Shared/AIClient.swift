@@ -11,16 +11,33 @@ struct TempoAITaskPlan: Codable, Hashable {
   var suggestions: [TempoAISuggestion]
 }
 
+/// A task read out of one sentence: "明天下午三点和老王开会，挺急的".
+struct TempoAIParsedTask: Codable, Hashable {
+  var title: String
+  var dayOffset: Int?
+  var priority: String?
+  var notes: String?
+}
+
+/// A task as the daily brief sees it.
+struct TempoAIBriefTask: Hashable {
+  enum Status: String { case open, overdue, completed }
+  var title: String
+  var status: Status
+}
+
 enum TempoAIError: LocalizedError {
   case unavailable
   case invalidResponse
   case server(String)
+  case serverOutdated
 
   var errorDescription: String? {
     switch self {
-    case .unavailable: "请先在设置中完成 AI 助手配置。"
-    case .invalidResponse: "AI 返回的内容无法识别。"
+    case .unavailable: TempoL10n.string("请先在设置中完成 AI 助手配置。")
+    case .invalidResponse: TempoL10n.string("AI 返回的内容无法识别。")
     case .server(let message): message
+    case .serverOutdated: TempoL10n.string("同步服务器版本较旧，更新后才能使用这项 AI 功能。")
     }
   }
 }
@@ -41,6 +58,89 @@ struct TempoAIClient {
       prompt: aiSettings.summaryPrompt
     )
     return try await perform(body, settings: settings, aiSettings: aiSettings).text
+  }
+
+  /// One or two sentences for the article list, shorter than the reader's
+  /// summary. Uses the summary mode with its own instruction, which every
+  /// sync server already understands.
+  func listSummary(
+    title: String,
+    content: String,
+    settings: SyncSettings,
+    aiSettings: AISettings
+  ) async throws -> String {
+    let body = AIRequest(
+      mode: "rss_summary",
+      title: title,
+      content: String(content.prefix(8_000)),
+      goal: nil,
+      tasks: nil,
+      prompt: "用一句话、不超过 50 个汉字概括这篇文章最重要的信息。不要以「本文」「这篇文章」开头，不要换行。"
+    )
+    return try await perform(body, settings: settings, aiSettings: aiSettings).text
+      .replacingOccurrences(of: "\n", with: " ")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  func parseTask(
+    text: String,
+    settings: SyncSettings,
+    aiSettings: AISettings
+  ) async throws -> TempoAIParsedTask {
+    let sentence = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !sentence.isEmpty else { throw TempoAIError.invalidResponse }
+    let body = AIRequest(
+      mode: "task_parse",
+      title: nil,
+      content: String(sentence.prefix(500)),
+      goal: nil,
+      tasks: nil,
+      prompt: nil,
+      today: Self.today()
+    )
+    let raw = Self.unfenced(try await perform(body, settings: settings, aiSettings: aiSettings).text)
+    guard let data = raw.data(using: .utf8),
+          var task = try? JSONDecoder().decode(TempoAIParsedTask.self, from: data)
+    else { throw TempoAIError.invalidResponse }
+    task.title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    if task.title.isEmpty { task.title = sentence }
+    task.dayOffset = task.dayOffset.map { min(max($0, 0), 365) }
+    if task.priority != "high" { task.priority = nil }
+    task.notes = task.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+    return task
+  }
+
+  func brief(
+    tasks: [TempoAIBriefTask],
+    settings: SyncSettings,
+    aiSettings: AISettings
+  ) async throws -> String {
+    let body = AIRequest(
+      mode: "daily_brief",
+      title: nil,
+      content: nil,
+      goal: nil,
+      tasks: tasks.prefix(200).map { AITaskInput(title: $0.title, scheduledAt: nil, status: $0.status.rawValue) },
+      prompt: nil,
+      today: Self.today()
+    )
+    return try await perform(body, settings: settings, aiSettings: aiSettings).text
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// The device's date, e.g. "2026-12-07 星期一", so "tomorrow" is the user's.
+  static func today(_ date: Date = Date()) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "zh_Hans")
+    formatter.dateFormat = "yyyy-MM-dd EEEE"
+    return formatter.string(from: date)
+  }
+
+  private static func unfenced(_ text: String) -> String {
+    text
+      .replacingOccurrences(of: "```json", with: "")
+      .replacingOccurrences(of: "```", with: "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   func translate(
@@ -161,6 +261,8 @@ struct TempoAIClient {
     guard let http = response as? HTTPURLResponse else { throw TempoAIError.invalidResponse }
     guard 200..<300 ~= http.statusCode else {
       if http.statusCode == 503 { throw TempoAIError.unavailable }
+      // A server from before these modes rejects them, or the field they add.
+      if http.statusCode == 400, AIRequest.newerModes.contains(body.mode) { throw TempoAIError.serverOutdated }
       throw TempoAIError.server(serverMessage(from: data))
     }
     guard let result = try? JSONDecoder().decode(AIResponse.self, from: data) else {
@@ -214,15 +316,25 @@ struct TempoAIClient {
 }
 
 private struct AIRequest: Encodable {
+  /// Modes a sync server only knows from v1.0.3 on.
+  static let newerModes: Set<String> = ["task_parse", "daily_brief"]
+
   var mode: String
   var title: String?
   var content: String?
   var goal: String?
   var tasks: [AITaskInput]?
   var prompt: String?
+  /// Left out of the JSON when nil, so older servers never see the field.
+  var today: String? = nil
 
+  // task_parse and daily_brief match services/sync/internal/httpapi/ai.go.
   var systemPrompt: String {
     switch mode {
+    case "task_parse":
+      return "你把一句话整理成一条待办。只输出合法 JSON，不要 Markdown，不要解释。"
+    case "daily_brief":
+      return "你是克制的中文日程助手。只根据给出的任务说话，不编造任务。输出纯文本，不用 Markdown。"
     case "task_plan":
       return "你是简洁的中文任务规划助手。只输出合法 JSON，不要 Markdown。"
     case "rss_translation":
@@ -234,6 +346,26 @@ private struct AIRequest: Encodable {
 
   var userPrompt: String {
     switch mode {
+    case "task_parse":
+      return """
+      今天是 \(today ?? TempoAIClient.today())。
+      用户输入：\(content ?? "")
+
+      严格返回 {"title":"简洁的任务名","dayOffset":null,"priority":null,"notes":""}。
+      - title：去掉日期和语气词，保留时间点、人和事，如「15:00 和老王开会」。
+      - dayOffset：提到日期时为距今天的天数（今天 0，明天 1，下周一按今天推算），没提到为 null，范围 0 到 365。
+      - priority：提到紧急、重要、尽快时为 "high"，否则 null。
+      - notes：放不进标题的补充信息，没有就为空字符串。
+      """
+    case "daily_brief":
+      let labels = ["overdue": "已逾期", "completed": "已完成"]
+      let list = (tasks ?? []).map { "- [\(labels[$0.status ?? ""] ?? "待办")] \($0.title)" }.joined(separator: "\n")
+      return """
+      今天是 \(today ?? TempoAIClient.today())。今天的任务：
+      \(list.isEmpty ? "（今天没有任务）" : list)
+
+      用两句话、不超过 90 个汉字写今日简报：先说今天的整体情况（几件待办、有没有逾期），再建议先做哪一件以及原因。没有任务时给一句轻松的建议。
+      """
     case "task_plan":
       let existing = (tasks ?? []).map { task in
         task.scheduledAt.map { "- \(task.title)（\($0)）" } ?? "- \(task.title)"
@@ -288,6 +420,7 @@ private extension Array where Element == String {
 private struct AITaskInput: Encodable {
   var title: String
   var scheduledAt: String?
+  var status: String? = nil
 }
 
 private struct AIResponse: Decodable {

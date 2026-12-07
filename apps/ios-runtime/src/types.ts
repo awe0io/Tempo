@@ -65,6 +65,8 @@ export type RSSArticle = {
   isStarred: boolean;
   readingProgress: number;
   content?: string | null;
+  /** A one-line AI summary made for the list, when the device has one. */
+  aiSummary?: string | null;
 };
 
 export type TempoSnapshot = {
@@ -114,6 +116,8 @@ export type TempoSnapshot = {
     showFestivals: boolean;
     showTaskIndicators: boolean;
     moduleOrder: string;
+    aiDailyBrief?: boolean;
+    aiRSSListSummary?: boolean;
   };
   app?: {
     version: string;

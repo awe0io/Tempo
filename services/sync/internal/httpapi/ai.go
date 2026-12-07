@@ -27,11 +27,16 @@ type aiInput struct {
 	Goal    string   `json:"goal,omitempty"`
 	Tasks   []aiTask `json:"tasks,omitempty"`
 	Prompt  string   `json:"prompt,omitempty"`
+	// The device's own date, e.g. "2026-12-07 星期一": the server's clock may
+	// sit in another time zone, and "tomorrow" means the user's tomorrow.
+	Today string `json:"today,omitempty"`
 }
 
 type aiTask struct {
 	Title       string `json:"title"`
 	ScheduledAt string `json:"scheduledAt,omitempty"`
+	// "open", "overdue" or "completed", for the daily brief.
+	Status string `json:"status,omitempty"`
 }
 
 type chatCompletionRequest struct {
@@ -145,9 +150,60 @@ func buildAIPrompt(input aiInput) (string, string, error) {
 		}
 		return "你是专业翻译器。把输入 JSON 字符串数组逐项翻译成自然、准确的简体中文。保持数组数量和顺序完全一致，只输出合法 JSON 数组，不要解释，不要 Markdown。",
 			fmt.Sprintf("待翻译 JSON 数组：\n%s", content), nil
+	case "task_parse":
+		text := strings.TrimSpace(input.Content)
+		if text == "" {
+			return "", "", errors.New("content is required")
+		}
+		if len([]rune(text)) > 500 {
+			return "", "", errors.New("content must be at most 500 characters")
+		}
+		return taskParseSystemPrompt, taskParsePrompt(text, aiToday(input.Today)), nil
+	case "daily_brief":
+		if len(input.Tasks) > 200 {
+			return "", "", errors.New("at most 200 tasks are allowed")
+		}
+		return dailyBriefSystemPrompt, dailyBriefPrompt(input.Tasks, aiToday(input.Today)), nil
 	default:
 		return "", "", errors.New("unsupported mode")
 	}
+}
+
+// The app builds the same two prompts for providers it calls directly; keep
+// them in step with AIClient.swift.
+const taskParseSystemPrompt = "你把一句话整理成一条待办。只输出合法 JSON，不要 Markdown，不要解释。"
+const dailyBriefSystemPrompt = "你是克制的中文日程助手。只根据给出的任务说话，不编造任务。输出纯文本，不用 Markdown。"
+
+func taskParsePrompt(text, today string) string {
+	return fmt.Sprintf("今天是 %s。\n用户输入：%s\n\n严格返回 {\"title\":\"简洁的任务名\",\"dayOffset\":null,\"priority\":null,\"notes\":\"\"}。\n- title：去掉日期和语气词，保留时间点、人和事，如「15:00 和老王开会」。\n- dayOffset：提到日期时为距今天的天数（今天 0，明天 1，下周一按今天推算），没提到为 null，范围 0 到 365。\n- priority：提到紧急、重要、尽快时为 \"high\"，否则 null。\n- notes：放不进标题的补充信息，没有就为空字符串。", today, text)
+}
+
+func dailyBriefPrompt(tasks []aiTask, today string) string {
+	var lines []string
+	for _, task := range tasks {
+		title := strings.TrimSpace(task.Title)
+		if title == "" {
+			continue
+		}
+		status := map[string]string{"overdue": "已逾期", "completed": "已完成"}[task.Status]
+		if status == "" {
+			status = "待办"
+		}
+		lines = append(lines, fmt.Sprintf("- [%s] %s", status, title))
+	}
+	list := strings.Join(lines, "\n")
+	if list == "" {
+		list = "（今天没有任务）"
+	}
+	return fmt.Sprintf("今天是 %s。今天的任务：\n%s\n\n用两句话、不超过 90 个汉字写今日简报：先说今天的整体情况（几件待办、有没有逾期），再建议先做哪一件以及原因。没有任务时给一句轻松的建议。", today, list)
+}
+
+func aiToday(value string) string {
+	today := strings.TrimSpace(value)
+	if today == "" || len([]rune(today)) > 40 {
+		return time.Now().Format("2006-01-02")
+	}
+	return today
 }
 
 func (a *aiService) complete(request *http.Request, system, prompt string) (string, error) {

@@ -35,7 +35,7 @@
 | `GET` | `/v1/ping` | 是 | 测试地址和密钥，不读写数据 |
 | `POST` | `/v1/sync` | 是 | 合并并返回任务、番茄钟与 RSS 状态 |
 | `GET` | `/v1/changes?since=<revision>` | 是 | 等待修订号变化，最长 25 秒 |
-| `POST` | `/v1/ai` | 是 | 可选 RSS 摘要、翻译和任务规划代理 |
+| `POST` | `/v1/ai` | 是 | 可选 RSS 摘要、翻译、任务规划、一句话添加任务和今日简报代理 |
 | `POST` | `/v1/pairing/create` | 是，且仅本机 | 服务器终端生成一次性邀请 |
 | `POST` | `/v1/pairing/redeem` | 临时配对码 | 兑换设备连接凭据，不修改同步数据 |
 
@@ -249,6 +249,33 @@ Content-Type: application/json
 ```
 
 最多提交 200 个任务。模型被要求返回不超过 6 个、未来 0–14 天内的简洁建议。
+
+### 一句话添加任务
+
+```json
+{
+  "mode": "task_parse",
+  "content": "明天下午三点和老王开会，挺急的",
+  "today": "2026-12-07 星期一"
+}
+```
+
+`content` 最多 500 字。`today` 是设备本地日期，用来理解「明天」「下周一」；为空时用服务器日期。模型返回 JSON 文本：`{"title":"15:00 和老王开会","dayOffset":1,"priority":"high","notes":""}`，`dayOffset` 和 `priority` 可为 `null`。
+
+### 今日简报
+
+```json
+{
+  "mode": "daily_brief",
+  "today": "2026-12-07 星期一",
+  "tasks": [
+    {"title": "交房租", "status": "overdue"},
+    {"title": "写周报", "status": "open"}
+  ]
+}
+```
+
+`status` 为 `open`、`overdue` 或 `completed`，最多 200 个任务。模型返回两句、不超过 90 个汉字的纯文本简报。
 
 AI 成功响应统一为：
 

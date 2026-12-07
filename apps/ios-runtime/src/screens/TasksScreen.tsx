@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated, Keyboard, LayoutAnimation, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
+  ActivityIndicator, Animated, Keyboard, LayoutAnimation, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SwipeListView } from 'react-native-swipe-list-view';
@@ -20,6 +20,8 @@ type Props = {
   route: 'inbox' | 'today'; theme: TempoTheme; tasks: TempoTask[];
   preferences?: TempoSnapshot['preferences'];
   capabilities: string[];
+  /** Whether a model is set up; the AI features below also need host support. */
+  aiConfigured: boolean;
   command?: TempoCommand; consumeCommand: () => void;
   perform: Perform;
 };
@@ -29,11 +31,13 @@ type TaskSection = { key: SectionKey; title: string; data: TempoTask[] };
 
 type AIPlanSuggestion = { title: string; dayOffset: number };
 type AIPlan = { summary: string; suggestions: AIPlanSuggestion[] };
+type AIParsedTask = { title?: string; dayOffset?: number; priority?: string; notes?: string };
+type AIBrief = { text: string; cached: boolean };
 
 // A completed task stays in place briefly so the check registers before it sinks.
 const COMPLETION_HOLD_MS = 650;
 
-export function TasksScreen({ route, theme, tasks, preferences, capabilities, command, consumeCommand, perform }: Props) {
+export function TasksScreen({ route, theme, tasks, preferences, capabilities, aiConfigured, command, consumeCommand, perform }: Props) {
   const safeAreaInsets = useSafeAreaInsets();
   const supportsSelectionFeedback = capabilities.includes('feedback.selection');
   const nativeToggleFeedback = capabilities.includes('feedback.taskToggle');
@@ -43,6 +47,8 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
   const showTaskIndicators = preferences?.showTaskIndicators ?? true;
   // Festival labels come from the native calendar and are Chinese-only.
   const showFestivals = (preferences?.showFestivals ?? true) && capabilities.includes('calendar.festivals') && isChineseLanguage();
+  const supportsAIParse = aiConfigured && capabilities.includes('ai.parseTask');
+  const briefEnabled = aiConfigured && capabilities.includes('ai.brief') && (preferences?.aiDailyBrief ?? true);
 
   const [composerVisible, setComposerVisible] = useState(false);
   const [aiVisible, setAIVisible] = useState(false);
@@ -51,6 +57,8 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
   const [draftNotes, setDraftNotes] = useState('');
   const [draftDate, setDraftDate] = useState<Date | null>(null);
   const [draftPriority, setDraftPriority] = useState<TaskPriority | null>(null);
+  const [parsing, setParsing] = useState(false);
+  const [parseNote, setParseNote] = useState<{ text: string; failed: boolean }>();
   const [query, setQuery] = useState('');
   const [searchActive, setSearchActive] = useState(false);
   const [showCompleted, setShowCompleted] = useState(true);
@@ -60,6 +68,8 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
   const [holding, setHolding] = useState<ReadonlySet<string>>(() => new Set());
   const holdTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const notesInput = useRef<TextInput>(null);
+  // Bumped whenever the composer opens, so a slow AI reply can't fill in a different draft.
+  const composerSession = useRef(0);
   const calendar = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -148,7 +158,37 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
       ? (task.startAt ? startOfDay(new Date(task.startAt)) : null)
       : route === 'today' ? startOfDay(selectedDate) : null);
     setDraftPriority(task?.priority ?? null);
+    setParseNote(undefined);
+    composerSession.current += 1;
     setComposerVisible(true);
+  }
+
+  // One sentence in, the fields filled out: the title loses the date words and
+  // the date and priority pickers move to what the sentence said.
+  async function parseDraft() {
+    const text = draftTitle.trim();
+    if (!text || parsing) return;
+    const token = composerSession.current;
+    setParsing(true);
+    setParseNote(undefined);
+    try {
+      const parsed = await tempoNative.perform('ai.parseTask', { text }, { timeoutMs: 60_000 }) as AIParsedTask;
+      // The sheet was closed or reopened for something else in the meantime.
+      if (token !== composerSession.current) return;
+      const title = parsed.title?.trim();
+      if (title) setDraftTitle(title);
+      if (typeof parsed.dayOffset === 'number') setDraftDate(addDays(startOfDay(new Date()), parsed.dayOffset));
+      if (parsed.priority === 'high' && supportsAddPriority) setDraftPriority('high');
+      const notes = parsed.notes?.trim();
+      if (notes && !draftNotes.trim()) setDraftNotes(notes);
+      setParseNote({ text: t('tasks.aiParsed'), failed: false });
+    } catch (reason) {
+      if (token !== composerSession.current) return;
+      const message = reason instanceof Error && reason.message ? reason.message : t('tasks.aiParseFailed');
+      setParseNote({ text: message, failed: true });
+    } finally {
+      setParsing(false);
+    }
   }
 
   function closeComposer() {
@@ -250,6 +290,9 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
 
   // On Today the month is the page title, and the calendar folds into it.
   const showMonthTitle = route === 'today' && !searchActive;
+  // A brief of an empty day says nothing the empty state doesn't.
+  const showBrief = briefEnabled && viewingToday && !normalizedQuery && sections.length > 0;
+  const canParse = supportsAIParse && !editing;
 
   return (
     <Screen theme={theme}>
@@ -293,6 +336,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
                 <Text style={[styles.groupCount, { color: theme.secondary }]}>{section.data.length}</Text>
               </View>
             )}
+            ListHeaderComponent={showBrief ? <DailyBrief theme={theme} day={todayKey} /> : null}
             ListEmptyComponent={<EmptyState theme={theme} route={route} searching={!!normalizedQuery} />}
             renderItem={(data) => {
               const { item, index } = data;
@@ -377,17 +421,33 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
       <Sheet visible={composerVisible} onClose={closeComposer} theme={theme} snapPoints={['72%', '94%']}>
         <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetBody}>
           <Text style={[styles.sheetTitle, { color: theme.text }]}>{editing ? t('tasks.edit') : route === 'today' ? t('tasks.schedule') : t('tasks.capture')}</Text>
-          <TextInput
-            autoFocus
-            value={draftTitle}
-            onChangeText={setDraftTitle}
-            onSubmitEditing={() => notesInput.current?.focus()}
-            blurOnSubmit={false}
-            returnKeyType="next"
-            placeholder={t('tasks.titlePlaceholder')}
-            placeholderTextColor={theme.tertiary}
-            style={[styles.titleInput, { color: theme.text, backgroundColor: theme.surface }]}
-          />
+          <View style={[styles.titleField, { backgroundColor: theme.surface }]}>
+            <TextInput
+              autoFocus
+              value={draftTitle}
+              onChangeText={setDraftTitle}
+              onSubmitEditing={() => notesInput.current?.focus()}
+              blurOnSubmit={false}
+              returnKeyType="next"
+              placeholder={canParse ? t('tasks.titlePlaceholderAI') : t('tasks.titlePlaceholder')}
+              placeholderTextColor={theme.tertiary}
+              style={[styles.titleInput, canParse && styles.titleInputWithAction, { color: theme.text }]}
+            />
+            {canParse ? <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={parsing ? t('tasks.aiParsing') : t('tasks.aiParse')}
+              accessibilityState={{ disabled: !draftTitle.trim(), busy: parsing }}
+              disabled={!draftTitle.trim() || parsing}
+              hitSlop={6}
+              onPress={() => { void parseDraft(); }}
+              style={({ pressed }) => [styles.parseButton, { backgroundColor: draftTitle.trim() ? theme.accentSoft : theme.surfaceMuted, opacity: pressed ? .6 : 1 }]}
+            >
+              {parsing
+                ? <ActivityIndicator size="small" color={theme.accent} />
+                : <NativeSymbol name="sparkles" color={draftTitle.trim() ? theme.accent : theme.tertiary} size={16} containerSize={22} />}
+            </Pressable> : null}
+          </View>
+          {canParse && parseNote ? <Text accessibilityLiveRegion="polite" style={[styles.parseNote, { color: parseNote.failed ? theme.danger : theme.accent }]}>{parseNote.text}</Text> : null}
           <TextInput
             ref={notesInput}
             value={draftNotes}
@@ -438,6 +498,65 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, co
       </Sheet>
     </Screen>
   );
+}
+
+// A few lines about the day, written by the model and cached for the day by
+// the host. It goes straight to the bridge: a failure here is the card's to
+// show, not a toast over the whole app.
+function DailyBrief({ theme, day }: { theme: TempoTheme; day: string }) {
+  const [text, setText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const latest = useRef(0);
+
+  const load = useCallback(async (force: boolean) => {
+    const request = ++latest.current;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const brief = await tempoNative.perform('ai.brief', { force }, { timeoutMs: 90_000 }) as AIBrief;
+      if (request !== latest.current) return;
+      const next = brief.text?.trim() ?? '';
+      setText(next);
+      setFailed(!next);
+    } catch {
+      if (request === latest.current) setFailed(true);
+    } finally {
+      if (request === latest.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(false); }, [day, load]);
+
+  const showText = !!text && !failed;
+  return <View style={[styles.brief, { backgroundColor: theme.surface }]}>
+    <View style={styles.briefHeader}>
+      <NativeSymbol name="sparkles" color={theme.accent} size={13} containerSize={18} />
+      <Text style={[styles.briefTitle, { color: theme.accent }]}>{t('tasks.brief')}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('tasks.briefRefresh')}
+        accessibilityState={{ busy: loading }}
+        disabled={loading}
+        hitSlop={10}
+        onPress={() => { void load(true); }}
+        style={({ pressed }) => [styles.briefRefresh, pressed && styles.briefRefreshPressed]}
+      >
+        {loading ? <ActivityIndicator size="small" color={theme.tertiary} /> : <NativeSymbol name="arrow.clockwise" color={theme.tertiary} size={13} containerSize={22} />}
+      </Pressable>
+    </View>
+    {showText
+      ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((current) => !current)}>
+        <Text numberOfLines={expanded ? undefined : 4} style={[styles.briefText, { color: theme.text, opacity: loading ? .5 : 1 }]}>{text}</Text>
+      </Pressable>
+      : loading
+        ? <Text style={[styles.briefText, { color: theme.secondary }]}>{t('tasks.briefLoading')}</Text>
+        : <View style={styles.briefFailure}>
+          <Text style={[styles.briefText, styles.briefFailureText, { color: theme.secondary }]}>{t('tasks.briefFailed')}</Text>
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { void load(false); }}><Text style={[styles.briefRetry, { color: theme.accent }]}>{t('tasks.briefRetry')}</Text></Pressable>
+        </View>}
+  </View>;
 }
 
 function AIPlanner({ theme, selectedDate, perform, onClose }: {
@@ -1006,7 +1125,20 @@ const styles = StyleSheet.create({
   undoButtonText: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
   sheetBody: { paddingTop: 18, paddingBottom: 32 },
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.4, paddingHorizontal: 24, marginBottom: 20 },
-  titleInput: { marginHorizontal: grouped.inset, height: 56, borderRadius: radius.card, paddingHorizontal: 18, fontSize: 17 },
+  titleField: { marginHorizontal: grouped.inset, height: 56, borderRadius: radius.card, flexDirection: 'row', alignItems: 'center' },
+  titleInput: { flex: 1, height: 56, paddingHorizontal: 18, fontSize: 17 },
+  titleInputWithAction: { paddingRight: 8 },
+  parseButton: { width: 38, height: 38, borderRadius: 19, marginRight: 9, alignItems: 'center', justifyContent: 'center' },
+  parseNote: { fontSize: 13, lineHeight: 18, marginHorizontal: 37, marginTop: 8 },
+  brief: { borderRadius: radius.card, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 15, marginBottom: 6 },
+  briefHeader: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 6 },
+  briefTitle: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  briefRefresh: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', marginRight: -6 },
+  briefRefreshPressed: { opacity: .5 },
+  briefText: { fontSize: 15, lineHeight: 22 },
+  briefFailure: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  briefFailureText: { flex: 1 },
+  briefRetry: { fontSize: 15, lineHeight: 22, fontWeight: '600' },
   notesInput: { marginHorizontal: grouped.inset, minHeight: 104, borderRadius: radius.card, padding: 18, fontSize: 16, lineHeight: 22, marginTop: 12 },
   fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '400', marginHorizontal: 37, marginTop: 20, marginBottom: 8 },
   chips: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20 },

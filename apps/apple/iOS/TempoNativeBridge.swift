@@ -23,6 +23,10 @@ final class TempoNativeRegistry {
   private var revision = 0
   private var pendingEmission: Task<Void, Never>?
   private var messageListenerID: String?
+  /// One-line AI summaries for the article list, by article ID.
+  private lazy var listSummaries: [String: String] = TempoFiles.load([String: String].self, name: Self.listSummaryFile) ?? [:]
+  private var summarizingList = false
+  private static let listSummaryFile = "rss-ai-list-summaries.json"
 
   private init() {
     messageListenerID = BrownfieldMessaging.addListener { [weak self] message in
@@ -69,6 +73,7 @@ final class TempoNativeRegistry {
       "capabilities": [
         "feedback.selection", "feedback.taskToggle", "navigation.tools", "navigation.toolChromeProgress",
         "sync.qrPairing", "calendar.festivals", "task.addPriority",
+        "ai.parseTask", "ai.brief", "rss.listSummary",
       ],
       "preferences": [
         "appearance": appearance,
@@ -77,6 +82,8 @@ final class TempoNativeRegistry {
         "weekStartsMonday": defaults.object(forKey: TempoPreferenceKey.weekStartsMonday) as? Bool ?? true,
         "showFestivals": defaults.object(forKey: TempoPreferenceKey.showFestivals) as? Bool ?? true,
         "showTaskIndicators": defaults.object(forKey: TempoPreferenceKey.showTaskIndicators) as? Bool ?? true,
+        "aiDailyBrief": defaults.object(forKey: TempoPreferenceKey.aiDailyBrief) as? Bool ?? true,
+        "aiRSSListSummary": defaults.object(forKey: TempoPreferenceKey.aiRSSListSummary) as? Bool ?? true,
         "moduleOrder": TempoModuleOrder.encode(TempoModuleOrder.decode(defaults.string(forKey: TempoPreferenceKey.moduleOrder) ?? TempoModuleOrder.defaultValue)),
       ],
       "ambient": ambientSnapshot(),
@@ -286,6 +293,15 @@ final class TempoNativeRegistry {
         aiSettings: store.aiSettings
       )
       return jsonObject(plan)
+    case "ai.parseTask":
+      let task = try await TempoAIClient().parseTask(
+        text: payload.string("text"),
+        settings: store.syncSettings,
+        aiSettings: store.aiSettings
+      )
+      return jsonObject(task)
+    case "ai.brief":
+      return try await dailyBrief(store: store, force: payload.bool("force"))
 
     case "rss.refresh":
       guard let rssStore else { throw BridgeError.notReady }
@@ -327,6 +343,10 @@ final class TempoNativeRegistry {
         settings: store.syncSettings,
         aiSettings: store.aiSettings
       )
+    case "rss.listSummaries":
+      let ids = (payload["ids"] as? [String] ?? []).prefix(8)
+      await summarizeList(Array(ids), store: store)
+      return ["ok": true]
     case "rss.translate":
       let segments = payload["segments"] as? [String] ?? []
       return try await TempoAIClient().translate(
@@ -337,7 +357,7 @@ final class TempoNativeRegistry {
 
     case "preferences.save":
       let defaults = UserDefaults.standard
-      for key in ["haptics", "completionSound", "weekStartsMonday", "showFestivals", "showTaskIndicators"] {
+      for key in ["haptics", "completionSound", "weekStartsMonday", "showFestivals", "showTaskIndicators", "aiDailyBrief", "aiRSSListSummary"] {
         if let value = payload[key] as? Bool {
           defaults.set(value, forKey: preferenceKey(key))
         }
@@ -504,7 +524,71 @@ final class TempoNativeRegistry {
       "isRead": article.isRead,
       "isStarred": article.isStarred,
       "readingProgress": article.readingProgress ?? 0,
+      "aiSummary": listSummaries[article.id] ?? NSNull(),
     ]
+  }
+
+  /// Today's brief, written once a day unless asked again. It covers what is
+  /// on today, what is overdue and what got done today.
+  private func dailyBrief(store: AppStore, force: Bool) async throws -> [String: Any] {
+    let calendar = Calendar.current
+    let now = Date()
+    let day = DateFormatter.localizedString(from: now, dateStyle: .short, timeStyle: .none)
+    let defaults = UserDefaults.standard
+    if !force,
+       let cached = defaults.dictionary(forKey: TempoPreferenceKey.aiBriefCache),
+       cached["day"] as? String == day,
+       let text = cached["text"] as? String, !text.isEmpty {
+      return ["text": text, "cached": true]
+    }
+    let startOfToday = calendar.startOfDay(for: now)
+    var tasks: [TempoAIBriefTask] = []
+    for task in store.tasks where task.deletedAt == nil {
+      let dates = [task.startAt, task.deadlineAt].compactMap { $0 }
+      let onToday = dates.contains { date in calendar.isDate(date, inSameDayAs: now) }
+      if task.status == .open, onToday {
+        tasks.append(TempoAIBriefTask(title: task.title, status: .open))
+      } else if task.status == .open, !dates.isEmpty, dates.allSatisfy({ $0 < startOfToday }) {
+        tasks.append(TempoAIBriefTask(title: task.title, status: .overdue))
+      } else if task.status == .completed, task.completedAt.map({ calendar.isDate($0, inSameDayAs: now) }) ?? false {
+        tasks.append(TempoAIBriefTask(title: task.title, status: .completed))
+      }
+    }
+    let text = try await TempoAIClient().brief(tasks: tasks, settings: store.syncSettings, aiSettings: store.aiSettings)
+    guard !text.isEmpty else { throw TempoAIError.invalidResponse }
+    defaults.set(["day": day, "text": text], forKey: TempoPreferenceKey.aiBriefCache)
+    return ["text": text, "cached": false]
+  }
+
+  /// Summarizes the given articles one at a time, skipping those already
+  /// done, and shows each in the list as soon as it arrives.
+  private func summarizeList(_ ids: [String], store: AppStore) async {
+    guard !summarizingList, let rssStore else { return }
+    summarizingList = true
+    defer { summarizingList = false }
+    for id in ids where listSummaries[id] == nil {
+      guard let article = rssStore.articles.first(where: { $0.id == id }) else { continue }
+      do {
+        let text = try await TempoAIClient().listSummary(
+          title: article.title,
+          content: article.content ?? article.summary,
+          settings: store.syncSettings,
+          aiSettings: store.aiSettings
+        )
+        guard !text.isEmpty else { continue }
+        listSummaries[id] = text
+        // Keep only summaries for articles still in the cache.
+        if listSummaries.count > 400 {
+          let kept = Set(rssStore.articles.prefix(300).map(\.id))
+          listSummaries = listSummaries.filter { kept.contains($0.key) }
+        }
+        try? TempoFiles.save(listSummaries, name: Self.listSummaryFile)
+        emitSnapshot()
+      } catch {
+        // Not configured, offline or out of quota: try again another time.
+        return
+      }
+    }
   }
 
   private func rssPhase(_ phase: RSSStorePhase) -> String {
@@ -583,6 +667,8 @@ final class TempoNativeRegistry {
     case "completionSound": TempoPreferenceKey.completionSound
     case "weekStartsMonday": TempoPreferenceKey.weekStartsMonday
     case "showFestivals": TempoPreferenceKey.showFestivals
+    case "aiDailyBrief": TempoPreferenceKey.aiDailyBrief
+    case "aiRSSListSummary": TempoPreferenceKey.aiRSSListSummary
     default: TempoPreferenceKey.showTaskIndicators
     }
   }
