@@ -18,6 +18,7 @@
 "直接下载" = "Download";
 "稍后" = "Later";
 "新版本已经发布，可前往 GitHub 下载 IPA。" = "A new version is available. Download the IPA from GitHub.";
+"还有 %d 项改动" = "And %d more changes";
 
 /* Pomodoro */
 "专注" = "Focus";

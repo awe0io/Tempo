@@ -6,7 +6,9 @@
 # For each language (zh, en) and appearance (light, dark) the app is installed
 # fresh and seeded with demo data, then launched once per screen with
 # -TempoInitialTab. (tempo:// links from simctl openurl stop at a system
-# "Open in Tempo?" prompt, which covered every shot.)
+# "Open in Tempo?" prompt, which covered every shot.) -TempoScreenshotMode
+# keeps the update prompt away: the build under test is often older than
+# the latest release.
 # Output: <out>/<lang>/<appearance>/<screen>.png
 set -euo pipefail
 
@@ -54,7 +56,8 @@ for lang in zh en; do
     for screen in "${SCREENS[@]}"; do
       xcrun simctl terminate "$DEVICE" "$BUNDLE_ID" 2>/dev/null || true
       xcrun simctl launch "$DEVICE" "$BUNDLE_ID" \
-        -AppleLanguages "$languages" -AppleLocale "$locale" -TempoInitialTab "$screen"
+        -AppleLanguages "$languages" -AppleLocale "$locale" -TempoInitialTab "$screen" \
+        -TempoScreenshotMode YES
       # Launch animation, runtime start and first layout.
       sleep 12
       file="$OUT/$lang/$appearance/$screen.png"
