@@ -167,7 +167,7 @@ private struct TempoPairingView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       }
       .padding(16)
-      .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+      .scannerGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
       .environment(\.colorScheme, .dark)
       .padding(.horizontal, 20)
       .padding(.bottom, 28)
@@ -176,24 +176,22 @@ private struct TempoPairingView: View {
     }
   }
 
+  /// A round Liquid Glass button over the camera, like the Camera app's own.
+  /// A lit torch tints the glass and turns its glyph yellow.
   private func scannerButton(symbol: String, label: String, highlighted: Bool = false, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       Image(systemName: symbol)
         .font(.system(size: 17, weight: .semibold))
-        .foregroundStyle(highlighted ? Color.black : Color.white)
-        .frame(width: 44, height: 44)
-        .background {
-          if highlighted {
-            Circle().fill(Color.white)
-          } else {
-            Circle().fill(.ultraThinMaterial)
-          }
-        }
-        .environment(\.colorScheme, .dark)
+        .foregroundStyle(highlighted ? Color.yellow : Color.white)
+        .contentTransition(.symbolEffect(.replace))
+        .frame(width: 48, height: 48)
         .contentShape(Circle())
+        .scannerGlass(in: Circle(), tint: highlighted ? Color.yellow.opacity(0.28) : nil)
+        .environment(\.colorScheme, .dark)
     }
     .buttonStyle(.plain)
     .accessibilityLabel(label)
+    .accessibilityAddTraits(highlighted ? .isSelected : [])
   }
 
   private func setTorch(_ on: Bool) {
@@ -406,4 +404,27 @@ private final class PairingViewfinder: UIView {
     path.addLine(to: CGPoint(x: minX, y: maxY - arm))
     return path
   }
+}
+
+private extension View {
+  /// Liquid Glass on iOS 26, the nearest material before it.
+  @ViewBuilder
+  func scannerGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = true) -> some View {
+    if #available(iOS 26.0, *) {
+      self.glassEffect(scannerGlassStyle(tint: tint, interactive: interactive), in: shape)
+    } else {
+      self.background {
+        shape.fill(.ultraThinMaterial)
+        if let tint { shape.fill(tint) }
+      }
+    }
+  }
+}
+
+@available(iOS 26.0, *)
+private func scannerGlassStyle(tint: Color?, interactive: Bool) -> Glass {
+  var glass = Glass.regular
+  if let tint { glass = glass.tint(tint) }
+  if interactive { glass = glass.interactive() }
+  return glass
 }

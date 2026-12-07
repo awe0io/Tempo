@@ -568,10 +568,15 @@ final class TempoNativeRegistry {
     defer { summarizingList = false }
     for id in ids where listSummaries[id] == nil {
       guard let article = rssStore.articles.first(where: { $0.id == id }) else { continue }
+      // A title-only entry has nothing to summarize, and the sync server
+      // rejects empty content, which would end the batch here.
+      let content = [article.content ?? "", article.summary]
+        .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
+      guard !content.isEmpty else { continue }
       do {
         let text = try await TempoAIClient().listSummary(
           title: article.title,
-          content: article.content ?? article.summary,
+          content: content,
           settings: store.syncSettings,
           aiSettings: store.aiSettings
         )
