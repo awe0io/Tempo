@@ -25,6 +25,7 @@ enum SystemFeatures {
     defaults?.set(pomodoro.status.rawValue, forKey: "pomodoroStatus")
     defaults?.set(pomodoro.timerDirection.rawValue, forKey: "pomodoroTimerDirection")
     defaults?.set(pomodoro.remaining(at: .now), forKey: "pomodoroRemainingSeconds")
+    defaults?.set(pomodoro.duration(for: pomodoro.mode), forKey: "pomodoroTotalSeconds")
     defaults?.set(pomodoro.dailyFocusGoal, forKey: "pomodoroDailyGoal")
     defaults?.set(pomodoro.completedFocusCount(), forKey: "pomodoroTodayCompleted")
     defaults?.set(pomodoro.endsAt, forKey: "pomodoroEndsAt")
@@ -54,14 +55,16 @@ enum SystemFeatures {
         remainingSeconds: pomodoro.remaining(at: .now),
         totalSeconds: pomodoro.duration(for: pomodoro.mode),
         todayCompleted: pomodoro.completedFocusCount(),
-        dailyGoal: pomodoro.dailyFocusGoal,
-        focusHeatmap: focusHeatmap(pomodoro)
+        dailyGoal: pomodoro.dailyFocusGoal
       ),
-      staleDate: pomodoro.endsAt
+      // A running countdown goes stale when it ends, and the Live Activity
+      // then shows that it ended. A paused or count-up timer never does.
+      staleDate: pomodoro.status == .running && pomodoro.timerDirection == .countdown ? pomodoro.endsAt : nil
     )
   }
 
-  private static func focusHeatmap(_ pomodoro: PomodoroState, weeks: Int = 18) -> [Int] {
+  // Half a year: the heatmap widget shows as many of the latest weeks as fit.
+  private static func focusHeatmap(_ pomodoro: PomodoroState, weeks: Int = 26) -> [Int] {
     var calendar = Calendar.autoupdatingCurrent
     calendar.timeZone = .autoupdatingCurrent
     let today = calendar.startOfDay(for: .now)
@@ -88,6 +91,12 @@ enum SystemFeatures {
     Task(priority: .userInitiated) {
       if pomodoro.status == .running {
         _ = await startOrUpdateLiveActivity(pomodoro)
+      } else if pomodoro.status == .paused {
+        // Keep the Live Activity through a pause, showing the time left, as
+        // the system timer does; it ends when the timer is reset.
+        for activity in Activity<TempoPomodoroAttributes>.activities {
+          await activity.update(content(pomodoro))
+        }
       } else {
         for activity in Activity<TempoPomodoroAttributes>.activities {
           await activity.end(content(pomodoro), dismissalPolicy: .immediate)
