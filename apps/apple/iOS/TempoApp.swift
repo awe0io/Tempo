@@ -202,6 +202,9 @@ private struct iOSRootView: View {
       runtimeTabVisibility = CGFloat(min(max(value, 0), 1))
     }
     .onAppear {
+      // A cold-launch link can mount this view already on a tool, and
+      // onChange doesn't report a starting value.
+      toolTabVisibility = Self.isTool(selection) ? 0 : 1
       TempoNativeRegistry.shared.connect(
         store: store,
         rssStore: rssStore,
