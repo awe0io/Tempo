@@ -522,8 +522,8 @@ function AIPlanner({ theme, selectedDate, perform, onClose }: {
 }
 
 /**
- * The month in the title band, with the calendar folded away inside it: tap
- * to drop the month down or fold it back. Its chevron turns with the
+ * The title band's date, with the calendar folded away inside it: tap to
+ * drop the month down (the title then names the month) or fold it back. Its chevron turns with the
  * calendar, following a drag too. VoiceOver users page months with its
  * actions; everyone else swipes the open calendar sideways.
  */
@@ -535,11 +535,14 @@ function MonthTitle({ theme, selected, progress, expanded, onToggle, onSelect }:
   onToggle: () => void;
   onSelect: (date: Date) => void;
 }) {
-  const month = formatDate(selected, { year: 'numeric', month: 'long' });
+  // Folded, the title names the chosen day; open, the month being shown.
+  const label = expanded
+    ? formatDate(selected, { year: 'numeric', month: 'long' })
+    : formatDate(selected, { month: 'long', day: 'numeric', weekday: 'short' });
   const turn = progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
   return <Pressable
     accessibilityRole="button"
-    accessibilityLabel={month}
+    accessibilityLabel={label}
     accessibilityHint={expanded ? t('tasks.collapseCalendar') : t('tasks.expandCalendar')}
     accessibilityState={{ expanded }}
     accessibilityActions={[
@@ -556,7 +559,7 @@ function MonthTitle({ theme, selected, progress, expanded, onToggle, onSelect }:
     hitSlop={6}
     style={({ pressed }) => [styles.monthTitleButton, pressed && { opacity: .55 }]}
   >
-    <Text numberOfLines={1} style={[chromeTitleStyle, { color: theme.text }]}>{month}</Text>
+    <Text numberOfLines={1} style={[chromeTitleStyle, { color: theme.text }]}>{label}</Text>
     <Animated.View style={{ transform: [{ rotate: turn }] }}>
       <NativeSymbol name="chevron.down" color={theme.secondary} size={11} containerSize={16} />
     </Animated.View>
