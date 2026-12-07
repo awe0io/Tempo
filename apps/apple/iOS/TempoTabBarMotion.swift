@@ -111,9 +111,14 @@ final class TempoTabBarMotion: NSObject {
       context.setStrokeColor(UIColor.black.cgColor)
       context.setLineCap(.round)
       context.setLineJoin(.round)
+      let whole = clip.motion?.transform(at: progress) ?? .identity
       for part in clip.parts {
+        // Transform the path, not the context, so the line weight stays the
+        // same while a shape grows, shrinks or turns.
+        var transform = (part.motion?.transform(at: progress) ?? .identity).concatenating(whole)
+        let path = part.path(at: progress)
         context.setLineWidth(part.stroke)
-        context.addPath(part.path(at: progress))
+        context.addPath(path.copy(using: &transform) ?? path)
         context.strokePath()
       }
     }.withRenderingMode(.alwaysTemplate)
@@ -122,10 +127,12 @@ final class TempoTabBarMotion: NSObject {
   private struct Clip {
     private struct Source: Decodable {
       let duration: Double
+      let motion: Motion.Source?
       let parts: [Part.Source]
     }
 
     let duration: Double
+    let motion: Motion?
     let parts: [Part]
 
     @MainActor
@@ -136,7 +143,12 @@ final class TempoTabBarMotion: NSObject {
             (0.2...0.8).contains(source.duration), !source.parts.isEmpty else { return nil }
       let parts = source.parts.compactMap(Part.init)
       guard parts.count == source.parts.count else { return nil }
-      return Clip(duration: source.duration, parts: parts)
+      var motion: Motion?
+      if let wholeMotion = source.motion {
+        guard let parsed = Motion(wholeMotion) else { return nil }
+        motion = parsed
+      }
+      return Clip(duration: source.duration, motion: motion, parts: parts)
     }
   }
 
@@ -150,15 +162,23 @@ final class TempoTabBarMotion: NSObject {
       let stroke: CGFloat
       let rest: String
       let poses: [Pose]?
+      let motion: Motion.Source?
     }
 
     let rest: VectorPath
     let stroke: CGFloat
+    let motion: Motion?
     private let keyframes: [(time: Double, path: VectorPath)]
 
     init?(_ source: Source) {
       guard let rest = VectorPath(source.rest) else { return nil }
+      var motion: Motion?
+      if let partMotion = source.motion {
+        guard let parsed = Motion(partMotion) else { return nil }
+        motion = parsed
+      }
       self.rest = rest
+      self.motion = motion
       stroke = source.stroke
       var keyframes = [(time: 0.0, path: rest)]
       for pose in source.poses ?? [] {
@@ -180,6 +200,132 @@ final class TempoTabBarMotion: NSObject {
       let t = CGFloat((progress - from.time) / (to.time - from.time))
       let eased = t * t * (3 - 2 * t)
       return from.path.cgPath(toward: to.path, fraction: eased)
+    }
+  }
+
+  /// Turning, scaling and moving a whole shape about an origin. Each channel
+  /// has its own keys and runs through them on a monotone cubic, so the
+  /// velocity is continuous through every key and never overshoots one; an
+  /// overshoot is drawn as a key of its own. Every channel starts at rest and
+  /// ends at rest unless its last key sits at 1 (a gear may end whole teeth
+  /// further on, which looks the same as where it started).
+  private struct Motion {
+    struct Source: Decodable {
+      struct Key: Decodable {
+        let at: Double
+        let rotate: Double?
+        let scale: Double?
+        let scaleX: Double?
+        let scaleY: Double?
+        let x: Double?
+        let y: Double?
+      }
+
+      let origin: [Double]
+      let keys: [Key]
+    }
+
+    private let origin: CGPoint
+    private let rotate: Track
+    private let scale: Track
+    private let scaleX: Track
+    private let scaleY: Track
+    private let x: Track
+    private let y: Track
+
+    init?(_ source: Source) {
+      guard source.origin.count == 2, !source.keys.isEmpty else { return nil }
+      var previous = 0.0
+      for key in source.keys {
+        guard key.at > previous, key.at <= 1 else { return nil }
+        previous = key.at
+      }
+      func track(rest: Double, _ value: (Source.Key) -> Double?) -> Track {
+        Track(rest: rest, keys: source.keys.compactMap { key in value(key).map { (key.at, $0) } })
+      }
+      origin = CGPoint(x: source.origin[0], y: source.origin[1])
+      rotate = track(rest: 0) { $0.rotate }
+      scale = track(rest: 1) { $0.scale }
+      scaleX = track(rest: 1) { $0.scaleX }
+      scaleY = track(rest: 1) { $0.scaleY }
+      x = track(rest: 0) { $0.x }
+      y = track(rest: 0) { $0.y }
+    }
+
+    func transform(at progress: Double) -> CGAffineTransform {
+      let uniform = scale.value(at: progress)
+      return CGAffineTransform(translationX: -origin.x, y: -origin.y)
+        .concatenating(CGAffineTransform(
+          scaleX: CGFloat(uniform * scaleX.value(at: progress)),
+          y: CGFloat(uniform * scaleY.value(at: progress))
+        ))
+        .concatenating(CGAffineTransform(rotationAngle: CGFloat(rotate.value(at: progress) * .pi / 180)))
+        .concatenating(CGAffineTransform(
+          translationX: origin.x + CGFloat(x.value(at: progress)),
+          y: origin.y + CGFloat(y.value(at: progress))
+        ))
+    }
+
+    /// Monotone cubic Hermite (Fritsch–Carlson) with zero slope at both ends.
+    private struct Track {
+      private let times: [Double]
+      private let values: [Double]
+      private let slopes: [Double]
+
+      init(rest: Double, keys: [(Double, Double)]) {
+        var points = [(0.0, rest)] + keys
+        if let last = points.last, last.0 < 1 { points.append((1, rest)) }
+        let times = points.map { $0.0 }
+        let values = points.map { $0.1 }
+        let count = points.count
+        var secants: [Double] = []
+        for index in 0..<(count - 1) {
+          secants.append((values[index + 1] - values[index]) / (times[index + 1] - times[index]))
+        }
+        var slopes = [Double](repeating: 0, count: count)
+        if count > 2 {
+          for index in 1..<(count - 1) {
+            let before = secants[index - 1]
+            let after = secants[index]
+            slopes[index] = before * after <= 0 ? 0 : (before + after) / 2
+          }
+        }
+        for index in 0..<(count - 1) {
+          let secant = secants[index]
+          guard secant != 0 else {
+            slopes[index] = 0
+            slopes[index + 1] = 0
+            continue
+          }
+          let a = slopes[index] / secant
+          let b = slopes[index + 1] / secant
+          let length = a * a + b * b
+          if length > 9 {
+            let tau = 3 / length.squareRoot()
+            slopes[index] = tau * a * secant
+            slopes[index + 1] = tau * b * secant
+          }
+        }
+        self.times = times
+        self.values = values
+        self.slopes = slopes
+      }
+
+      func value(at progress: Double) -> Double {
+        guard let lastTime = times.last, let lastValue = values.last else { return 0 }
+        if progress <= times[0] { return values[0] }
+        if progress >= lastTime { return lastValue }
+        var index = 0
+        while progress > times[index + 1] { index += 1 }
+        let span = times[index + 1] - times[index]
+        let t = (progress - times[index]) / span
+        let t2 = t * t
+        let t3 = t2 * t
+        return (2 * t3 - 3 * t2 + 1) * values[index]
+          + (t3 - 2 * t2 + t) * span * slopes[index]
+          + (-2 * t3 + 3 * t2) * values[index + 1]
+          + (t3 - t2) * span * slopes[index + 1]
+      }
     }
   }
 
