@@ -71,11 +71,11 @@ npm run dev
 ## 图标与截图
 
 - 图标的唯一来源是 `assets/branding/tempo-icon-dark.svg` 和 `tempo-icon-light.svg`。修改后运行 `node scripts/generate_brand_assets.mjs`，各平台尺寸都直接从矢量渲染（需要 Chrome 或 Chromium）。
-- README 中的 iOS 截图由 Build and Release 工作流的 `ios-screenshots` 任务生成：复用同一次运行中 `apple-runtime` 打包好的内容层，在 macOS 模拟器中安装应用，写入 `apps/apple/Tests/Screenshots/seed.mjs` 的演示数据，通过 `tempo://` 深链接打开各页面，中英文、深浅色各截一套，上传为运行产物 `ios-screenshots-<运行编号>`。PR 上只上传、不提交，可在运行页面下载查看；这样多个 PR 不会都去改同一批图片，合并一个后其他 PR 也不会冲突。合并到 main 后，`version-writeback` 把这次运行的截图和版本号放在同一个提交里写回 main。改动 iOS 的 PR 和 main 推送会自动运行；也可以在 Actions 页面手动运行 Build and Release，平台选 `ios`。
+- README 中的 iOS 截图由 Build and Release 工作流的 `ios-screenshots` 任务生成：复用同一次运行中 `apple-runtime` 打包好的内容层，在 macOS 模拟器中安装应用，写入 `apps/apple/Tests/Screenshots/seed.mjs` 的演示数据，通过 `tempo://` 深链接打开各页面，中英文、深浅色各截一套，上传为运行产物 `ios-screenshots-<运行编号>`。PR 上只上传、不提交，可在运行页面下载查看；这样多个 PR 不会都去改同一批图片，合并一个后其他 PR 也不会冲突。合并到 main 后，`main-writeback` 把这次运行的截图写回 main，不论这一轮有没有发布；同一轮也发布了的话，截图和版本号放在同一个提交里。改动 iOS 原生代码、iOS 测试或 `apps/ios-runtime/src` 的 PR 和 main 推送会自动运行；也可以在 Actions 页面手动运行 Build and Release，平台选 `ios`。
 
 ## 发布与更新边界
 
-- `build-release.yml`：按改动路径选择平台构建；公开安装包使用数字版本，成功发布后回写版本元数据。
+- `build-release.yml`：按改动路径决定要不要编译测试 iOS、要不要出安装包。改了会进安装包的原生内容（`apps/apple` 的代码和资源、`project.yml`、原生依赖、品牌资源）才出 IPA 并在 main 上发布；只改测试（`apps/apple/Tests`、`apps/ios-runtime/tests`）或只改走 OTA 的 `apps/ios-runtime/src`，只编译、测试和截图，不出安装包。公开安装包使用数字版本，成功发布后回写版本元数据。
 - `ios-ota.yml`：验证并发布兼容的 iOS 内容更新；纯 OTA 不改变安装包版本号。
 - `docs.yml`：独立构建、部署文档站。
 - `ota-signal.yml`：历史文件名，当前维护的是服务器编排部署，不是应用更新通知。

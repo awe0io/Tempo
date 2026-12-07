@@ -34,6 +34,7 @@ jobs:
       should_release: ${{ steps.resolve.outputs.should_release }}
       publish_server: ${{ steps.resolve.outputs.publish_server }}
       build_ios: ${{ steps.resolve.outputs.build_ios }}
+      ship_ios: ${{ steps.resolve.outputs.ship_ios }}
       build_server: ${{ steps.resolve.outputs.build_server }}
     steps:
       - uses: actions/checkout@v7
@@ -55,6 +56,12 @@ jobs:
             exit 1
           fi
 
+          # ship_ios: the change reaches the installed app's native shell or
+          # its embedded runtime, so main releases a new IPA.
+          # build_ios: build and test iOS and take screenshots. Every
+          # ship_ios change, plus tests and JavaScript that reaches users
+          # through OTA, which needs no IPA but does change the screens.
+          ship_ios=false
           build_ios=false
           build_server=false
 
@@ -65,10 +72,10 @@ jobs:
             ota_only=true
           fi
           if [[ "$GITHUB_REF" == refs/tags/v* || "$requested" == "all" ]]; then
-            build_ios=true
+            ship_ios=true
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$requested" != "auto" ]]; then
             case "$requested" in
-              ios) build_ios=true ;;
+              ios) ship_ios=true ;;
               *) echo "Unknown platform: $requested" >&2; exit 1 ;;
             esac
           else
@@ -86,24 +93,31 @@ jobs:
               # Documentation does not change a platform binary or server image.
               case "$path" in *.md) continue ;; esac
               case "$path" in
-                apps/apple/Shared/*|apps/apple/Widgets/*|apps/apple/ActivityShared/*|apps/apple/Resources/*|apps/apple/project.yml|apps/apple/iOS/*|apps/apple/Resources/MainApp/TempoTab-*.json|apps/apple/Tests/TabIcons/*|apps/apple/Tests/Pairing/*|apps/apple/Tests/Screenshots/*|apps/apple/Configuration/TempoiOS.entitlements|apps/apple/Configuration/TempoWidgets.entitlements)
+                apps/apple/Shared/*|apps/apple/Widgets/*|apps/apple/ActivityShared/*|apps/apple/Resources/*|apps/apple/project.yml|apps/apple/iOS/*|apps/apple/Configuration/TempoiOS.entitlements|apps/apple/Configuration/TempoWidgets.entitlements)
+                  ship_ios=true ;;
+                apps/apple/Tests/*|apps/ios-runtime/tests/*)
+                  # Tests never reach the app: build and test them, no IPA.
+                  build_ios=true ;;
+                apps/ios-runtime/src/*|apps/ios-runtime/index.ts)
+                  # Ships through OTA; build only to test and take screenshots.
                   build_ios=true ;;
                 apps/ios-runtime/package.json|apps/ios-runtime/package-lock.json)
                   # A pure-JavaScript package can ship inside the OTA bundle. The
                   # explicit marker prevents an unnecessary IPA while native
                   # dependency changes keep the safe rebuild default.
-                  if [[ "$ota_only" != true ]]; then build_ios=true; fi ;;
+                  if [[ "$ota_only" == true ]]; then build_ios=true; else ship_ios=true; fi ;;
                 apps/ios-runtime/app.config.js|apps/ios-runtime/runtime-version.txt|apps/ios-runtime/scripts/*|apps/ios-runtime/babel.config.js|apps/ios-runtime/metro.config.js)
-                  build_ios=true ;;
+                  ship_ios=true ;;
                 services/sync/*)
                   build_server=true ;;
                 assets/*|scripts/generate_brand_assets.mjs)
-                  build_ios=true ;;
+                  ship_ios=true ;;
               esac
             done < <(git diff --name-only "$base" "$GITHUB_SHA")
           fi
 
-          client_changed="$build_ios"
+          if [[ "$ship_ios" == true ]]; then build_ios=true; fi
+          client_changed="$ship_ios"
 
           should_release=false
           publish_server=false
@@ -182,9 +196,10 @@ jobs:
             echo "should_release=$should_release"
             echo "publish_server=$publish_server"
             echo "build_ios=$build_ios"
+            echo "ship_ios=$ship_ios"
             echo "build_server=$build_server"
           } >> "$GITHUB_OUTPUT"
-          echo "Tempo v$version ($GITHUB_RUN_NUMBER): ios=$build_ios server=$build_server release=$should_release"
+          echo "Tempo v$version ($GITHUB_RUN_NUMBER): ios=$build_ios ipa=$ship_ios server=$build_server release=$should_release"
 
   sync-server:
     if: needs.version.outputs.build_server == 'true'
@@ -286,9 +301,10 @@ jobs:
           retention-days: 1
 
   apple-ios:
+    # The device build and IPA, only when the change reaches the app itself.
     if: >-
       always() &&
-      needs.version.outputs.build_ios == 'true' &&
+      needs.version.outputs.ship_ios == 'true' &&
       needs.apple-runtime.result == 'success'
     needs: [version, apple-runtime]
     runs-on: macos-26
@@ -360,7 +376,7 @@ jobs:
     # captures every main screen in zh/en and light/dark, and uploads the shots
     # as an artifact. It never commits: if every pull request committed its own
     # screenshots, each merge would leave the other open pull requests in
-    # conflict over the same images. On main, version-writeback commits the
+    # conflict over the same images. On main, main-writeback commits the
     # artifact together with the version bump.
     if: >-
       always() &&
@@ -507,13 +523,16 @@ jobs:
             --prerelease=false \
             --latest \
             --repo "$GITHUB_REPOSITORY"
-  version-writeback:
+  main-writeback:
+    # The only job that commits to main. It writes back the released version
+    # when this run published a release, and the screenshots whenever this run
+    # took them, even without a release (an OTA-only change still changes the
+    # screens). Both go into one commit, so the two writes never race.
     if: >-
       always() &&
-      needs.github-release.result == 'success' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
-    # Also the only place screenshots reach main: one commit carries the
-    # version bump and the screenshots this run took, so the two never race.
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (needs.github-release.result == 'success' || needs.ios-screenshots.result == 'success')
     needs: [version, github-release, ios-screenshots]
     runs-on: ubuntu-latest
     permissions:
@@ -524,6 +543,7 @@ jobs:
       APP_VERSION: ${{ needs.version.outputs.version }}
       BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
+      RELEASED: ${{ needs.github-release.result == 'success' }}
       SCREENSHOTS: ${{ needs.ios-screenshots.result }}
     steps:
       - uses: actions/checkout@v7
@@ -546,53 +566,59 @@ jobs:
           fi
           git checkout --detach "$GITHUB_SHA"
 
-          remote_version="$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([0-9]+\.[0-9]+\.[0-9]+)"?.*/\1/p' apps/apple/project.yml | head -n 1)"
-          newest="$(printf '%s\n%s\n' "$remote_version" "$APP_VERSION" | sort -V | tail -n 1)"
-          if [[ "$newest" != "$APP_VERSION" ]]; then
-            echo "Source contains newer version $remote_version; skipping v$APP_VERSION write-back."
-          else
-            sed -i -E "s/^([[:space:]]*)MARKETING_VERSION:.*/\1MARKETING_VERSION: \"${APP_VERSION}\"/" apps/apple/project.yml
-            sed -i -E "s/^([[:space:]]*)CURRENT_PROJECT_VERSION:.*/\1CURRENT_PROJECT_VERSION: \"${BUILD_NUMBER}\"/" apps/apple/project.yml
-            git add apps/apple/project.yml
+          bumped=false
+          if [[ "$RELEASED" == true ]]; then
+            remote_version="$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([0-9]+\.[0-9]+\.[0-9]+)"?.*/\1/p' apps/apple/project.yml | head -n 1)"
+            newest="$(printf '%s\n%s\n' "$remote_version" "$APP_VERSION" | sort -V | tail -n 1)"
+            if [[ "$newest" != "$APP_VERSION" ]]; then
+              echo "Source contains newer version $remote_version; skipping v$APP_VERSION write-back."
+            else
+              sed -i -E "s/^([[:space:]]*)MARKETING_VERSION:.*/\1MARKETING_VERSION: \"${APP_VERSION}\"/" apps/apple/project.yml
+              sed -i -E "s/^([[:space:]]*)CURRENT_PROJECT_VERSION:.*/\1CURRENT_PROJECT_VERSION: \"${BUILD_NUMBER}\"/" apps/apple/project.yml
+              git add apps/apple/project.yml
+              if ! git diff --cached --quiet -- apps/apple/project.yml; then bumped=true; fi
+            fi
           fi
 
-          subject="chore: bump version to $RELEASE_TAG"
+          refreshed=false
           if [[ "$SCREENSHOTS" == success ]]; then
             rm -rf docs/screenshots/ios
             mkdir -p docs/screenshots
             cp -R "$RUNNER_TEMP/ios-screenshots" docs/screenshots/ios
             git add -A docs/screenshots/ios
-            if ! git diff --cached --quiet -- docs/screenshots/ios; then
-              subject="$subject and refresh iOS screenshots"
-            fi
+            if ! git diff --cached --quiet -- docs/screenshots/ios; then refreshed=true; fi
           else
             echo "::warning::No screenshots from this run ($SCREENSHOTS); keeping the ones in main."
           fi
 
+          if [[ "$bumped" == true && "$refreshed" == true ]]; then
+            subject="chore: bump version to $RELEASE_TAG and refresh iOS screenshots"
+          elif [[ "$bumped" == true ]]; then
+            subject="chore: bump version to $RELEASE_TAG"
+          elif [[ "$refreshed" == true ]]; then
+            subject="docs: refresh iOS screenshots"
+          else
+            echo "Version metadata and screenshots are already current."
+            exit 0
+          fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git diff --cached --quiet; then
-            echo "Version metadata and screenshots are already current."
-          else
-            if git diff --cached --quiet -- apps/apple/project.yml; then
-              subject="docs: refresh iOS screenshots"
-            fi
-            git commit -m "$subject [skip ci]"
-            # main requires ci-gate, and a personal repository cannot let
-            # GitHub Actions bypass that rule. Push the commit to a scratch
-            # branch first, mark it passed (it only changes version numbers
-            # and screenshots of a build that just passed), then move main
-            # to it.
-            sha="$(git rev-parse HEAD)"
-            scratch="ci/version-writeback-$GITHUB_RUN_ID"
-            git push origin "HEAD:refs/heads/$scratch"
-            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
-              -f state=success \
-              -f context=ci-gate \
-              -f description="Version write-back for $RELEASE_TAG" \
-              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            status=0
-            git push origin HEAD:main || status=$?
-            git push origin --delete "$scratch"
-            exit "$status"
-          fi
+          git commit -m "$subject [skip ci]"
+          # main requires ci-gate, and a personal repository cannot let
+          # GitHub Actions bypass that rule. Push the commit to a scratch
+          # branch first, mark it passed (it only changes version numbers
+          # and screenshots of a build that just passed), then move main
+          # to it.
+          sha="$(git rev-parse HEAD)"
+          scratch="ci/main-writeback-$GITHUB_RUN_ID"
+          git push origin "HEAD:refs/heads/$scratch"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
+            -f state=success \
+            -f context=ci-gate \
+            -f description="Write-back: $subject" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          status=0
+          git push origin HEAD:main || status=$?
+          git push origin --delete "$scratch"
+          exit "$status"
