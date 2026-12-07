@@ -1,6 +1,6 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import { useEffect, useRef, useState, type PropsWithChildren, type ReactNode } from 'react';
 import BottomSheet, { BottomSheetView } from '@expo/ui/community/bottom-sheet';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { NativeSymbol, type NativeSymbolName } from './NativeControls';
 import { grouped, radius, spacing, type TempoTheme } from '../theme';
@@ -21,10 +21,10 @@ export function Screen({ children, theme, scroll = false, backgroundColor }: Pro
 // 64pt centers the title 32pt below the safe area, where the system bar on
 // the settings pages centers its own, and where the native buttons sit
 // (48pt at 8pt before shell 1.0.1, 44pt at 10pt after).
-export function NativeChromeGap({ title, theme }: { title?: string; theme?: TempoTheme } = {}) {
+export function NativeChromeGap({ title, theme, children }: { title?: string; theme?: TempoTheme; children?: ReactNode } = {}) {
   return (
     <View style={styles.chromeGap}>
-      {title && theme ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.chromeTitle, { color: theme.text }]}>{title}</Text> : null}
+      {children ?? (title && theme ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.chromeTitle, { color: theme.text }]}>{title}</Text> : null)}
     </View>
   );
 }
@@ -66,6 +66,7 @@ export function Row({
   onPress,
   right,
   destructive,
+  selected,
 }: {
   theme: TempoTheme;
   title: string;
@@ -73,6 +74,8 @@ export function Row({
   onPress?: () => void;
   right?: ReactNode;
   destructive?: boolean;
+  /** For a row that is one of a set of choices. */
+  selected?: boolean;
 }) {
   const body = (
     <View style={styles.row}>
@@ -83,7 +86,9 @@ export function Row({
       {right ?? (onPress ? <NativeSymbol name="chevron.right" color={theme.tertiary} size={13} containerSize={20} /> : null)}
     </View>
   );
-  return onPress ? <Pressable onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>{body}</Pressable> : body;
+  return onPress
+    ? <Pressable accessibilityRole="button" accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>{body}</Pressable>
+    : body;
 }
 
 export function ToggleRow({ theme, title, value, onValueChange, detail }: {
@@ -102,14 +107,58 @@ export function Pill({ theme, label, selected, onPress }: {
   );
 }
 
-export function PrimaryButton({ theme, label, onPress, loading, disabled }: {
-  theme: TempoTheme; label: string; onPress: () => void; loading?: boolean; disabled?: boolean;
+/**
+ * A button with a shape of its own: a capsule filled with the accent for a
+ * page's main action, or tinted with it for one beside it. Blue text on the
+ * card's grey didn't read as something to press. While the promise `onPress`
+ * returns is pending it shows a spinner and ignores further taps.
+ */
+export function Button({ theme, title, onPress, kind = 'filled', icon, busy = false, disabled = false, style }: {
+  theme: TempoTheme;
+  title: string;
+  onPress: () => unknown;
+  kind?: 'filled' | 'tinted';
+  icon?: NativeSymbolName;
+  busy?: boolean;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
 }) {
-  return (
-    <Pressable disabled={disabled || loading} onPress={onPress} style={({ pressed }) => [styles.primary, { backgroundColor: theme.surface, opacity: disabled ? .42 : pressed ? .62 : 1 }]}>
-      {loading ? <ActivityIndicator color={theme.accent} /> : <Text style={[styles.primaryText, { color: theme.accent }]}>{label}</Text>}
-    </Pressable>
-  );
+  const [running, setRunning] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  const working = busy || running;
+  const filled = kind === 'filled';
+  const ink = filled ? theme.onAccent : theme.accent;
+  const press = () => {
+    const result = onPress();
+    if (!result || typeof (result as Promise<unknown>).finally !== 'function') return;
+    setRunning(true);
+    void (result as Promise<unknown>).catch(() => undefined).finally(() => { if (mounted.current) setRunning(false); });
+  };
+  return <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={title}
+    accessibilityState={{ disabled: disabled || working, busy: working }}
+    disabled={disabled || working}
+    onPress={press}
+    style={({ pressed }) => [
+      styles.button,
+      { backgroundColor: filled ? theme.accentFill : `${theme.accentFill}2E`, opacity: disabled ? .42 : pressed ? .78 : 1 },
+      pressed && styles.buttonPressed,
+      style,
+    ]}
+  >
+    {working ? <ActivityIndicator color={ink} /> : <>
+      {icon ? <NativeSymbol name={icon} color={ink} size={17} containerSize={22} /> : null}
+      <Text numberOfLines={1} style={[styles.buttonTitle, { color: ink }]}>{title}</Text>
+    </>}
+  </Pressable>;
+}
+
+export function PrimaryButton({ theme, label, onPress, loading, disabled }: {
+  theme: TempoTheme; label: string; onPress: () => unknown; loading?: boolean; disabled?: boolean;
+}) {
+  return <Button theme={theme} title={label} onPress={onPress} busy={loading} disabled={disabled} style={styles.primary} />;
 }
 
 export function Sheet({ visible, onClose, children, theme, snapPoints = ['58%', '92%'], initialIndex = 0 }: PropsWithChildren<{
@@ -151,8 +200,10 @@ const styles = StyleSheet.create({
   rowDetail: { fontSize: 13, lineHeight: 18, marginTop: 2 },
   pill: { height: 38, paddingHorizontal: spacing.lg, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   pillText: { fontSize: 15, fontWeight: '600' },
-  primary: { height: 52, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center', marginHorizontal: grouped.inset },
-  primaryText: { fontSize: 17, fontWeight: '600' },
+  button: { minHeight: 50, borderRadius: radius.pill, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  buttonPressed: { transform: [{ scale: .98 }] },
+  buttonTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -.2, flexShrink: 1 },
+  primary: { minHeight: 52, marginHorizontal: grouped.inset },
   sheet: { flex: 1 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingVertical: 24 },
   emptyTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.3, textAlign: 'center' },
@@ -160,3 +211,6 @@ const styles = StyleSheet.create({
   emptyMessage: { fontSize: 17, lineHeight: 22, marginTop: 6, textAlign: 'center', maxWidth: 320 },
   pressed: { opacity: .62 },
 });
+
+/** The type of a page title in the chrome band, for titles built by the page. */
+export const chromeTitleStyle = styles.chromeTitle;
