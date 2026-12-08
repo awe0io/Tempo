@@ -12,7 +12,7 @@ import { Button, Divider, Row, Screen, Section, ToggleRow } from '../components/
 import { t, type TranslationKey } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
 import { normalizeModuleOrder } from '../navigation';
-import { grouped, tileColors, type TempoTheme } from '../theme';
+import { grouped, type TempoTheme } from '../theme';
 import type { TempoSnapshot } from '../types';
 
 type Page = 'sync' | 'ai' | 'focus' | 'calendar' | 'modules' | 'about';
@@ -250,9 +250,6 @@ function AISettings({ theme, value, syncConfigured, capabilities, preferences, p
   return <>
     <FeatureHeader
       theme={theme}
-      symbol="sparkles"
-      tile={tileColors.indigo}
-      title={t('settings.ai')}
       tagline={t('settings.aiTagline')}
       status={configured ? `${t('settings.aiReady')} · ${status}` : status}
       statusLabel={`${configured ? t('settings.aiReady') : t('settings.aiNotConfigured')}, ${status}`}
