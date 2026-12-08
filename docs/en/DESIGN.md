@@ -205,7 +205,7 @@ Undated tasks live here. New tasks start without a date. It works like Today, wi
   - The centred header matches AI Assistant: a grey hammer tile, the version and source as its line, and the OTA state in the capsule.
   - Below it are three groups: OTA Updates, Sync and Local Data.
   - The progress bar appears only while an update downloads or after one fails.
-  - The system glass button closes it.
+  - It has no close button: swipe down to close it.
 
 ### Pairing camera
 
