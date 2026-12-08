@@ -3,9 +3,18 @@ import UIKit
 
 @main
 struct TempoApp: App {
-  @State private var services = TempoAppServices()
+  @State private var services = TempoAppServices.shared
 
   init() {
+    // The Live Activity's pause, resume and stop buttons run here, also when
+    // the system starts the app in the background just for them.
+    TempoTimerControl.handler = { action in
+      let store = TempoAppServices.shared.store
+      switch action {
+      case .toggle: store.togglePomodoro()
+      case .stop: store.stopPomodoro()
+      }
+    }
     if #unavailable(iOS 26.0) {
       let appearance = UITabBarAppearance()
       appearance.configureWithTransparentBackground()
@@ -38,6 +47,9 @@ struct TempoApp: App {
 // path. The launch overlay does not depend on any application services.
 @MainActor
 private final class TempoAppServices {
+  /// One set for the process, shared with the Live Activity's intents.
+  static let shared = TempoAppServices()
+
   lazy var store = AppStore()
   lazy var rssStore = RSSStore()
   lazy var updateChecker = AppUpdateChecker()
