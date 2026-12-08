@@ -1,14 +1,17 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import type { TempoTheme } from '../theme';
+import { grouped, radius, type TempoTheme } from '../theme';
 
 export type StatusTone = 'success' | 'warning' | 'danger' | 'accent' | 'neutral';
 
 /**
- * The centred head of a feature page: a title (left out where the
- * navigation bar already shows it), one line on what the feature does, and
- * a coloured capsule with its state. No icon tile: a large symbol over a
- * page that is already named only takes room.
+ * The head of a feature page: a card as wide as the groups below it, tinted
+ * with the state's colour, saying the state on its first line and what the
+ * feature does on the second. A title goes above it, on the left, only
+ * where no navigation bar names the page (Developer Tools, a sheet).
+ *
+ * Everything shares the groups' width and left edge: a centred tagline over
+ * a narrow capsule over wide cards made the top of the page taper and widen.
  */
 export function FeatureHeader({ theme, title, tagline, status, tone, statusLabel }: {
   theme: TempoTheme;
@@ -16,29 +19,34 @@ export function FeatureHeader({ theme, title, tagline, status, tone, statusLabel
   tagline: string;
   status: string;
   tone: StatusTone;
-  /** VoiceOver text for the capsule, when it should say more than it shows. */
+  /** VoiceOver text for the state, when it should say more than it shows. */
   statusLabel?: string;
 }) {
   const color = tone === 'neutral' ? theme.secondary : theme[tone];
   return (
-    <View style={[styles.header, !title && styles.headerUntitled]}>
+    <View style={styles.header}>
       {title ? <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>{title}</Text> : null}
-      <Text style={[styles.tagline, { color: theme.secondary }, title ? styles.taglineAfterTitle : null]}>{tagline}</Text>
-      <View accessible accessibilityLabel={statusLabel ?? status} style={[styles.status, { backgroundColor: `${color}1F` }]}>
-        <View style={[styles.dot, { backgroundColor: color }]} />
-        <Text numberOfLines={1} style={[styles.statusText, { color }]}>{status}</Text>
+      <View accessible accessibilityLabel={`${statusLabel ?? status}. ${tagline}`} style={[styles.card, { backgroundColor: `${color}1F` }]}>
+        <View style={styles.statusRow}>
+          <View style={[styles.dot, { backgroundColor: color }]} />
+          <Text numberOfLines={2} style={[styles.status, { color }]}>{status}</Text>
+        </View>
+        <Text style={[styles.tagline, { color: theme.secondary }]}>{tagline}</Text>
       </View>
     </View>
   );
 }
 
+const dot = 8;
+const dotGap = 8;
+
 const styles = StyleSheet.create({
-  header: { alignItems: 'center', paddingHorizontal: 32, paddingTop: 12, paddingBottom: 24 },
-  headerUntitled: { paddingTop: 4 },
-  title: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -.5, textAlign: 'center' },
-  tagline: { fontSize: 15, lineHeight: 21, textAlign: 'center' },
-  taglineAfterTitle: { marginTop: 4 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, marginTop: 14 },
-  dot: { width: 7, height: 7, borderRadius: 4 },
-  statusText: { flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  header: { marginHorizontal: grouped.inset, paddingTop: 4, marginBottom: 24 },
+  title: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -.5, marginLeft: grouped.content, marginBottom: 12 },
+  card: { borderRadius: radius.card, paddingHorizontal: grouped.content, paddingVertical: 14 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: dotGap },
+  dot: { width: dot, height: dot, borderRadius: dot / 2 },
+  status: { flexShrink: 1, fontSize: 17, lineHeight: 22, fontWeight: '600' },
+  // Under the state's words, not under the dot.
+  tagline: { fontSize: 15, lineHeight: 20, marginTop: 3, marginLeft: dot + dotGap },
 });

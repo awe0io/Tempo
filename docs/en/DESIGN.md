@@ -194,7 +194,7 @@ Undated tasks live here. New tasks start without a date. It works like Today, wi
 
 - **Sync:** one large Scan to Pair button, then the current connection (server, device name, status), the auto-sync switch, and Sync Now.
 - **AI Assistant**, top to bottom:
-  1. A centered header: one line about what it does and a status capsule ("Ready · DeepSeek · model" or "Not Set Up"). The navigation bar already says "AI Assistant", so the header repeats no title and has no icon tile.
+  1. The header is a status card as wide as the groups below, tinted with the state's color: a colored dot and the state on the first line ("Ready · DeepSeek · model" or "Pair a sync server first"), one line on what it does on the second. The navigation bar already says "AI Assistant", so no title is repeated and there is no icon tile. No narrow centred capsule between wide cards: the top of the page would taper and widen.
   2. Runs Automatically: switches for the daily brief and RSS list summaries.
   3. Model: provider menu, model, key, and a Test Connection row.
   4. Advanced: the summary prompt, folded away.
@@ -202,7 +202,7 @@ Undated tasks live here. New tasks start without a date. It works like Today, wi
 - **Pomodoro and Calendar:** values from menus, switches for what to show.
 - **Modules:** drag to reorder the tab bar.
 - **Developer Tools** (long-press or four-tap Settings in the tab bar):
-  - The centred header matches AI Assistant, with no icon tile: the title "Developer Tools" (a sheet has no navigation bar), the version and source as its line, and the OTA state in the capsule.
+  - The header is the same full-width status card as AI Assistant: the title "Developer Tools" above it on the left (a sheet has no navigation bar), the OTA state on its first line, the version and source on the second.
   - Below it are three groups: OTA Updates, Sync and Local Data.
   - The progress bar appears only while an update downloads or after one fails.
   - It has no close button: swipe down to close it. The page doesn't bounce at the top, so a pull down goes to the sheet, which follows the finger as the pairing scanner does.
