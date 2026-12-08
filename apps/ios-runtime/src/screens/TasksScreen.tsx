@@ -4,12 +4,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SwipeListView } from 'react-native-swipe-list-view';
-import { DatePicker, Host } from '@expo/ui/swift-ui';
-import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
+import { DatePicker, Host, Spacer } from '@expo/ui/swift-ui';
+import { datePickerStyle, frame, glassEffect, labelsHidden } from '@expo/ui/swift-ui/modifiers';
 
-import { NativeSymbol } from '../components/NativeControls';
+import { NativeSymbol, liquidGlass } from '../components/NativeControls';
 import { EmptyState as PageEmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet, chromeTitleStyle } from '../components/Primitives';
 import { formatDate, isChineseLanguage, t, weekdayLabels } from '../i18n';
+import { launchOptions } from '../launchOptions';
 import { tempoNative } from '../native/TempoNative';
 import { grouped, radius, type TempoTheme } from '../theme';
 import type { TaskPriority, TempoCommand, TempoSnapshot, TempoTask } from '../types';
@@ -64,7 +65,9 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   const [showCompleted, setShowCompleted] = useState(true);
   const [undo, setUndo] = useState<TempoTask>();
   const [selectedDate, setSelectedDate] = useState(new Date());
-  const [calendarExpanded, setCalendarExpandedState] = useState(false);
+  const [calendarExpanded, setCalendarExpandedState] = useState(() => route === 'today' && launchOptions.calendarOpen);
+  // Where the title band ends: the calendar drops over the list from there.
+  const [calendarTop, setCalendarTop] = useState(0);
   const [holding, setHolding] = useState<ReadonlySet<string>>(() => new Set());
   const holdTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const notesInput = useRef<TextInput>(null);
@@ -73,7 +76,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   // The title as typed right now, for checking a reply against after the await.
   const latestTitle = useRef(draftTitle);
   latestTitle.current = draftTitle;
-  const calendar = useRef(new Animated.Value(0)).current;
+  const calendar = useRef(new Animated.Value(route === 'today' && launchOptions.calendarOpen ? 1 : 0)).current;
 
   useEffect(() => {
     if (command?.type === 'search') {
@@ -311,17 +314,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
           /> : null}
         </NativeChromeGap>
 
-        {route === 'today' ? <CalendarStrip
-          theme={theme}
-          selected={selectedDate}
-          onSelect={setSelectedDate}
-          progress={calendar}
-          expanded={calendarExpanded}
-          onExpandedChange={setCalendarExpanded}
-          mondayFirst={weekStartsMonday}
-          markedDays={markedDays}
-          showFestivals={showFestivals}
-        /> : null}
+        {route === 'today' ? <View onLayout={(event) => setCalendarTop(event.nativeEvent.layout.y)} /> : null}
 
         <View style={styles.listPanel}>
           <SwipeListView<TempoTask>
@@ -417,6 +410,28 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
             contentContainerStyle={[sections.length ? styles.listContent : styles.emptyContent, { paddingBottom: 49 + safeAreaInsets.bottom + 24 }]}
           />
         </View>
+
+        {/* The calendar is a sheet of glass that unrolls from the title over
+            the tasks, which stay where they are; a tap beside it folds it. */}
+        {route === 'today' ? <View pointerEvents="box-none" style={[styles.calendarLayer, { top: calendarTop }]}>
+          {calendarExpanded ? <Pressable
+            accessible={false}
+            importantForAccessibility="no"
+            onPress={() => setCalendarExpanded(false)}
+            style={StyleSheet.absoluteFill}
+          /> : null}
+          <CalendarStrip
+            theme={theme}
+            selected={selectedDate}
+            onSelect={setSelectedDate}
+            progress={calendar}
+            expanded={calendarExpanded}
+            onExpandedChange={setCalendarExpanded}
+            mondayFirst={weekStartsMonday}
+            markedDays={markedDays}
+            showFestivals={showFestivals}
+          />
+        </View> : null}
 
         {undo ? <UndoBanner key={undo.id} task={undo} theme={theme} bottomInset={safeAreaInsets.bottom} onUndo={() => perform('task.restore', { id: undo.id })} onDismiss={() => setUndo(undefined)} /> : null}
       </View>
@@ -716,8 +731,8 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   // Each cell holds the date plus one line for a festival label or task dot.
   const rowHeight = Math.max(44, Math.min(52, Math.floor((windowHeight * .5 - 108) / 6)));
-  // The weekday row and the handle around the rows of dates.
-  const chrome = 44;
+  // The weekday row, the handle and the glass's padding around the rows of dates.
+  const chrome = 44 + calendarPadding;
   const openHeight = chrome + rowHeight * 6;
   const days = useMemo(() => Array.from({ length: 42 }, (_, index) => addDays(gridStart, index)), [gridStart]);
   const todayKey = dayKey(new Date());
@@ -798,9 +813,15 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
       pointerEvents={expanded ? 'auto' : 'none'}
       accessibilityElementsHidden={!expanded}
       importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
-      style={[styles.calendar, { height }]}
+      style={[styles.calendar, !liquidGlass && { backgroundColor: theme.surfaceElevated }, { height }]}
     >
-      <Animated.View style={{ opacity: fade, transform: [{ translateY: drop }] }}>
+      {liquidGlass ? <Host pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Spacer modifiers={[
+          frame({ maxWidth: 100000, maxHeight: 100000 }),
+          glassEffect({ glass: { variant: 'regular' }, shape: 'roundedRectangle', cornerRadius: radius.card }),
+        ]} />
+      </Host> : null}
+      <Animated.View style={{ opacity: fade, transform: [{ translateY: drop }], paddingTop: calendarPadding }}>
       <View style={styles.weekdayRow}>{weekdayLabels(mondayFirst).map((day, index) => <Text key={`${day}-${index}`} style={[styles.weekday, { color: theme.secondary }]}>{day}</Text>)}</View>
       <View style={styles.calendarGridViewport}>
         <Animated.View style={{ transform: [{ translateX: slide }] }}>
@@ -830,10 +851,10 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
         <Pressable onPress={() => onExpandedChange(!expanded)} hitSlop={8} style={styles.calendarHandleButton}><View style={[styles.calendarHandle, { backgroundColor: theme.tertiary }]} /></Pressable>
       </View>
       </Animated.View>
-      <View style={[styles.calendarRule, { backgroundColor: theme.separator }]} />
     </Animated.View>
   );
 }
+const calendarPadding = 8;
 
 /** Festival labels for the 42-day grid, cached per grid so paging months is cheap. */
 function useFestivals(gridStart: Date, enabled: boolean) {
@@ -1082,10 +1103,11 @@ function shortDate(date: Date) { return formatDate(date, { month: 'numeric', day
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  // Folded into the title until it's asked for: no card of its own, and a
-  // hairline where the list begins, clipped away with the rest when folded.
-  calendar: { overflow: 'hidden', paddingHorizontal: grouped.inset - 4 },
-  calendarRule: { position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
+  // Over the list, from the bottom of the title band down.
+  calendarLayer: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 20 },
+  // Folded into the title until it's asked for, then a pane of Liquid Glass
+  // (a plain elevated surface before iOS 26) that grows down out of it.
+  calendar: { overflow: 'hidden', marginHorizontal: 8, marginTop: 2, paddingHorizontal: 4, borderRadius: radius.card },
   monthTitleButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 6 },
   weekdayRow: { height: 24, flexDirection: 'row', alignItems: 'center' },
   weekday: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '500' },

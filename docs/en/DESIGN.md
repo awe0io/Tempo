@@ -151,7 +151,7 @@ Content-layer components live in `apps/ios-runtime/src/components`:
   - "Today" on the current day, and "Yesterday" or "Tomorrow" next to it.
   - Other days read like "Wed, Dec 9".
   - Year and month while the calendar is open.
-- **The calendar folds into the title.** Tap the title to drop down the month and swipe to change months. Picking a day folds it away again, and folded it takes no space.
+- **The calendar folds into the title.** Tap the title and a pane of native Liquid Glass (a raised plain surface before iOS 26) unrolls from it into the month, over the tasks, which stay where they are. Swipe to change months; push it up or tap beside it to fold it. Picking a day folds it away too, and folded it takes no space.
 - **Order:**
   1. That day's open tasks
   2. Overdue (Today only, titled in red)

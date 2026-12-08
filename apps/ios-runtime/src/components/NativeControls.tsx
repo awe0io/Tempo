@@ -12,7 +12,7 @@ type TimerStatus = 'idle' | 'running' | 'paused';
 
 // The glass button styles exist from iOS 26; before it the bordered styles
 // keep a visible shape (the system's fallback would be a bare text button).
-const liquidGlass = Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 26;
+export const liquidGlass = Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 26;
 export type NativeSymbolName = NonNullable<ComponentProps<typeof Image>['systemName']>;
 
 export function NativeSymbol({ name, color, size = 25, containerSize = 40 }: {
