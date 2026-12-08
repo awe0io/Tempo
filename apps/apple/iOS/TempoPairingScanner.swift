@@ -246,24 +246,39 @@ private struct TempoPairingView: View {
 /// The back camera's light. The scanner doesn't offer one, but the torch
 /// belongs to the device, so it can be switched while the scanner runs.
 ///
-/// Locking the device waits for the scanner's capture session, which used
-/// to hold the main thread and freeze the picture, so the switch happens on
-/// a queue of its own. The device is looked up once.
+/// The light must be switched on the camera the scanner is actually
+/// running. The scanner picks its own (on most iPhones a multi-lens camera,
+/// for close focus); switching the torch on the plain wide camera instead
+/// took the hardware away from the scanner and froze the picture for as
+/// long as the light was on. So the running session's camera is taken from
+/// its start notice, and the default camera is only a fallback.
+///
+/// Locking a device waits on the session, so the switch happens on a queue
+/// of its own rather than on the main thread.
 private enum PairingTorch {
-  private static let device = AVCaptureDevice.default(for: .video)
+  private static let fallback = AVCaptureDevice.default(for: .video)
   private static let queue = DispatchQueue(label: "one.darker.tempo.pairing-torch", qos: .userInitiated)
+  /// The camera of the scanner's running session.
+  @MainActor static var sessionDevice: AVCaptureDevice?
 
-  static var isAvailable: Bool { device?.hasTorch ?? false }
+  static var isAvailable: Bool { fallback?.hasTorch ?? false }
+
+  /// Remembers the camera of a session that just started running.
+  @MainActor static func adopt(_ session: AVCaptureSession) {
+    let cameras = session.inputs.compactMap { ($0 as? AVCaptureDeviceInput)?.device }
+    if let camera = cameras.first(where: { $0.hasTorch }) { sessionDevice = camera }
+  }
 
   /// Calls back on the main thread with whether the torch is on afterwards.
-  static func set(_ on: Bool, completion: @escaping @MainActor (Bool) -> Void) {
+  @MainActor static func set(_ on: Bool, completion: @escaping @MainActor (Bool) -> Void) {
+    let device = sessionDevice ?? fallback
     queue.async {
-      let applied = apply(on)
+      let applied = apply(on, on: device)
       Task { @MainActor in completion(applied) }
     }
   }
 
-  private static func apply(_ on: Bool) -> Bool {
+  private static func apply(_ on: Bool, on device: AVCaptureDevice?) -> Bool {
     guard let device, device.hasTorch else { return false }
     do {
       try device.lockForConfiguration()
@@ -324,8 +339,12 @@ private final class PairingCameraController: UIViewController, DataScannerViewCo
     scanner.didMove(toParent: self)
     runningObserver = NotificationCenter.default.addObserver(
       forName: .AVCaptureSessionDidStartRunning, object: nil, queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.revealPicture(after: 0.12) }
+    ) { [weak self] note in
+      let session = note.object as? AVCaptureSession
+      MainActor.assumeIsolated {
+        if let session { PairingTorch.adopt(session) }
+        self?.revealPicture(after: 0.12)
+      }
     }
     viewfinder.frame = view.bounds
     viewfinder.autoresizingMask = [.flexibleWidth, .flexibleHeight]
