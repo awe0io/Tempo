@@ -24,8 +24,7 @@ export function DeveloperToolsContent({ theme, snapshot, foregroundOTA }: Props)
   const showProgress = state.progress > 0 && (state.error || state.progress < 1);
 
   // No bounce at the top: a pull down there goes to the sheet, which then
-  // follows the finger and leaves at the system's pace. A bounce swallowed
-  // the drag and the sheet shot away on release.
+  // follows the finger.
   return (
     <ScrollView style={styles.scroll} bounces={false} contentContainerStyle={styles.content}>
       <FeatureHeader
