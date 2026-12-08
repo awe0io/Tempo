@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Keyboard, LayoutAnimation, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
+  ActivityIndicator, Animated, Keyboard, LayoutAnimation, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SwipeListView } from 'react-native-swipe-list-view';
-import { DatePicker, Host, Spacer } from '@expo/ui/swift-ui';
-import { datePickerStyle, frame, glassEffect, labelsHidden } from '@expo/ui/swift-ui/modifiers';
+import { DatePicker, Host } from '@expo/ui/swift-ui';
+import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
 
-import { NativeSymbol, liquidGlass } from '../components/NativeControls';
-import { EmptyState as PageEmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet, chromeTitleStyle } from '../components/Primitives';
-import { formatDate, isChineseLanguage, t, weekdayLabels } from '../i18n';
-import { launchOptions } from '../launchOptions';
+import { NativeSymbol } from '../components/NativeControls';
+import { EmptyState as PageEmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
+import { formatDate, t } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
+import { addDays, compareTasks, dayKey, dayOffset, isOnDay, isOverdue, parseDayKey, sameDay, sameOptionalDay, startOfDay, startOfWeek } from '../taskDates';
 import { grouped, radius, type TempoTheme } from '../theme';
 import type { TaskPriority, TempoCommand, TempoSnapshot, TempoTask } from '../types';
 
@@ -23,7 +23,7 @@ type Props = {
   capabilities: string[];
   /** Whether a model is set up; the AI features below also need host support. */
   aiConfigured: boolean;
-  command?: TempoCommand; consumeCommand: () => void;
+  command?: TempoCommand; consumeCommand: (command: TempoCommand) => void;
   perform: Perform;
 };
 
@@ -44,13 +44,10 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   const nativeToggleFeedback = capabilities.includes('feedback.taskToggle');
   // Older hosts ignore priority on task.add; editing has always supported it.
   const supportsAddPriority = capabilities.includes('task.addPriority');
-  // A shell with its own calendar draws Today's title and month itself and
-  // tells the page which day it chose.
+  // The shell draws Today's title and month and tells the page which day it
+  // chose, through the calendar command.
   const nativeCalendar = route === 'today' && capabilities.includes('today.nativeCalendar');
   const weekStartsMonday = preferences?.weekStartsMonday ?? true;
-  const showTaskIndicators = preferences?.showTaskIndicators ?? true;
-  // Festival labels come from the native calendar and are Chinese-only.
-  const showFestivals = (preferences?.showFestivals ?? true) && capabilities.includes('calendar.festivals') && isChineseLanguage();
   const supportsAIParse = aiConfigured && capabilities.includes('ai.parseTask');
   const briefEnabled = aiConfigured && capabilities.includes('ai.brief') && (preferences?.aiDailyBrief ?? true);
 
@@ -68,10 +65,8 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   const [showCompleted, setShowCompleted] = useState(true);
   const [undo, setUndo] = useState<TempoTask>();
   const [selectedDate, setSelectedDate] = useState(new Date());
-  const [calendarExpanded, setCalendarExpandedState] = useState(() => route === 'today' && launchOptions.calendarOpen);
-  // Where the title band ends: the calendar drops over the list from there.
-  const [calendarTop, setCalendarTop] = useState(0);
-  const [nativeCalendarOpen, setNativeCalendarOpen] = useState(false);
+  // Whether the shell's calendar is open over the list.
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [holding, setHolding] = useState<ReadonlySet<string>>(() => new Set());
   const holdTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const notesInput = useRef<TextInput>(null);
@@ -80,7 +75,6 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   // The title as typed right now, for checking a reply against after the await.
   const latestTitle = useRef(draftTitle);
   latestTitle.current = draftTitle;
-  const calendar = useRef(new Animated.Value(route === 'today' && launchOptions.calendarOpen ? 1 : 0)).current;
 
   useEffect(() => {
     if (command?.type === 'search') {
@@ -93,26 +87,17 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
     if (command?.type === 'returnToday') setSelectedDate(new Date());
     if (command?.type === 'aiAssistant') setAIVisible(true);
     if (command?.type === 'calendar') {
-      const [year, month, day] = (command.date ?? '').split('-').map(Number);
-      if (year && month && day) {
-        const next = new Date(year, month - 1, day);
-        setSelectedDate((current) => sameDay(current, next) ? current : next);
-      }
-      setNativeCalendarOpen(command.active ?? false);
+      const next = parseDayKey(command.date);
+      if (next) setSelectedDate((current) => sameDay(current, next) ? current : next);
+      setCalendarOpen(command.active ?? false);
     }
-    if (command) consumeCommand();
+    if (command) consumeCommand(command);
   }, [command, consumeCommand]);
 
   useEffect(() => {
     const timers = holdTimers.current;
     return () => timers.forEach(clearTimeout);
   }, []);
-
-  const setCalendarExpanded = useCallback((next: boolean) => {
-    calendar.stopAnimation();
-    setCalendarExpandedState(next);
-    Animated.spring(calendar, { toValue: next ? 1 : 0, useNativeDriver: true, stiffness: 240, damping: 26, mass: .8 }).start();
-  }, [calendar]);
 
   // Recomputed every render so the overdue boundary moves at midnight.
   const todayKey = dayKey(new Date());
@@ -157,16 +142,6 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
     for (const section of sections) for (const task of section.data) map.set(task.id, { task, section: section.key });
     return map;
   }, [sections]);
-
-  const markedDays = useMemo(() => {
-    const keys = new Set<string>();
-    if (!showTaskIndicators) return keys;
-    for (const task of tasks) {
-      if (task.status !== 'open') continue;
-      for (const value of [task.startAt, task.deadlineAt]) if (value) keys.add(dayKey(new Date(value)));
-    }
-    return keys;
-  }, [tasks, showTaskIndicators]);
 
   function openComposer(task?: TempoTask) {
     setEditing(task);
@@ -306,10 +281,13 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
     ];
   }, [weekStartsMonday, todayKey]);
 
-  // On Today the month is the page title, and the calendar folds into it.
-  const showMonthTitle = route === 'today' && !searchActive;
-  // Whatever calendar is open covers the list, so VoiceOver skips the list.
-  const listCovered = route === 'today' && (nativeCalendar ? nativeCalendarOpen : calendarExpanded);
+  // The open calendar covers the list, so VoiceOver skips the list.
+  const listCovered = nativeCalendar && calendarOpen;
+  // Today's title is the shell's; without it, the page names the day itself.
+  const pageTitle = searchActive ? undefined
+    : route === 'inbox' ? t('tasks.inbox')
+    : nativeCalendar ? undefined
+    : relativeDayLabel(selectedDate) ?? fullDate(selectedDate);
   // A brief of an empty day says nothing the empty state doesn't.
   const showBrief = briefEnabled && viewingToday && !normalizedQuery && sections.length > 0;
   const canParse = supportsAIParse && !editing;
@@ -317,18 +295,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   return (
     <Screen theme={theme}>
       <View style={styles.flex}>
-        <NativeChromeGap title={searchActive ? undefined : t('tasks.inbox')} theme={theme}>
-          {showMonthTitle && nativeCalendar ? <View /> : showMonthTitle ? <MonthTitle
-            theme={theme}
-            selected={selectedDate}
-            progress={calendar}
-            expanded={calendarExpanded}
-            onToggle={() => setCalendarExpanded(!calendarExpanded)}
-            onSelect={setSelectedDate}
-          /> : null}
-        </NativeChromeGap>
-
-        {route === 'today' && !nativeCalendar ? <View onLayout={(event) => setCalendarTop(event.nativeEvent.layout.y)} /> : null}
+        <NativeChromeGap title={pageTitle} theme={theme} />
 
         <View
           style={styles.listPanel}
@@ -428,34 +395,6 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
             contentContainerStyle={[sections.length ? styles.listContent : styles.emptyContent, { paddingBottom: 49 + safeAreaInsets.bottom + 24 }]}
           />
         </View>
-
-        {/* The calendar is a sheet of glass that drops from the title over
-            the tasks, which stay where they are and dim a little; touching
-            them, to tap or to scroll, folds it. */}
-        {route === 'today' && !nativeCalendar ? <View pointerEvents="box-none" style={[styles.calendarLayer, { top: calendarTop }]}>
-          <Animated.View
-            pointerEvents={calendarExpanded ? 'auto' : 'none'}
-            style={[StyleSheet.absoluteFill, styles.calendarScrim, { opacity: calendar.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' }) }]}
-          >
-            <Pressable
-              accessible={false}
-              importantForAccessibility="no"
-              onPressIn={() => setCalendarExpanded(false)}
-              style={StyleSheet.absoluteFill}
-            />
-          </Animated.View>
-          <CalendarStrip
-            theme={theme}
-            selected={selectedDate}
-            onSelect={setSelectedDate}
-            progress={calendar}
-            expanded={calendarExpanded}
-            onExpandedChange={setCalendarExpanded}
-            mondayFirst={weekStartsMonday}
-            markedDays={markedDays}
-            showFestivals={showFestivals}
-          />
-        </View> : null}
 
         {undo ? <UndoBanner key={undo.id} task={undo} theme={theme} bottomInset={safeAreaInsets.bottom} onUndo={() => perform('task.restore', { id: undo.id })} onDismiss={() => setUndo(undefined)} /> : null}
       </View>
@@ -689,259 +628,6 @@ function AIPlanner({ theme, selectedDate, perform, onClose }: {
   </ScrollView>;
 }
 
-/**
- * The title band's date, with the calendar folded away inside it: tap to
- * drop the month down (the title then names the month) or fold it back. Its chevron turns with the
- * calendar, following a drag too. VoiceOver users page months with its
- * actions; everyone else swipes the open calendar sideways.
- */
-function MonthTitle({ theme, selected, progress, expanded, onToggle, onSelect }: {
-  theme: TempoTheme;
-  selected: Date;
-  progress: Animated.Value;
-  expanded: boolean;
-  onToggle: () => void;
-  onSelect: (date: Date) => void;
-}) {
-  // Folded, the title names the chosen day: today, yesterday and tomorrow by
-  // name, any other day by its date and weekday. Open, the month being shown.
-  const relative = expanded ? undefined : relativeDayLabel(selected);
-  const label = expanded
-    ? formatDate(selected, { year: 'numeric', month: 'long' })
-    : relative ?? formatDate(selected, { month: 'long', day: 'numeric', weekday: 'short' });
-  const spoken = relative ? `${relative}, ${fullDate(selected)}` : label;
-  const turn = progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
-  return <Pressable
-    accessibilityRole="button"
-    accessibilityLabel={spoken}
-    accessibilityHint={expanded ? t('tasks.collapseCalendar') : t('tasks.expandCalendar')}
-    accessibilityState={{ expanded }}
-    accessibilityActions={[
-      { name: 'activate' },
-      { name: 'previousMonth', label: t('tasks.previousMonth') },
-      { name: 'nextMonth', label: t('tasks.nextMonth') },
-    ]}
-    onAccessibilityAction={({ nativeEvent }) => {
-      if (nativeEvent.actionName === 'previousMonth') onSelect(shiftMonth(selected, -1));
-      else if (nativeEvent.actionName === 'nextMonth') onSelect(shiftMonth(selected, 1));
-      else onToggle();
-    }}
-    onPress={onToggle}
-    hitSlop={6}
-    style={({ pressed }) => [styles.monthTitleButton, pressed && { opacity: .55 }]}
-  >
-    <Text numberOfLines={1} style={[chromeTitleStyle, { color: theme.text }]}>{label}</Text>
-    <Animated.View style={{ transform: [{ rotate: turn }] }}>
-      <NativeSymbol name="chevron.down" color={theme.secondary} size={11} containerSize={16} />
-    </Animated.View>
-  </Pressable>;
-}
-
-function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpandedChange, mondayFirst, markedDays, showFestivals }: {
-  theme: TempoTheme;
-  selected: Date;
-  onSelect: (date: Date) => void;
-  progress: Animated.Value;
-  expanded: boolean;
-  onExpandedChange: (expanded: boolean) => void;
-  mondayFirst: boolean;
-  markedDays: ReadonlySet<string>;
-  showFestivals: boolean;
-}) {
-  const gridStart = useMemo(
-    () => startOfWeek(new Date(selected.getFullYear(), selected.getMonth(), 1), mondayFirst),
-    [selected.getFullYear(), selected.getMonth(), mondayFirst],
-  );
-  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
-  // Each cell holds the date plus one line for a festival label or task dot.
-  const rowHeight = Math.max(44, Math.min(52, Math.floor((windowHeight * .5 - 108) / 6)));
-  // The weekday row, the handle and the glass's padding around the rows of dates.
-  const chrome = 44 + calendarPadding;
-  // Only the weeks the month reaches into.
-  const weeks = useMemo(() => {
-    const first = new Date(selected.getFullYear(), selected.getMonth(), 1);
-    const last = new Date(selected.getFullYear(), selected.getMonth() + 1, 0);
-    return Math.ceil((Math.round((first.getTime() - gridStart.getTime()) / 86400000) + last.getDate()) / 7);
-  }, [gridStart, selected.getFullYear(), selected.getMonth()]);
-  const openHeight = chrome + rowHeight * weeks;
-  const days = useMemo(() => Array.from({ length: weeks * 7 }, (_, index) => addDays(gridStart, index)), [gridStart, weeks]);
-  const todayKey = dayKey(new Date());
-  const festivals = useFestivals(gridStart, showFestivals);
-  const dragStart = useRef(expanded ? 1 : 0);
-  const liveProgress = useRef(expanded ? 1 : 0);
-  useEffect(() => {
-    const listener = progress.addListener(({ value }) => { liveProgress.current = value; });
-    return () => progress.removeListener(listener);
-  }, [progress]);
-  // Pushing it up folds the calendar back into the title; sideways pages it
-  // a month at a time.
-  const slide = useRef(new Animated.Value(0)).current;
-  const axis = useRef<'vertical' | 'horizontal'>('vertical');
-  const page = useRef({ selected, onSelect });
-  page.current = { selected, onSelect };
-  const wantsDrag = (_: unknown, gesture: { dx: number; dy: number }) => {
-    if (Math.abs(gesture.dy) > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.08) { axis.current = 'vertical'; return true; }
-    if (Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2) { axis.current = 'horizontal'; return true; }
-    return false;
-  };
-  const turnPage = (direction: 1 | -1) => {
-    const { selected: current, onSelect: select } = page.current;
-    const distance = windowWidth * .32;
-    Animated.timing(slide, { toValue: -direction * distance, duration: 90, useNativeDriver: true }).start(() => {
-      select(shiftMonth(current, direction));
-      slide.setValue(direction * distance);
-      Animated.spring(slide, { toValue: 0, useNativeDriver: true, stiffness: 260, damping: 26, mass: .7 }).start();
-    });
-  };
-  const pan = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: wantsDrag,
-    onMoveShouldSetPanResponderCapture: wantsDrag,
-    onPanResponderGrant: () => {
-      if (axis.current === 'horizontal') {
-        slide.stopAnimation();
-        return;
-      }
-      progress.stopAnimation();
-      dragStart.current = liveProgress.current;
-    },
-    onPanResponderMove: (_, gesture) => {
-      if (axis.current === 'horizontal') slide.setValue(gesture.dx * .45);
-      else progress.setValue(Math.max(0, Math.min(1, dragStart.current + gesture.dy / openHeight)));
-    },
-    onPanResponderRelease: (_, gesture) => {
-      if (axis.current === 'horizontal') {
-        if (gesture.dx < -48 || gesture.vx < -.35) turnPage(1);
-        else if (gesture.dx > 48 || gesture.vx > .35) turnPage(-1);
-        else Animated.spring(slide, { toValue: 0, useNativeDriver: true, stiffness: 260, damping: 26 }).start();
-        return;
-      }
-      const position = Math.max(0, Math.min(1, dragStart.current + gesture.dy / openHeight));
-      onExpandedChange(gesture.vy > .22 ? true : gesture.vy < -.22 ? false : position >= .5);
-    },
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderTerminate: (_, gesture) => {
-      if (axis.current === 'horizontal') {
-        Animated.spring(slide, { toValue: 0, useNativeDriver: true }).start();
-        return;
-      }
-      const position = Math.max(0, Math.min(1, dragStart.current + gesture.dy / openHeight));
-      onExpandedChange(position >= .5);
-    },
-  }), [onExpandedChange, progress, openHeight, windowWidth]);
-  // It grows out of the title: scale and fade from its top edge, all on the
-  // UI thread, so nothing is laid out again while it moves.
-  const scale = progress.interpolate({ inputRange: [0, 1], outputRange: [.92, 1], extrapolate: 'clamp' });
-  const drop = progress.interpolate({ inputRange: [0, 1], outputRange: [-openHeight * .04 - 10, 0], extrapolate: 'clamp' });
-  const fade = progress.interpolate({ inputRange: [0, .5, 1], outputRange: [0, .92, 1], extrapolate: 'clamp' });
-  const choose = (date: Date) => {
-    onSelect(date);
-    onExpandedChange(false);
-  };
-  return (
-    <Animated.View
-      {...pan.panHandlers}
-      pointerEvents={expanded ? 'auto' : 'none'}
-      accessibilityElementsHidden={!expanded}
-      importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
-      style={[
-        styles.calendar,
-        !liquidGlass && [styles.calendarFallback, { backgroundColor: theme.surfaceElevated, borderColor: theme.separator }],
-        { height: openHeight, opacity: fade, transform: [{ translateY: drop }, { scale }] },
-      ]}
-    >
-      {liquidGlass ? <Host pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <Spacer modifiers={[
-          frame({ maxWidth: 100000, maxHeight: 100000 }),
-          glassEffect({ glass: { variant: 'regular' }, shape: 'roundedRectangle', cornerRadius: radius.card }),
-        ]} />
-      </Host> : null}
-      <View style={{ paddingTop: calendarPadding }}>
-      <View style={styles.weekdayRow}>{weekdayLabels(mondayFirst).map((day, index) => <Text key={`${day}-${index}`} style={[styles.weekday, { color: theme.secondary }]}>{day}</Text>)}</View>
-      <View style={styles.calendarGridViewport}>
-        <Animated.View style={{ transform: [{ translateX: slide }] }}>
-          {Array.from({ length: weeks }, (_, row) => row).map((row) => <View key={row} style={[styles.weekRow, { height: rowHeight }]}>{days.slice(row * 7, row * 7 + 7).map((date) => {
-            const key = dayKey(date);
-            return <DateCell
-              key={key}
-              date={date}
-              selected={sameDay(date, selected)}
-              isToday={key === todayKey}
-              inCurrentMonth={date.getMonth() === selected.getMonth() && date.getFullYear() === selected.getFullYear()}
-              marked={markedDays.has(key)}
-              festival={festivals[key]}
-              theme={theme}
-              onPress={() => choose(date)}
-            />;
-          })}</View>)}
-        </Animated.View>
-      </View>
-      <View
-        accessible
-        accessibilityRole="button"
-        accessibilityLabel={expanded ? t('tasks.collapseCalendar') : t('tasks.expandCalendar')}
-        onAccessibilityTap={() => onExpandedChange(!expanded)}
-        style={styles.calendarHandleTouch}
-      >
-        <Pressable onPress={() => onExpandedChange(!expanded)} hitSlop={8} style={styles.calendarHandleButton}><View style={[styles.calendarHandle, { backgroundColor: theme.tertiary }]} /></Pressable>
-      </View>
-      </View>
-    </Animated.View>
-  );
-}
-const calendarPadding = 8;
-
-/** Festival labels for the 42-day grid, cached per grid so paging months is cheap. */
-function useFestivals(gridStart: Date, enabled: boolean) {
-  const cache = useRef(new Map<string, Record<string, string>>());
-  const key = dayKey(gridStart);
-  const [festivals, setFestivals] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (!enabled) {
-      setFestivals({});
-      return undefined;
-    }
-    const cached = cache.current.get(key);
-    if (cached) {
-      setFestivals(cached);
-      return undefined;
-    }
-    let active = true;
-    // Called directly: a missing label must not raise the global error banner.
-    tempoNative.perform('calendar.festivals', { from: key, days: 42 })
-      .then((value) => {
-        if (!active || !value || typeof value !== 'object') return;
-        const labels = value as Record<string, string>;
-        cache.current.set(key, labels);
-        setFestivals(labels);
-      })
-      .catch(() => undefined);
-    return () => { active = false; };
-  }, [key, enabled]);
-  return festivals;
-}
-
-function DateCell({ date, selected, isToday, inCurrentMonth, marked, festival, theme, onPress }: {
-  date: Date; selected: boolean; isToday: boolean; inCurrentMonth: boolean; marked: boolean; festival?: string; theme: TempoTheme; onPress: () => void;
-}) {
-  const label = [
-    formatDate(date, { month: 'long', day: 'numeric', weekday: 'long' }),
-    festival ? t('tasks.festival', { name: festival }) : undefined,
-    marked ? t('tasks.hasTasks') : undefined,
-  ].filter(Boolean).join(', ');
-  const numberColor = selected ? theme.onAccent : isToday ? theme.accent : inCurrentMonth ? theme.text : theme.tertiary;
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} onPress={onPress} style={({ pressed }) => [styles.dateCell, pressed && { opacity: .55 }]}>
-    <View style={[styles.dateDot, selected ? { backgroundColor: theme.accentFill } : isToday && { borderWidth: 1.5, borderColor: theme.accent }]}>
-      <Text style={[styles.dateNumber, { color: numberColor, opacity: selected || inCurrentMonth ? 1 : .48 }]}>{date.getDate()}</Text>
-    </View>
-    <View style={styles.dateMeta}>
-      {festival
-        ? <Text numberOfLines={1} style={[styles.festival, { color: selected || isToday ? theme.accent : theme.secondary, opacity: inCurrentMonth ? 1 : .48 }]}>{festival}</Text>
-        : marked ? <View style={[styles.taskMark, { backgroundColor: selected ? theme.accent : theme.tertiary }]} /> : null}
-    </View>
-  </Pressable>;
-}
-
 function TaskRow({ task, theme, done, first, last, showDate = true, overdue = false, onOpen, onToggle, swipeAnimatedValue }: {
   task: TempoTask; theme: TempoTheme; done: boolean; first: boolean; last: boolean; showDate?: boolean; overdue?: boolean;
   onOpen: () => void; onToggle: () => void; swipeAnimatedValue?: Animated.Value;
@@ -1103,31 +789,6 @@ function EmptyState({ theme, route, searching, viewingToday, onNewTask }: {
   return <View style={styles.empty}><PageEmptyState theme={theme} {...content} /></View>;
 }
 
-function compareTasks(a: TempoTask, b: TempoTask, holding: ReadonlySet<string>) {
-  const aDone = a.status === 'completed' && !holding.has(a.id);
-  const bDone = b.status === 'completed' && !holding.has(b.id);
-  if (aDone !== bDone) return aDone ? 1 : -1;
-  // Most recently completed first, matching the native task screens.
-  if (aDone) return (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt);
-  const aOrder = a.order ?? Date.parse(a.createdAt);
-  const bOrder = b.order ?? Date.parse(b.createdAt);
-  return aOrder - bOrder || a.createdAt.localeCompare(b.createdAt);
-}
-
-/** Matches the native "tasks on a day" rule: a start or a deadline on that day. */
-function isOnDay(task: TempoTask, date: Date) { return sameDay(task.startAt, date) || sameDay(task.deadlineAt, date); }
-function isOverdue(task: TempoTask, todayStart: Date) {
-  const dates = [task.startAt, task.deadlineAt].filter((value): value is string => !!value).map((value) => new Date(value));
-  return dates.length > 0 && dates.every((date) => date < todayStart);
-}
-function sameDay(value: string | Date | null | undefined, compare: Date) { if (!value) return false; const date = typeof value === 'string' ? new Date(value) : value; return date.getFullYear() === compare.getFullYear() && date.getMonth() === compare.getMonth() && date.getDate() === compare.getDate(); }
-function sameOptionalDay(a: Date | null, b: Date | null) { return a === null || b === null ? a === b : sameDay(a, b); }
-function startOfDay(date: Date) { return new Date(date.getFullYear(), date.getMonth(), date.getDate()); }
-function addDays(date: Date, count: number) { const result = new Date(date); result.setDate(result.getDate() + count); return result; }
-function startOfWeek(date: Date, mondayFirst: boolean) { return addDays(startOfDay(date), -(mondayFirst ? (date.getDay() + 6) % 7 : date.getDay())); }
-function shiftMonth(date: Date, amount: number) { const next = new Date(date.getFullYear(), date.getMonth() + amount, 1); next.setDate(Math.min(date.getDate(), new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate())); return next; }
-function dayKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; }
-function dayOffset(date: Date) { return Math.round((startOfDay(date).getTime() - startOfDay(new Date()).getTime()) / 864e5); }
 function relativeDayLabel(date: Date) {
   const offset = dayOffset(date);
   return offset === 0 ? t('tasks.today') : offset === 1 ? t('tasks.tomorrow') : offset === -1 ? t('tasks.yesterday') : undefined;
@@ -1138,29 +799,6 @@ function shortDate(date: Date) { return formatDate(date, { month: 'numeric', day
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  // Over the list, from the bottom of the title band down.
-  calendarLayer: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 20 },
-  // Folded into the title until it's asked for, then a pane of Liquid Glass
-  // (a plain elevated surface before iOS 26) that grows down out of it.
-  calendar: { overflow: 'hidden', marginHorizontal: 8, marginTop: 2, paddingHorizontal: 4, borderRadius: radius.card },
-  // Before Liquid Glass: a raised card with a hairline edge. The shadow needs
-  // the clip off, so the card keeps its corners with the radius alone.
-  calendarFallback: { overflow: 'visible', borderWidth: StyleSheet.hairlineWidth, shadowColor: '#000', shadowOpacity: .14, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
-  calendarScrim: { backgroundColor: 'rgba(0,0,0,0.16)' },
-  monthTitleButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 6 },
-  weekdayRow: { height: 24, flexDirection: 'row', alignItems: 'center' },
-  weekday: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '500' },
-  calendarGridViewport: { overflow: 'hidden' },
-  weekRow: { flexDirection: 'row' },
-  dateCell: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  dateDot: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  dateNumber: { fontSize: 15, fontWeight: '500', fontVariant: ['tabular-nums'] },
-  dateMeta: { height: 11, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  festival: { fontSize: 9, lineHeight: 11, fontWeight: '500' },
-  taskMark: { width: 4, height: 4, borderRadius: 2 },
-  calendarHandleTouch: { height: 20, alignItems: 'center', justifyContent: 'center' },
-  calendarHandleButton: { width: 104, height: 20, alignItems: 'center', justifyContent: 'center' },
-  calendarHandle: { width: 34, height: 4, borderRadius: 2, opacity: .38 },
   listPanel: { flex: 1, marginTop: 10 },
   listContent: { paddingHorizontal: grouped.inset, paddingBottom: 18 },
   emptyContent: { flexGrow: 1, paddingHorizontal: grouped.inset },

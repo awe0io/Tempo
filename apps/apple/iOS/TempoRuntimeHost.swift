@@ -18,8 +18,6 @@ struct TempoRuntimeScreen: View {
             "route": route.runtimeRoute,
             "locale": Locale.current.identifier,
             "palette": "abyss",
-            // Screenshot runs only: open Today's calendar at launch.
-            "screenshotCalendar": UserDefaults.standard.bool(forKey: "TempoScreenshotCalendar"),
           ]
         )
         .id(runtimeGeneration)
@@ -150,7 +148,7 @@ private struct TempoRuntimeChrome: View {
         if (route == .pomodoro || route == .rss) && !searchExpanded {
           Button {
             NotificationCenter.default.post(name: .tempoOpenTool, object: nil)
-            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            TempoFeedback.impact()
           } label: {
             Image(systemName: "chevron.left")
               .font(.system(size: 17, weight: .semibold))
@@ -257,7 +255,7 @@ private struct TempoRuntimeChrome: View {
   private var weatherButton: some View {
     Button {
       Task { await ambientStore.load(force: true) }
-      UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+      TempoFeedback.impact()
     } label: {
       Group {
         if ambientStore.isLoading {
@@ -355,7 +353,7 @@ private struct TempoRuntimeChrome: View {
       searchFocused = true
     }
     TempoNativeRegistry.shared.sendCommand("search", payload: ["query": searchText, "active": true])
-    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+    TempoFeedback.impact()
   }
 
   private func closeSearch() {
@@ -370,7 +368,7 @@ private struct TempoRuntimeChrome: View {
   private func chromeButton(_ symbol: String, command: String) -> some View {
     Button {
       TempoNativeRegistry.shared.sendCommand(command)
-      UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+      TempoFeedback.impact()
     } label: {
       Image(systemName: symbol)
         .font(.system(size: 17, weight: .semibold))
@@ -448,11 +446,11 @@ private struct TempoRuntimeChrome: View {
   private func send(_ command: String) {
     if command == "returnToday" && calendarSupported {
       calendarDate = .now
-      UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+      TempoFeedback.impact()
       return
     }
     TempoNativeRegistry.shared.sendCommand(command)
-    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+    TempoFeedback.impact()
   }
 
   private func chromeAccessibilityLabel(_ command: String) -> String {

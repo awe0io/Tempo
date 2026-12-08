@@ -10,7 +10,7 @@ import { grouped, radius, type TempoTheme } from '../theme';
 import type { PomodoroState, TempoCommand } from '../types';
 
 export function FocusScreen({ theme, pomodoro, remaining, weekStartsMonday = true, command, consumeCommand, perform }: {
-  theme: TempoTheme; pomodoro?: PomodoroState; remaining: number; weekStartsMonday?: boolean; command?: TempoCommand; consumeCommand: () => void;
+  theme: TempoTheme; pomodoro?: PomodoroState; remaining: number; weekStartsMonday?: boolean; command?: TempoCommand; consumeCommand: (command: TempoCommand) => void;
   perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
 }) {
   const [statistics, setStatistics] = useState(false);
@@ -20,7 +20,7 @@ export function FocusScreen({ theme, pomodoro, remaining, weekStartsMonday = tru
     if (command?.type === 'timerSettings') setTimerSettings(true);
     if (command?.type === 'resetTimer') void perform('pomodoro.reset');
     if (command?.type === 'stopTimer') void perform('pomodoro.stop');
-    if (command) consumeCommand();
+    if (command) consumeCommand(command);
   }, [command, consumeCommand]);
   const state = pomodoro ?? { mode: 'focus', status: 'idle', remainingSeconds: remaining, completedFocusSessions: 0, focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakEvery: 4, dailyFocusGoal: 4, timerDirection: 'countdown', focusHistory: [] } as PomodoroState;
   const totalSeconds = Math.max(1, (state.mode === 'focus' ? state.focusMinutes : state.mode === 'shortBreak' ? state.shortBreakMinutes : state.longBreakMinutes) * 60);

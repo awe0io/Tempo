@@ -151,7 +151,7 @@ Content-layer components live in `apps/ios-runtime/src/components`:
   - "Today" on the current day, and "Yesterday" or "Tomorrow" next to it.
   - Other days read like "Wed, Dec 9".
   - Year and month while the calendar is open.
-- **The calendar folds into the title.** The shell draws the title as a capsule of Liquid Glass (Today, Yesterday, Tomorrow, or the date and weekday). Tap it and the capsule morphs into a pane of glass holding the month, over the tasks, which stay where they are under a light dim (16% black) while the top buttons fade. The month shows only the weeks it needs, with other months' days left blank. Swipe or use the arrows to change months; tap the month title, push the pane up, or touch the tasks (tap or drag) to fold it. Picking a day folds it too. While it is open VoiceOver reads only the calendar. Before iOS 26 the capsule and pane are material, the pane with a hairline edge and a shadow, and it grows out of the title. With an older app binary the runtime draws the same pane as a fallback.
+- **The calendar folds into the title.** The shell draws the title as a capsule of Liquid Glass (Today, Yesterday, Tomorrow, or the date and weekday). Tap it and the capsule morphs into a pane of glass holding the month, over the tasks, which stay where they are under a light dim (16% black) while the top buttons fade. The month shows only the weeks it needs, with other months' days left blank. Swipe or use the arrows to change months; tap the month title, push the pane up, or touch the tasks (tap or drag) to fold it. Picking a day folds it too. While it is open VoiceOver reads only the calendar. Before iOS 26 the capsule and pane are material, the pane with a hairline edge and a shadow, and it grows out of the title.
 - **Order:**
   1. That day's open tasks
   2. Overdue (Today only, titled in red)
@@ -186,7 +186,7 @@ Undated tasks live here. New tasks start without a date. It works like Today, wi
 
 ### RSS
 
-- One compact row of filter chips at the top: all, unread, starred, folders, feeds. It scrolls sideways.
+- One compact row of filter chips at the top: all, unread, starred, folders, feeds. It scrolls sideways from edge to edge of the screen, never cut off at the cards' inset. Unselected chips are white like the cards; the selected one is light blue with blue text.
 - Each article is one row: feed and time, the title (bold with a blue dot while unread), and two lines of summary. With AI list summaries on, the summary becomes a ✦ one-line summary.
 - The reader opens in a sheet and puts the text first. AI summary and translation are two buttons. Web mode hides the site's navigation and footer.
 

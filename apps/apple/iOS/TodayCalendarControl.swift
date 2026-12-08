@@ -185,9 +185,9 @@ struct TodayCalendarControl: View {
     let calendar = Calendar.current
     let isSelected = calendar.isDate(date, inSameDayAs: selected)
     let isToday = calendar.isDateInToday(date)
-    let festival = festivalsShown ? FestivalCalendar.title(for: date) : nil
+    let festival = festivalsShown ? TempoFestivalCalendar.title(for: date) : nil
     return Button {
-      UISelectionFeedbackGenerator().selectionChanged()
+      TempoFeedback.selection()
       selected = date
       setExpanded(false)
     } label: {
@@ -248,13 +248,13 @@ struct TodayCalendarControl: View {
 
   private func turnPage(_ direction: Int) {
     guard let next = Calendar.current.date(byAdding: .month, value: direction, to: month) else { return }
-    UISelectionFeedbackGenerator().selectionChanged()
+    TempoFeedback.selection()
     pageEdge = direction > 0 ? .trailing : .leading
     withAnimation(.snappy(duration: 0.28)) { month = next }
   }
 
   private func toggle() {
-    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+    TempoFeedback.impact()
     setExpanded(!expanded)
   }
 
@@ -331,10 +331,18 @@ struct TodayCalendarControl: View {
     return calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? date
   }
 
-  private static func formatted(_ date: Date, template: String) -> String {
+  /// One formatter per template and locale: the grid labels every day of
+  /// the month on each render, and a formatter is slow to make.
+  @MainActor private static var formatters: [String: DateFormatter] = [:]
+
+  @MainActor private static func formatted(_ date: Date, template: String) -> String {
+    let locale = Locale.current
+    let key = "\(locale.identifier)|\(template)"
+    if let formatter = formatters[key] { return formatter.string(from: date) }
     let formatter = DateFormatter()
-    formatter.locale = .current
+    formatter.locale = locale
     formatter.setLocalizedDateFormatFromTemplate(template)
+    formatters[key] = formatter
     return formatter.string(from: date)
   }
 }
