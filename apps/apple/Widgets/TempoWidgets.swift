@@ -26,13 +26,9 @@ private enum TempoWidgetPalette {
   static let liveSecondary = Color(uiColor: color(0xE4E4E4).withAlphaComponent(0.6))
   static let breakAccent = adaptive(light: 0x34C759, dark: 0x30D158)
   static let liveBreak = Color(uiColor: color(0x30D158))
-  static let liveIdle = Color(uiColor: color(0x8E8E93))
 
   /// Focus is blue and a break is green, so the phase reads at a glance.
   static func phase(_ mode: String) -> Color { mode == "focus" ? accent : breakAccent }
-  static func livePhase(_ mode: String, status: String) -> Color {
-    status == "paused" ? liveIdle : (mode == "focus" ? liveAccent : liveBreak)
-  }
   static let hairline = Color(uiColor: UIColor { traits in
     traits.userInterfaceStyle == .dark
       ? UIColor.white.withAlphaComponent(0.10)
@@ -707,86 +703,39 @@ struct TempoLiveActivity: Widget {
         .activitySystemActionForegroundColor(TempoWidgetPalette.liveInk)
         .widgetURL(URL(string: "qingxu://pomodoro"))
     } dynamicIsland: { context in
-      let timer = TimerSnapshot(context.state)
-      let tint = TempoWidgetPalette.livePhase(timer.mode, status: timer.status)
+      let state = context.state
+      let timer = TimerSnapshot(state)
+      let tint = TempoWidgetPalette.phase(live: timer)
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          HStack(spacing: 8) {
-            Image(systemName: timer.isPaused ? "pause.fill" : timer.symbol)
-              .font(.system(size: 14, weight: .semibold))
-              .foregroundStyle(tint)
-              .frame(width: 30, height: 30)
-              .background(tint.opacity(0.18), in: Circle())
-            VStack(alignment: .leading, spacing: 1) {
-              Text(timer.modeTitle)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(TempoWidgetPalette.liveInk)
-              Text(liveStatus(context.state, timer: timer))
-                .font(.caption2)
-                .foregroundStyle(TempoWidgetPalette.liveSecondary)
-            }
-            .lineLimit(1)
-          }
-          .padding(.leading, 4)
+          LiveTimerControls(timer: timer, tint: tint, size: 44)
+            .padding(.leading, 6)
+            .padding(.top, 4)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          TimerClock(timer: timer, date: .now)
-            .font(.system(size: 30, weight: .semibold, design: .rounded).monospacedDigit())
-            .foregroundStyle(timer.isPaused ? TempoWidgetPalette.liveSecondary : tint)
-            .multilineTextAlignment(.trailing)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .frame(maxWidth: 120, alignment: .trailing)
-            .padding(.trailing, 4)
-            .id(timer.mode + context.state.phaseID)
-            .dynamicIsland(verticalPlacement: .belowIfTooWide)
+          LivePhaseClock(timer: timer, tint: tint, clockSize: 34, labelSize: 13)
+            .padding(.trailing, 6)
+            .id(state.phaseID)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(spacing: 8) {
-            if !timer.isCountUp {
-              PhaseProgressBar(timer: timer, date: .now, tint: tint)
-            }
-            HStack(spacing: 8) {
-              Text(tempoLocalizedFormat("今日 %d/%d", context.state.todayCompleted, context.state.dailyGoal))
-              Spacer(minLength: 12)
-              Text(goalSummary(context.state))
-            }
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(TempoWidgetPalette.liveSecondary)
-            .lineLimit(1)
-          }
-          .padding(.horizontal, 4)
-          .padding(.top, 4)
-          .accessibilityElement(children: .combine)
+          LiveProgressFooter(state: state, timer: timer, tint: tint)
+            .padding(.horizontal, 6)
+            .padding(.top, 6)
         }
       } compactLeading: {
-        Image(systemName: timer.isPaused ? "pause.fill" : timer.symbol)
-          .font(.system(size: 12, weight: .semibold))
-          .foregroundStyle(tint)
+        LivePhaseRing(timer: timer, tint: tint, symbolSize: 9)
+          .frame(width: 22, height: 22)
       } compactTrailing: {
         TimerClock(timer: timer, date: .now)
-          .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+          .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
           .foregroundStyle(timer.isPaused ? TempoWidgetPalette.liveSecondary : tint)
           .multilineTextAlignment(.trailing)
           .lineLimit(1)
           .minimumScaleFactor(0.7)
-          .frame(width: 46, alignment: .trailing)
-          .id(context.state.phaseID)
+          .frame(width: 48, alignment: .trailing)
+          .id(state.phaseID)
       } minimal: {
-        if let interval = timer.liveInterval(at: .now) {
-          ProgressView(timerInterval: interval, countsDown: true) {
-            EmptyView()
-          } currentValueLabel: {
-            Image(systemName: timer.symbol)
-              .font(.system(size: 9, weight: .bold))
-              .foregroundStyle(tint)
-          }
-          .progressViewStyle(.circular)
-          .tint(tint)
-        } else {
-          Image(systemName: timer.isPaused ? "pause.fill" : timer.symbol)
-            .foregroundStyle(tint)
-        }
+        LivePhaseRing(timer: timer, tint: tint, symbolSize: 9)
       }
       .widgetURL(URL(string: "qingxu://pomodoro"))
       .keylineTint(tint)
@@ -794,62 +743,178 @@ struct TempoLiveActivity: Widget {
   }
 }
 
-/// While running, the line under the phase name shows today's count; when
-/// paused or ended it says so.
-@available(iOSApplicationExtension 16.2, *)
-private func liveStatus(_ state: TempoPomodoroAttributes.ContentState, timer: TimerSnapshot) -> String {
-  if timer.isRunning, !timer.hasEnded(at: .now) {
-    return tempoLocalizedFormat("今日 %d/%d", state.todayCompleted, state.dailyGoal)
+private extension TempoWidgetPalette {
+  /// The phase colour on the dark Live Activity surface. A pause keeps the
+  /// phase's colour on the buttons; only the clock dims.
+  static func phase(live timer: TimerSnapshot) -> Color {
+    timer.mode == "focus" ? liveAccent : liveBreak
   }
-  return timer.statusTitle(at: .now)
 }
 
+/// How far into the phase the timer is, as a ring around the phase symbol:
+/// filling by itself while a countdown runs, still when paused, and a pause
+/// glyph in place of the symbol while paused.
+private struct LivePhaseRing: View {
+  let timer: TimerSnapshot
+  let tint: Color
+  let symbolSize: CGFloat
+
+  var body: some View {
+    let glyph = Image(systemName: timer.isPaused ? "pause.fill" : timer.symbol)
+      .font(.system(size: symbolSize, weight: .bold))
+      .foregroundStyle(timer.isPaused ? TempoWidgetPalette.liveSecondary : tint)
+    Group {
+      if let interval = timer.liveInterval(at: .now) {
+        ProgressView(timerInterval: interval, countsDown: false) {
+          EmptyView()
+        } currentValueLabel: {
+          glyph
+        }
+      } else if timer.isCountUp {
+        // A count-up has no end to measure against: a closed ring.
+        ProgressView(value: timer.isRunning ? 1 : 0) {
+          EmptyView()
+        } currentValueLabel: {
+          glyph
+        }
+      } else {
+        ProgressView(value: timer.staticProgress(at: .now)) {
+          EmptyView()
+        } currentValueLabel: {
+          glyph
+        }
+      }
+    }
+    .progressViewStyle(.circular)
+    .tint(timer.isPaused ? TempoWidgetPalette.liveSecondary : tint)
+    .accessibilityHidden(true)
+  }
+}
+
+/// Pause or resume and stop, as round buttons, like the system timer's Live
+/// Activity. They run in the app without opening it. A countdown that has
+/// already ended waits for the app to move on, so it shows a full ring instead.
+private struct LiveTimerControls: View {
+  let timer: TimerSnapshot
+  let tint: Color
+  let size: CGFloat
+
+  var body: some View {
+    if timer.hasEnded(at: .now) {
+      LivePhaseRing(timer: timer, tint: tint, symbolSize: size * 0.3)
+        .frame(width: size, height: size)
+    } else {
+      HStack(spacing: size * 0.22) {
+        Button(intent: TempoToggleTimerIntent()) {
+          Image(systemName: timer.isRunning ? "pause.fill" : "play.fill")
+            .font(.system(size: size * 0.38, weight: .bold))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(tint.opacity(0.24), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(tempoLocalized(timer.isRunning ? "暂停" : "继续")))
+        Button(intent: TempoStopTimerIntent()) {
+          Image(systemName: "stop.fill")
+            .font(.system(size: size * 0.32, weight: .bold))
+            .foregroundStyle(TempoWidgetPalette.liveInk)
+            .frame(width: size, height: size)
+            .background(TempoWidgetPalette.liveInk.opacity(0.16), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(tempoLocalized("结束")))
+      }
+    }
+  }
+}
+
+/// The phase name over the clock, right-aligned: what the timer is doing and
+/// how long is left (or has passed, counting up).
+private struct LivePhaseClock: View {
+  let timer: TimerSnapshot
+  let tint: Color
+  let clockSize: CGFloat
+  let labelSize: CGFloat
+
+  var body: some View {
+    VStack(alignment: .trailing, spacing: 0) {
+      Text(phaseLabel)
+        .font(.system(size: labelSize, weight: .semibold))
+        .foregroundStyle(timer.isPaused ? TempoWidgetPalette.liveSecondary : tint)
+        .lineLimit(1)
+      TimerClock(timer: timer, date: .now)
+        .font(.system(size: clockSize, weight: .semibold, design: .rounded).monospacedDigit())
+        .foregroundStyle(timer.isPaused ? TempoWidgetPalette.liveSecondary : TempoWidgetPalette.liveInk)
+        .multilineTextAlignment(.trailing)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .contentTransition(.numericText(countsDown: !timer.isCountUp))
+    }
+    .frame(maxWidth: .infinity, alignment: .trailing)
+    .accessibilityElement(children: .combine)
+  }
+
+  private var phaseLabel: String {
+    if timer.hasEnded(at: .now) { return tempoLocalized("本轮已结束") }
+    if timer.isPaused { return tempoLocalizedFormat("%@ · 已暂停", timer.modeTitle) }
+    return timer.modeTitle
+  }
+}
+
+/// The phase's progress bar (countdowns only) over a line on today's goal.
+@available(iOSApplicationExtension 16.2, *)
+private struct LiveProgressFooter: View {
+  let state: TempoPomodoroAttributes.ContentState
+  let timer: TimerSnapshot
+  let tint: Color
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if !timer.isCountUp {
+        PhaseProgressBar(timer: timer, date: .now, tint: timer.isPaused ? TempoWidgetPalette.liveSecondary : tint)
+      }
+      HStack(spacing: 6) {
+        Image(systemName: state.todayCompleted >= state.dailyGoal ? "checkmark.circle.fill" : "target")
+          .font(.system(size: 11, weight: .semibold))
+          .foregroundStyle(state.todayCompleted >= state.dailyGoal ? TempoWidgetPalette.liveBreak : TempoWidgetPalette.liveSecondary)
+        Text(goalSummary(state))
+          .font(.system(size: 13, weight: .medium).monospacedDigit())
+          .foregroundStyle(TempoWidgetPalette.liveSecondary)
+          .lineLimit(1)
+      }
+      .accessibilityElement(children: .combine)
+    }
+  }
+}
+
+/// Today's count against the goal, with what is left of it.
 @available(iOSApplicationExtension 16.2, *)
 private func goalSummary(_ state: TempoPomodoroAttributes.ContentState) -> String {
   let remaining = max(0, state.dailyGoal - state.todayCompleted)
   return remaining == 0
-    ? tempoLocalized("今日目标已完成")
-    : tempoLocalizedFormat("还差 %d 次", remaining)
+    ? tempoLocalizedFormat("今日 %d/%d · 目标已完成", state.todayCompleted, state.dailyGoal)
+    : tempoLocalizedFormat("今日 %d/%d · 还差 %d 个", state.todayCompleted, state.dailyGoal, remaining)
 }
 
+/// The Lock Screen banner: the buttons on the left, the phase and a large
+/// clock on the right, then the progress and today's goal.
 @available(iOSApplicationExtension 16.2, *)
 private struct LiveActivityLockScreen: View {
   let state: TempoPomodoroAttributes.ContentState
 
   var body: some View {
     let timer = TimerSnapshot(state)
-    let tint = TempoWidgetPalette.livePhase(timer.mode, status: timer.status)
-    VStack(spacing: 12) {
-      HStack(spacing: 12) {
-        Image(systemName: timer.isPaused ? "pause.fill" : timer.symbol)
-          .font(.system(size: 16, weight: .semibold))
-          .foregroundStyle(tint)
-          .frame(width: 36, height: 36)
-          .background(tint.opacity(0.18), in: Circle())
-        VStack(alignment: .leading, spacing: 2) {
-          Text(timer.modeTitle)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(TempoWidgetPalette.liveInk)
-          Text(liveStatus(state, timer: timer))
-            .font(.caption)
-            .foregroundStyle(TempoWidgetPalette.liveSecondary)
-        }
-        .lineLimit(1)
-        Spacer(minLength: 8)
-        TimerClock(timer: timer, date: .now)
-          .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
-          .foregroundStyle(timer.isPaused ? TempoWidgetPalette.liveSecondary : TempoWidgetPalette.liveInk)
-          .multilineTextAlignment(.trailing)
-          .lineLimit(1)
-          .minimumScaleFactor(0.6)
-          .frame(maxWidth: 150, alignment: .trailing)
+    let tint = TempoWidgetPalette.phase(live: timer)
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(alignment: .center, spacing: 12) {
+        LiveTimerControls(timer: timer, tint: tint, size: 50)
+        LivePhaseClock(timer: timer, tint: tint, clockSize: 44, labelSize: 15)
           .id(state.phaseID)
       }
-      if !timer.isCountUp {
-        PhaseProgressBar(timer: timer, date: .now, tint: tint)
-      }
+      LiveProgressFooter(state: state, timer: timer, tint: tint)
     }
-    .padding(16)
+    .padding(.horizontal, 18)
+    .padding(.vertical, 16)
   }
 }
 

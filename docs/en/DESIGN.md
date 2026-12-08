@@ -258,9 +258,10 @@ Task planning lives under AI Assistant in Today's menu, and article summaries an
 ## System surfaces
 
 - **Widgets:** Today's Tasks, Focus Status, and Today Overview, in Home and Lock Screen sizes. They only read the App Group snapshot and deep-link back into the app for edits.
-- **Live Activity and Dynamic Island:**
-  - Compact shows only the phase and time left.
-  - Expanded shows progress, the phase, today's goal, and recent focus.
+- **Live Activity and Dynamic Island** (modelled on the system timer):
+  - Compact: a progress ring around the phase symbol on the left (a pause glyph while paused), the time left on the right. Minimal is the ring alone.
+  - Expanded and Lock Screen: two round buttons on the left, pause/resume and stop, which act in the app without opening it; the phase name over a large clock on the right; the phase's progress bar and "Today 2/4 · 2 to go" underneath.
+  - While paused the buttons keep the phase color and only the clock and progress turn gray. When a countdown has ended and waits for the app to move on, the buttons give way to a full ring.
   - Colors match the app: focus in accent blue, breaks in green.
 
 ## Copy

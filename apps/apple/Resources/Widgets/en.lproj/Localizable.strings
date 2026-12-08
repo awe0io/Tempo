@@ -39,3 +39,9 @@
 "短休息" = "Short Break";
 "本轮已结束" = "Session Ended";
 "以简洁热力图查看最近几个月的专注节奏。" = "Review your focus activity over recent months.";
+"暂停" = "Pause";
+"继续" = "Resume";
+"结束" = "Stop";
+"%@ · 已暂停" = "%@ · Paused";
+"今日 %d/%d · 目标已完成" = "Today %d/%d · Goal reached";
+"今日 %d/%d · 还差 %d 个" = "Today %d/%d · %d to go";
