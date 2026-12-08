@@ -252,7 +252,7 @@ const zhCN = {
   'tasks.releaseToDelete': '松开',
   'tasks.noMatches': '没有匹配的任务',
   'tasks.noToday': '今天还没有安排',
-  'tasks.planToday': '加一件今天要做的事，或者从收集箱里挑一件。',
+  'tasks.planToday': '新建一件今天的事，或从收集箱里挑一件。',
   'tasks.noDay': '这一天还没有安排',
   'tasks.planDay': '给这一天加一件要做的事。',
   'tasks.newTask': '新建任务',
