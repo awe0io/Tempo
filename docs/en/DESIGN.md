@@ -205,7 +205,7 @@ Undated tasks live here. New tasks start without a date. It works like Today, wi
   - The centred header matches AI Assistant: a grey hammer tile, the version and source as its line, and the OTA state in the capsule.
   - Below it are three groups: OTA Updates, Sync and Local Data.
   - The progress bar appears only while an update downloads or after one fails.
-  - It is the system's full-height page sheet, like the pairing scanner: the page behind steps back as it rises, and a swipe down carries it away at the system's pace. It has no close button.
+  - It has no close button: swipe down to close it. The page doesn't bounce at the top, so a pull down goes to the sheet, which follows the finger as the pairing scanner does.
 
 ### Pairing camera
 
