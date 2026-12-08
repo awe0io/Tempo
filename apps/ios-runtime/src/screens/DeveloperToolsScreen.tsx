@@ -6,7 +6,7 @@ import { FeatureHeader, type StatusTone } from '../components/FeatureHeader';
 import { Divider, Row, Section } from '../components/Primitives';
 import type { ForegroundOTAState } from '../hooks/useForegroundOTA';
 import { t } from '../i18n';
-import { grouped, tileColors, type TempoTheme } from '../theme';
+import { grouped, type TempoTheme } from '../theme';
 import type { TempoSnapshot } from '../types';
 
 type Props = { theme: TempoTheme; snapshot: TempoSnapshot; foregroundOTA: ForegroundOTAState };
@@ -29,8 +29,6 @@ export function DeveloperToolsContent({ theme, snapshot, foregroundOTA }: Props)
     <ScrollView style={styles.scroll} bounces={false} contentContainerStyle={styles.content}>
       <FeatureHeader
         theme={theme}
-        symbol="hammer.fill"
-        tile={tileColors.gray}
         title={t('app.developerTools')}
         tagline={tagline}
         status={state.title}
