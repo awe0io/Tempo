@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type PropsWithChildren, type ReactNode } from 'react';
 import BottomSheet, { BottomSheetView } from '@expo/ui/community/bottom-sheet';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { BottomSheet as NativeSheet, Group, Host, RNHostView } from '@expo/ui/swift-ui';
+import { presentationBackground, presentationDetents, presentationDragIndicator } from '@expo/ui/swift-ui/modifiers';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 
 import { NativeSymbol, type NativeSymbolName } from './NativeControls';
 import { grouped, radius, spacing, type TempoTheme } from '../theme';
@@ -183,7 +185,35 @@ export function Sheet({ visible, onClose, children, theme, snapPoints = ['58%', 
   );
 }
 
+/**
+ * A full-height page sheet, presented like the pairing scanner: the system's
+ * large detent, so the page behind steps back as it rises and a swipe down
+ * carries it away at the system's pace. Custom fractional detents (`Sheet`)
+ * get neither.
+ */
+export function PageSheet({ visible, onClose, children, theme }: PropsWithChildren<{
+  visible: boolean;
+  onClose: () => void;
+  theme: TempoTheme;
+}>) {
+  const { width } = useWindowDimensions();
+  return (
+    <Host style={[styles.pageSheetHost, { width }]} pointerEvents="none">
+      <NativeSheet isPresented={visible} onIsPresentedChange={(presented) => { if (!presented) onClose(); }}>
+        <Group modifiers={[presentationDetents(['large']), presentationDragIndicator('visible'), presentationBackground(theme.groupedBackground)]}>
+          <RNHostView>
+            <View style={[styles.pageSheet, { backgroundColor: theme.groupedBackground }]}>{children}</View>
+          </RNHostView>
+        </Group>
+      </NativeSheet>
+    </Host>
+  );
+}
+
 const styles = StyleSheet.create({
+  pageSheetHost: { position: 'absolute' },
+  // Fills the sheet without taking the scroll view's content height.
+  pageSheet: { flexGrow: 1, height: 0, paddingTop: 16 },
   screen: { flex: 1 },
   screenContent: { flex: 1 },
   scrollContent: { paddingBottom: 44 },

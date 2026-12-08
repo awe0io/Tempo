@@ -4,7 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
 import { NativeSymbol } from './components/NativeControls';
-import { Sheet } from './components/Primitives';
+import { PageSheet } from './components/Primitives';
 import { useForegroundOTA } from './hooks/useForegroundOTA';
 import { useTempo } from './hooks/useTempo';
 import { setAppLocale, t } from './i18n';
@@ -42,9 +42,9 @@ export default function App(props: RuntimeProps) {
       <StatusBar style={theme.dark ? 'light' : 'dark'} />
       {snapshot ? <RouteView tempo={tempo} /> : <View style={styles.loading}><ActivityIndicator color={theme.accent} /></View>}
       {error ? <Pressable accessibilityRole="button" accessibilityLabel={t('app.closeError')} onPress={clearError} style={({ pressed }) => [styles.toast, { backgroundColor: theme.dark ? theme.surfaceElevated : theme.text, borderColor: theme.dark ? theme.separator : 'transparent', opacity: pressed ? .82 : 1 }]}><Text numberOfLines={2} style={[styles.toastText, { color: theme.dark ? theme.text : theme.background }]}>{error}</Text><View style={styles.toastClose}><NativeSymbol name="xmark" color={theme.dark ? theme.secondary : theme.background} size={12} containerSize={20} /></View></Pressable> : null}
-      {snapshot ? <Sheet visible={developerToolsVisible} onClose={() => setDeveloperToolsVisible(false)} theme={theme} snapPoints={['82%', '96%']}>
+      {snapshot ? <PageSheet visible={developerToolsVisible} onClose={() => setDeveloperToolsVisible(false)} theme={theme}>
         <DeveloperToolsContent theme={theme} snapshot={snapshot} foregroundOTA={foregroundOTA} />
-      </Sheet> : null}
+      </PageSheet> : null}
     </SafeAreaProvider>
   );
 }
