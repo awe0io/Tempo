@@ -194,8 +194,14 @@ private struct TempoPairingView: View {
     .accessibilityAddTraits(highlighted ? .isSelected : [])
   }
 
+  /// The button answers at once; the light follows off the main thread, and
+  /// the button turns back if the device refused.
   private func setTorch(_ on: Bool) {
-    torchOn = PairingTorch.set(on)
+    if on && torchOn { return }
+    torchOn = on
+    PairingTorch.set(on) { applied in
+      if torchOn == on, applied != on { torchOn = applied }
+    }
   }
 
   @MainActor private func prepareCamera() async {
@@ -239,12 +245,26 @@ private struct TempoPairingView: View {
 
 /// The back camera's light. The scanner doesn't offer one, but the torch
 /// belongs to the device, so it can be switched while the scanner runs.
+///
+/// Locking the device waits for the scanner's capture session, which used
+/// to hold the main thread and freeze the picture, so the switch happens on
+/// a queue of its own. The device is looked up once.
 private enum PairingTorch {
-  static var isAvailable: Bool { AVCaptureDevice.default(for: .video)?.hasTorch ?? false }
+  private static let device = AVCaptureDevice.default(for: .video)
+  private static let queue = DispatchQueue(label: "one.darker.tempo.pairing-torch", qos: .userInitiated)
 
-  /// Returns whether the torch is on afterwards.
-  static func set(_ on: Bool) -> Bool {
-    guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return false }
+  static var isAvailable: Bool { device?.hasTorch ?? false }
+
+  /// Calls back on the main thread with whether the torch is on afterwards.
+  static func set(_ on: Bool, completion: @escaping @MainActor (Bool) -> Void) {
+    queue.async {
+      let applied = apply(on)
+      Task { @MainActor in completion(applied) }
+    }
+  }
+
+  private static func apply(_ on: Bool) -> Bool {
+    guard let device, device.hasTorch else { return false }
     do {
       try device.lockForConfiguration()
       defer { device.unlockForConfiguration() }
@@ -281,6 +301,8 @@ private final class PairingCameraController: UIViewController, DataScannerViewCo
   private let onCode: (String) -> Void
   private let onUnavailable: () -> Void
   private var lastCode: String?
+  private var started = false
+  private var runningObserver: NSObjectProtocol?
 
   init(onCode: @escaping (String) -> Void, onUnavailable: @escaping () -> Void) {
     self.onCode = onCode
@@ -293,25 +315,59 @@ private final class PairingCameraController: UIViewController, DataScannerViewCo
     super.viewDidLoad()
     addChild(scanner)
     view.addSubview(scanner.view)
+    view.backgroundColor = .black
     scanner.view.frame = view.bounds
     scanner.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    // Hidden until the capture session runs: the first frames used to sit
+    // still while scanning was set up on an already visible preview.
+    scanner.view.alpha = 0
     scanner.didMove(toParent: self)
+    runningObserver = NotificationCenter.default.addObserver(
+      forName: .AVCaptureSessionDidStartRunning, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.revealPicture(after: 0.12) }
+    }
     viewfinder.frame = view.bounds
     viewfinder.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     view.addSubview(viewfinder)
   }
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    // Only a code inside the frame counts.
-    scanner.regionOfInterest = viewfinder.scanArea(in: scanner.view.bounds)
+    // Only a code inside the frame counts. Set only when it moves: every
+    // assignment makes the scanner reconfigure, and layout runs many times
+    // while the sheet slides up.
+    let area = viewfinder.scanArea(in: scanner.view.bounds).integral
+    guard !area.isEmpty, area != scanner.regionOfInterest else { return }
+    scanner.regionOfInterest = area
+  }
+  // Scanning starts before the preview shows, so the session is set up once
+  // instead of being reconfigured under a running picture.
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    started = (try? scanner.startScanning()) != nil
   }
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    do { try scanner.startScanning() } catch { onUnavailable() }
+    if !started {
+      do { try scanner.startScanning(); started = true } catch { onUnavailable(); return }
+    }
+    // Shown anyway if the session's notice never comes.
+    revealPicture(after: 1.2)
   }
   override func viewWillDisappear(_ animated: Bool) {
     scanner.stopScanning()
+    started = false
     super.viewWillDisappear(animated)
+  }
+  deinit {
+    if let runningObserver { NotificationCenter.default.removeObserver(runningObserver) }
+  }
+
+  private func revealPicture(after delay: TimeInterval) {
+    guard scanner.view.alpha == 0 else { return }
+    UIView.animate(withDuration: 0.25, delay: delay, options: [.beginFromCurrentState, .allowUserInteraction]) {
+      self.scanner.view.alpha = 1
+    }
   }
   func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
     for case .barcode(let code) in addedItems {
