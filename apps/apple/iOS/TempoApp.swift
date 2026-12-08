@@ -294,6 +294,7 @@ private struct TempoNativeTabBar: UIViewRepresentable {
     tabBar.tintColor = TempoPalette.tabSelected
     tabBar.unselectedItemTintColor = TempoPalette.tabInk
     context.coordinator.installGestures(on: tabBar)
+    TempoTabBarMotion.prewarm()
     return tabBar
   }
 
@@ -363,8 +364,9 @@ private struct TempoNativeTabBar: UIViewRepresentable {
 
     func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
       guard visibleTabs.indices.contains(item.tag) else { return }
-      // Tapping the tab that is already selected changes nothing, so its
-      // icon stays still, as in Apple's apps.
+      // Tapping the tab that is already selected plays no icon clip, as in
+      // Apple's apps. It still writes the selection: Tools reads as selected
+      // inside a tool, and tapping it there goes back to the tools list.
       let reselected = selection.wrappedValue == visibleTabs[item.tag]
       selection.wrappedValue = visibleTabs[item.tag]
       if !reselected, let icon = TempoTabBarMotion.Icon(rawValue: visibleTabs[item.tag].rawValue) {

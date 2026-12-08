@@ -48,6 +48,23 @@ final class TempoTabBarMotion: NSObject {
     return image
   }
 
+  /// Renders every frame of every clip ahead of time, one icon per turn of
+  /// the main queue, so a tab's first tap doesn't draw its frames while the
+  /// glass selection is settling.
+  static func prewarm() {
+    Task { @MainActor in
+      try? await Task.sleep(nanoseconds: 1_200_000_000)
+      for icon in Icon.allCases {
+        guard let clip = clips[icon] else { continue }
+        let count = Int(clip.duration * framesPerSecond)
+        for frame in 0...count where frameCache[icon]?[frame] == nil {
+          frameCache[icon, default: [:]][frame] = render(clip, at: Double(frame) / framesPerSecond / clip.duration)
+        }
+        await Task.yield()
+      }
+    }
+  }
+
   func play(_ icon: Icon, on item: UITabBarItem, in bar: UITabBar) {
     // Re-tapping midway shouldn't yank the artwork back to its first pose.
     if self.item === item { return }
