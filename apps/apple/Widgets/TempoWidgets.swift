@@ -772,7 +772,7 @@ private struct LivePhaseRing: View {
         }
       } else if timer.isCountUp {
         // A count-up has no end to measure against: a closed ring.
-        ProgressView(value: timer.isRunning ? 1 : 0) {
+        ProgressView(value: timer.isRunning ? 1.0 : 0.0) {
           EmptyView()
         } currentValueLabel: {
           glyph
