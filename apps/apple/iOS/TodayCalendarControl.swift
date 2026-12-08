@@ -110,6 +110,8 @@ struct TodayCalendarControl: View {
     .padding(.horizontal, 8)
     .padding(.bottom, 10)
     .frame(maxWidth: .infinity)
+    // As tall as its weeks, never as tall as the screen.
+    .fixedSize(horizontal: false, vertical: true)
     .contentShape(Rectangle())
     .gesture(foldGesture)
     .accessibilityElement(children: .contain)
@@ -178,7 +180,8 @@ struct TodayCalendarControl: View {
             if let date = days[row * 7 + column] {
               dayCell(date, marked: marked.contains(Self.key(date)))
             } else {
-              Color.clear.frame(maxWidth: .infinity, minHeight: rowHeight)
+              // Fixed height: a bare Color.clear would take all the height on offer.
+              Color.clear.frame(maxWidth: .infinity).frame(height: rowHeight)
             }
           }
         }
@@ -220,7 +223,8 @@ struct TodayCalendarControl: View {
         }
         .frame(height: 11)
       }
-      .frame(maxWidth: .infinity, minHeight: rowHeight)
+      .frame(maxWidth: .infinity)
+      .frame(height: rowHeight)
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
