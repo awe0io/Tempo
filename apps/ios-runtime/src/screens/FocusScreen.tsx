@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
-import { NativeMenuPicker, NativeSymbol, NativeTimerDirectionControl, type NativeSymbolName } from '../components/NativeControls';
+import { NativeMenuPicker, NativeSymbol, NativeTimerControls, NativeTimerDirectionControl } from '../components/NativeControls';
 import { Screen, Sheet } from '../components/Primitives';
 import { ProgressRing } from '../components/ProgressRing';
 import { FocusStatistics } from './FocusStatistics';
@@ -49,14 +49,15 @@ export function FocusScreen({ theme, pomodoro, remaining, weekStartsMonday = tru
           <Text style={[styles.time, { color: theme.text, fontSize: Math.round(dialSize * .2), lineHeight: Math.round(dialSize * .23) }]}>{formatTime(remaining)}</Text>
           <Text style={[styles.status, { color: theme.secondary }]}>{state.status === 'running' ? t('focus.running') : state.status === 'paused' ? t('focus.paused') : t('focus.todayProgress', { completed: completedToday, goal: state.dailyFocusGoal })}</Text>
         </ProgressRing>
-        {state.status === 'idle' ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={t('focus.start')} onPress={() => perform('pomodoro.toggle')} style={({ pressed }) => [styles.startButton, { backgroundColor: theme.accentFill }, pressed && styles.buttonPressed]}><NativeSymbol name="play.fill" color={theme.onAccent} size={16} /><Text style={[styles.startText, { color: theme.onAccent }]}>{t('focus.start')}</Text></Pressable>
-        ) : (
-          <View style={styles.controls}>
-            <TimerActionButton theme={theme} label={t('focus.stopTimer')} symbol="stop.fill" onPress={() => perform('pomodoro.stop')} />
-            <TimerActionButton theme={theme} primary label={state.status === 'running' ? t('focus.pauseTimer') : t('focus.resumeTimer')} symbol={state.status === 'running' ? 'pause.fill' : 'play.fill'} onPress={() => perform('pomodoro.toggle')} />
-          </View>
-        )}
+        <NativeTimerControls
+          status={state.status}
+          startLabel={state.mode === 'focus' ? t('focus.startFocus') : t('focus.startBreak')}
+          accent={theme.accentFill}
+          neutral={theme.text}
+          width={Math.min(width - grouped.inset * 2, 360)}
+          onToggle={() => { void perform('pomodoro.toggle'); }}
+          onStop={() => { void perform('pomodoro.stop'); }}
+        />
         <TodaySummary theme={theme} completed={completedToday} goal={state.dailyFocusGoal} focusedSeconds={focusedToday} onPress={() => setStatistics(true)} />
       </View>
       <Sheet visible={statistics} onClose={() => setStatistics(false)} theme={theme} snapPoints={['94%']}>
@@ -87,7 +88,6 @@ function TodaySummary({ theme, completed, goal, focusedSeconds, onPress }: { the
     <View style={[styles.progressTrack, styles.summaryTrack, { backgroundColor: theme.surfaceMuted }]}><View style={[styles.progressFill, { backgroundColor: theme.accent, width }]} /></View>
   </Pressable>;
 }
-function TimerActionButton({ theme, label, symbol, primary = false, onPress }: { theme: TempoTheme; label: string; symbol: NativeSymbolName; primary?: boolean; onPress: () => void }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.actionButton, { backgroundColor: primary ? theme.accentFill : theme.surface, borderColor: primary ? theme.accentFill : theme.separator }, pressed && styles.buttonPressed]}><NativeSymbol name={symbol} color={primary ? theme.onAccent : theme.secondary} size={15} /><Text numberOfLines={1} style={[styles.actionLabel, { color: primary ? theme.onAccent : theme.text }]}>{label}</Text></Pressable>; }
 function TimerSettings({ theme, state, perform }: { theme: TempoTheme; state: PomodoroState; perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T> }) {
   return <View style={styles.timerSettingsBody}>
     <Text style={[styles.statsTitle, { color: theme.text }]}>{t('focus.timerSettings')}</Text>
@@ -111,8 +111,9 @@ const styles = StyleSheet.create({
   // Centered on the same 32pt line as the native buttons and page titles.
   timerChrome: { height: 64, alignItems: 'center', justifyContent: 'center' },
   timerBody: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 26 },
-  ring: { marginBottom: 36 },
-  summary: { alignSelf: 'stretch', marginHorizontal: grouped.inset, marginTop: 32, borderRadius: radius.card, paddingLeft: grouped.content, paddingRight: 12, paddingTop: 14, paddingBottom: 16 },
+  // The controls' host is taller than the buttons, which centre in it.
+  ring: { marginBottom: 28 },
+  summary: { alignSelf: 'stretch', marginHorizontal: grouped.inset, marginTop: 24, borderRadius: radius.card, paddingLeft: grouped.content, paddingRight: 12, paddingTop: 14, paddingBottom: 16 },
   summaryPressed: { opacity: .62 },
   summaryRow: { flexDirection: 'row', alignItems: 'center' },
   summaryItem: { flex: 1 },
@@ -123,13 +124,6 @@ const styles = StyleSheet.create({
   mode: { fontSize: 15, lineHeight: 20, fontWeight: '600', marginBottom: 6 },
   time: { fontWeight: '300', letterSpacing: -1.6, fontVariant: ['tabular-nums'] },
   status: { fontSize: 15, lineHeight: 20, marginTop: 6, fontVariant: ['tabular-nums'] },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  // Wide enough for "Resume timer" in English; equal widths keep the pair balanced.
-  actionButton: { width: 158, height: 54, borderRadius: 27, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  actionLabel: { flexShrink: 1, fontSize: 14, fontWeight: '600' },
-  startButton: { width: 180, height: 56, borderRadius: 28, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
-  startText: { fontSize: 17, fontWeight: '700' },
-  buttonPressed: { opacity: .76, transform: [{ scale: .94 }] },
   timerSettingsBody: { flex: 1, paddingHorizontal: grouped.inset, paddingTop: 8 },
   statsTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.4, marginBottom: 16 },
   summaryLabel: { fontSize: 13, lineHeight: 18, fontWeight: '500' },

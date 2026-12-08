@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { Host, Image, Picker, Text } from '@expo/ui/swift-ui';
-import { frame, labelsHidden, pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
+import { Platform } from 'react-native';
+import { Button, HStack, Host, Image, Label, Picker, Text } from '@expo/ui/swift-ui';
+import {
+  Animation, accessibilityLabel, animation, buttonBorderShape, buttonStyle, controlSize, font, frame, labelsHidden, pickerStyle, tag, tint,
+} from '@expo/ui/swift-ui/modifiers';
 
 import { t } from '../i18n';
 
 type TimerDirection = 'countdown' | 'countUp';
+type TimerStatus = 'idle' | 'running' | 'paused';
+
+// The glass button styles exist from iOS 26; before it the bordered styles
+// keep a visible shape (the system's fallback would be a bare text button).
+const liquidGlass = Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 26;
 export type NativeSymbolName = NonNullable<ComponentProps<typeof Image>['systemName']>;
 
 export function NativeSymbol({ name, color, size = 25, containerSize = 40 }: {
@@ -105,6 +113,63 @@ export function NativeTimerDirectionControl({ value, onChange }: {
         <Text modifiers={[tag('countdown')]}>{t('focus.pomodoroTimer')}</Text>
         <Text modifiers={[tag('countUp')]}>{t('focus.stopwatch')}</Text>
       </Picker>
+    </Host>
+  );
+}
+
+/**
+ * The timer's start, pause and stop buttons, drawn by the system: Liquid Glass
+ * on iOS 26, bordered buttons before it. Both sit in one SwiftUI stack, so the
+ * stop button slides in and the main button narrows in one animation.
+ */
+export function NativeTimerControls({ status, startLabel, accent, neutral, width, onToggle, onStop }: {
+  status: TimerStatus;
+  /** What "start" begins: a focus session or a break. */
+  startLabel: string;
+  accent: string;
+  neutral: string;
+  width: number;
+  onToggle: () => void;
+  onStop: () => void;
+}) {
+  const idle = status === 'idle';
+  const running = status === 'running';
+  return (
+    <Host style={{ width, height: 72 }}>
+      <HStack
+        spacing={14}
+        modifiers={[frame({ maxWidth: 1000, maxHeight: 1000 }), animation(Animation.snappy(), idle ? 0 : running ? 1 : 2)]}
+      >
+        {idle ? null : (
+          <Button
+            onPress={onStop}
+            modifiers={[
+              buttonStyle(liquidGlass ? 'glass' : 'bordered'),
+              buttonBorderShape('circle'),
+              controlSize('extraLarge'),
+              tint(neutral),
+              accessibilityLabel(t('focus.stopTimer')),
+            ]}
+          >
+            <Image systemName="stop.fill" size={18} modifiers={[frame({ width: 24, height: 24 })]} />
+          </Button>
+        )}
+        <Button
+          onPress={onToggle}
+          modifiers={[
+            buttonStyle(liquidGlass ? 'glassProminent' : 'borderedProminent'),
+            buttonBorderShape('capsule'),
+            controlSize('extraLarge'),
+            tint(accent),
+          ]}
+        >
+          <Label
+            title={idle ? startLabel : running ? t('focus.pause') : t('focus.resume')}
+            systemImage={running ? 'pause.fill' : 'play.fill'}
+            modifiers={[font({ size: 17, weight: 'semibold' }), frame({ width: idle ? 216 : 164, height: 24 })]}
+          />
+        </Button>
+      </HStack>
     </Host>
   );
 }

@@ -172,7 +172,7 @@ Undated tasks live here. New tasks start without a date. It works like Today, wi
 ### Pomodoro
 
 - The ring is the center of the page, with the accent beat dot at its leading edge. A narrow Pomodoro / Stopwatch switch sits above it.
-- Idle shows one Start capsule. Running shows two equal buttons: Stop and Pause / Resume.
+- The buttons are the system's Liquid Glass buttons (bordered system buttons before iOS 26). Idle shows one blue Start Focus capsule (Start Break between sessions). Once started, the capsule narrows to Pause / Resume and a round Stop button slides in on its left.
 - Below, a Today card shows sessions against the goal, today's time, and a progress bar. Tapping it opens the statistics.
 - **Statistics** read from now to all time:
   1. Today: a goal ring and today's time.
