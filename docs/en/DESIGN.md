@@ -133,7 +133,7 @@ Content-layer components live in `apps/ios-runtime/src/components`:
 | `Pill` | Quick choices such as date and priority; selected uses accentSoft with accent text |
 | `NativeMenuPicker` | A system menu picker that **replaces segmented controls** for single choices such as appearance, provider, and timer length |
 | `Sheet` | Bottom sheet sized by snap points, for example 72% / 94% |
-| `EmptyState` | A gray symbol on a round tile, one line of title, one line suggesting the next step; when that step is one tap (new task, add feed, show all), a tinted capsule button for it. A compact version sits inside cards |
+| `EmptyState` | The system's own `ContentUnavailableView` (the view Notes and Reminders use for an empty list): a large gray system symbol with nothing behind it, one line of title, one line suggesting the next step; when that step is one tap (new task, add feed, show all), one system button under it (a glass capsule on iOS 26, bordered before). It sits a third of the way down the free space. Inside cards, a compact version: a smaller gray symbol and two lines, no button |
 | `ProgressRing` | Progress ring. The timer's version has the "beat" dot shared with the app icon; statistics use a thin ring with a rounded end |
 | Form row | Label on the left, the value edited in place on the right (model and key in AI settings), as in iOS Settings |
 | Trailing value | "Label … Value ›", such as "AI Assistant  Ready ›" on the Settings home |

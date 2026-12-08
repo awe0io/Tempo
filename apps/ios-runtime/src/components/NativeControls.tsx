@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Platform } from 'react-native';
-import { Button, HStack, Host, Image, Label, Picker, Text } from '@expo/ui/swift-ui';
+import { Button, ContentUnavailableView, HStack, Host, Image, Label, Picker, Text, VStack } from '@expo/ui/swift-ui';
 import {
   Animation, accessibilityLabel, animation, buttonBorderShape, buttonStyle, controlSize, font, frame, labelsHidden, pickerStyle, tag, tint,
 } from '@expo/ui/swift-ui/modifiers';
@@ -173,6 +173,42 @@ export function NativeTimerControls({ status, startLabel, accent, neutral, width
           />
         </Button>
       </HStack>
+    </Host>
+  );
+}
+
+/**
+ * An empty page drawn by the system: SwiftUI's ContentUnavailableView, the
+ * same view Notes and Reminders show for an empty list (a large gray symbol,
+ * a bold title, a secondary line), with at most one system button under it
+ * for the next step. The host takes the content's own height, so the button
+ * sits right under the text.
+ */
+export function NativeEmptyPage({ symbol, title, message, action, accent }: {
+  symbol?: NativeSymbolName;
+  title: string;
+  message?: string;
+  action?: { title: string; icon?: NativeSymbolName; onPress: () => unknown };
+  accent: string;
+}) {
+  return (
+    <Host matchContents={{ vertical: true }} style={{ width: '100%' }}>
+      <VStack spacing={4}>
+        <ContentUnavailableView title={title} systemImage={symbol} description={message} />
+        {action ? (
+          <Button
+            onPress={() => { void action.onPress(); }}
+            modifiers={[
+              buttonStyle(liquidGlass ? 'glass' : 'bordered'),
+              buttonBorderShape('capsule'),
+              controlSize('large'),
+              tint(accent),
+            ]}
+          >
+            <Label title={action.title} systemImage={action.icon} modifiers={[font({ size: 17, weight: 'semibold' })]} />
+          </Button>
+        ) : null}
+      </VStack>
     </Host>
   );
 }

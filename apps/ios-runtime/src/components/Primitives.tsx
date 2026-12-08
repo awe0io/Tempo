@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PropsWithChildren, type ReactNode } f
 import BottomSheet, { BottomSheetView } from '@expo/ui/community/bottom-sheet';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { NativeSymbol, type NativeSymbolName } from './NativeControls';
+import { NativeEmptyPage, NativeSymbol, type NativeSymbolName } from './NativeControls';
 import { grouped, radius, spacing, type TempoTheme } from '../theme';
 
 export function Screen({ children, theme, scroll = false, backgroundColor }: PropsWithChildren<{ theme: TempoTheme; scroll?: boolean; backgroundColor?: string }>) {
@@ -29,18 +29,16 @@ export function NativeChromeGap({ title, theme, children }: { title?: string; th
   );
 }
 
-/**
- * An empty page the way iOS draws one (Messages' Recently Deleted, the TV
- * library): centered on the page, an optional filled system-gray symbol,
- * a bold 22pt title and a 17pt secondary line, with no card around them.
- */
 export type EmptyStateAction = { title: string; icon?: NativeSymbolName; onPress: () => unknown };
 
 /**
- * What a page shows when it has nothing in it: a symbol on a round tile,
- * one line saying it is empty, one line on what to do next and, where that
- * next step is a single tap, a button for it. `compact` fits it inside a
- * card.
+ * What a page shows when it has nothing in it, the way system apps do: a
+ * large gray symbol, one line saying it is empty, one line on what to do
+ * next and, where that next step is a single tap, a system button for it.
+ *
+ * A page is drawn by the system (ContentUnavailableView) and sits a third of
+ * the way down the space it has, as in Notes and Reminders. `compact` fits
+ * the same three lines inside a card, a size smaller and without a button.
  */
 export function EmptyState({ theme, symbol, title, message, action, compact = false }: {
   theme: TempoTheme;
@@ -50,17 +48,20 @@ export function EmptyState({ theme, symbol, title, message, action, compact = fa
   action?: EmptyStateAction;
   compact?: boolean;
 }) {
-  const tile = compact ? 56 : 80;
-  return (
-    <View style={[styles.empty, compact && styles.emptyCompact]}>
-      <View accessible accessibilityLabel={message ? `${title}. ${message}` : title} style={styles.emptyText}>
-        {symbol ? <View style={[styles.emptyTile, { width: tile, height: tile, borderRadius: tile / 2, backgroundColor: compact ? theme.groupedBackground : theme.groupedSurface }]}>
-          <NativeSymbol name={symbol} color={emptySymbolColor} size={compact ? 24 : 34} containerSize={compact ? 32 : 44} />
-        </View> : null}
-        <Text style={[compact ? styles.emptyTitleCompact : styles.emptyTitle, { color: theme.text }, symbol && (compact ? styles.emptyTitleAfterSmallTile : styles.emptyTitleAfterTile)]}>{title}</Text>
-        {message ? <Text style={[styles.emptyMessage, { color: theme.secondary }]}>{message}</Text> : null}
+  if (!compact) {
+    return (
+      <View style={styles.empty}>
+        <View style={styles.emptyAbove} />
+        <NativeEmptyPage symbol={symbol} title={title} message={message} action={action} accent={theme.accent} />
+        <View style={styles.emptyBelow} />
       </View>
-      {action ? <Button theme={theme} kind="tinted" icon={action.icon} title={action.title} onPress={action.onPress} style={styles.emptyAction} /> : null}
+    );
+  }
+  return (
+    <View accessible accessibilityLabel={message ? `${title}. ${message}` : title} style={styles.emptyCompact}>
+      {symbol ? <NativeSymbol name={symbol} color={emptySymbolColor} size={28} containerSize={34} /> : null}
+      <Text style={[styles.emptyTitleCompact, { color: theme.text }, symbol && styles.emptyTitleAfterSymbol]}>{title}</Text>
+      {message ? <Text style={[styles.emptyMessage, { color: theme.secondary }]}>{message}</Text> : null}
     </View>
   );
 }
@@ -227,16 +228,14 @@ const styles = StyleSheet.create({
   primary: { minHeight: 52, marginHorizontal: grouped.inset },
   sheet: { flex: 1 },
   // Centred a little above the middle, where the eye rests on an empty page.
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingTop: 24, paddingBottom: 72 },
-  emptyCompact: { flex: 0, paddingHorizontal: 20, paddingTop: 28, paddingBottom: 28 },
-  emptyText: { alignItems: 'center' },
-  emptyTile: { alignItems: 'center', justifyContent: 'center' },
-  emptyTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.3, textAlign: 'center' },
+  // A third of the free space above the content, two thirds below.
+  empty: { flex: 1 },
+  emptyAbove: { flex: 1 },
+  emptyBelow: { flex: 2 },
+  emptyCompact: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 28, paddingBottom: 28 },
   emptyTitleCompact: { fontSize: 17, lineHeight: 22, fontWeight: '600', textAlign: 'center' },
-  emptyTitleAfterTile: { marginTop: 16 },
-  emptyTitleAfterSmallTile: { marginTop: 12 },
-  emptyMessage: { fontSize: 15, lineHeight: 20, marginTop: 6, textAlign: 'center', maxWidth: 300 },
-  emptyAction: { marginTop: 20, minHeight: 44, paddingHorizontal: 18 },
+  emptyTitleAfterSymbol: { marginTop: 8 },
+  emptyMessage: { fontSize: 15, lineHeight: 20, marginTop: 4, textAlign: 'center', maxWidth: 300 },
   pressed: { opacity: .62 },
 });
 
