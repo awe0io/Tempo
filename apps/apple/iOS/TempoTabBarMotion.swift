@@ -12,10 +12,13 @@ final class TempoTabBarMotion: NSObject {
   private static let outlineScale: CGFloat = 1.06
   private static let framesPerSecond = 60.0
   /// On iOS 26 the glass selection morphs back from the pressed lens right
-  /// after a tap, drawing the selected artwork as it goes. Replacing that
-  /// artwork mid-morph made the selection vanish for a few frames and smeared
-  /// the icon and its title, so the clip waits for the bar to settle: at
-  /// least `settleDelay`, then until no animation runs, `settleLimit` at most.
+  /// after a tap. Setting the item's `selectedImage` makes UIKit rebuild the
+  /// button, and a rebuild mid-morph made the selection vanish for a few
+  /// frames and smeared the icon and its title. So frames go straight into
+  /// the image views that show the artwork, and the clip starts at once. Only
+  /// if no such view is found does it fall back to `selectedImage`, waiting
+  /// for the bar to settle first: at least `settleDelay`, then until no
+  /// animation runs, `settleLimit` at most.
   private static let settleDelay: CFTimeInterval = 0.18
   private static let settleLimit: CFTimeInterval = 0.42
   private static let renderer: UIGraphicsImageRenderer = {
@@ -35,6 +38,9 @@ final class TempoTabBarMotion: NSObject {
   private weak var item: UITabBarItem?
   private var icon: Icon?
   private var restImage: UIImage?
+  /// The bar's image views showing this item's artwork, when found.
+  private var artworkViews: [Weak<UIImageView>] = []
+  private var shownFrame: UIImage?
   private var requested: CFTimeInterval = 0
   /// Zero until the bar has settled and the clip begins.
   private var start: CFTimeInterval = 0
@@ -76,7 +82,10 @@ final class TempoTabBarMotion: NSObject {
     self.bar = bar
     self.restImage = restImage
     requested = CACurrentMediaTime()
-    start = 0
+    artworkViews = Self.imageViews(showing: restImage, in: bar).map(Weak.init)
+    shownFrame = restImage
+    // Drawing into the views rebuilds nothing, so it needn't wait.
+    start = artworkViews.isEmpty ? 0 : requested
 
     let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
@@ -87,9 +96,14 @@ final class TempoTabBarMotion: NSObject {
   func stop() {
     displayLink?.invalidate()
     displayLink = nil
+    if let restImage {
+      for view in liveArtworkViews() { view.image = restImage }
+    }
     if let item, let restImage, item.selectedImage !== restImage {
       Self.setSelectedImage(restImage, on: item)
     }
+    artworkViews = []
+    shownFrame = nil
     item = nil
     bar = nil
     icon = nil
@@ -119,14 +133,31 @@ final class TempoTabBarMotion: NSObject {
     let frame = Int(elapsed * Self.framesPerSecond)
     guard frame != lastFrame else { return }
     lastFrame = frame
-    if let image = Self.frameCache[icon]?[frame] {
+    let image: UIImage
+    if let cached = Self.frameCache[icon]?[frame] {
+      image = cached
+    } else {
+      image = Self.render(clip, at: Double(frame) / Self.framesPerSecond / clip.duration)
+      Self.frameCache[icon, default: [:]][frame] = image
+    }
+    if artworkViews.isEmpty {
       Self.setSelectedImage(image, on: item)
     } else {
-      let progress = Double(frame) / Self.framesPerSecond / clip.duration
-      let image = Self.render(clip, at: progress)
-      Self.frameCache[icon, default: [:]][frame] = image
-      Self.setSelectedImage(image, on: item)
+      for view in liveArtworkViews() { view.image = image }
+      shownFrame = image
     }
+  }
+
+  /// The artwork views UIKit hasn't replaced or redrawn since the clip began.
+  private func liveArtworkViews() -> [UIImageView] {
+    artworkViews.compactMap(\.value).filter { $0.window != nil && ($0.image === shownFrame || $0.image === restImage) }
+  }
+
+  private static func imageViews(showing image: UIImage, in view: UIView) -> [UIImageView] {
+    var found: [UIImageView] = []
+    if let imageView = view as? UIImageView, imageView.image === image { found.append(imageView) }
+    for subview in view.subviews { found += imageViews(showing: image, in: subview) }
+    return found
   }
 
   private static func isAnimating(_ layer: CALayer) -> Bool {
@@ -427,4 +458,9 @@ final class TempoTabBarMotion: NSObject {
       return result
     }
   }
+}
+
+private struct Weak<Value: AnyObject> {
+  weak var value: Value?
+  init(_ value: Value) { self.value = value }
 }
