@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { NativeSymbol, type NativeSymbolName } from '../components/NativeControls';
 import { ProgressRing } from '../components/ProgressRing';
+import { EmptyState } from '../components/Primitives';
 import { buildFocusStats, dayKey, type FocusWeek, type HeatCell } from '../focusStats';
 import { formatDate, isChineseLanguage, t, weekdayLabels } from '../i18n';
 import { grouped, radius, type TempoTheme } from '../theme';
@@ -43,9 +44,7 @@ export function FocusStatistics({ theme, state, mondayFirst }: { theme: TempoThe
     </View>
 
     {empty ? <View style={[styles.card, styles.emptyCard, { backgroundColor: theme.surface }]}>
-      <NativeSymbol name="chart.bar.fill" color={theme.tertiary} size={28} containerSize={40} />
-      <Text style={[styles.emptyTitle, { color: theme.text }]}>{t('focus.emptyTitle')}</Text>
-      <Text style={[styles.emptyMessage, { color: theme.secondary }]}>{t('focus.emptyMessage')}</Text>
+      <EmptyState theme={theme} compact symbol="chart.bar.fill" title={t('focus.emptyTitle')} message={t('focus.emptyMessage')} />
     </View> : <>
       <SectionTitle theme={theme} title={t('focus.thisWeek')} />
       <View style={[styles.card, { backgroundColor: theme.surface }]}>
@@ -250,9 +249,7 @@ const styles = StyleSheet.create({
   goalLine: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 4 },
   goalText: { flexShrink: 1, fontSize: 14, lineHeight: 19 },
 
-  emptyCard: { alignItems: 'center', marginTop: 12, paddingVertical: 32 },
-  emptyTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', marginTop: 10 },
-  emptyMessage: { fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 4 },
+  emptyCard: { marginTop: 12, padding: 0 },
 
   weekHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
   weekTotals: { flexShrink: 1 },

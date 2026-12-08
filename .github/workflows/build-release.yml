@@ -500,6 +500,9 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER= \
             build
       - name: Capture screenshots
+        env:
+          # Empty-state shots only on branch runs, for review.
+          SCREENSHOT_EMPTY: ${{ github.ref_name != 'main' && '1' || '' }}
         run: |
           set -euo pipefail
           app="apps/apple/build/DerivedData/Build/Products/Release-iphonesimulator/TEMPO.app"
