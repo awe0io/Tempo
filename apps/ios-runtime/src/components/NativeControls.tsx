@@ -173,3 +173,21 @@ export function NativeTimerControls({ status, startLabel, accent, neutral, width
     </Host>
   );
 }
+
+/** The system's close button: a glass circle with an xmark on iOS 26. */
+export function NativeCloseButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Host matchContents>
+      <Button
+        role="close"
+        onPress={onPress}
+        modifiers={[
+          buttonStyle(liquidGlass ? 'glass' : 'bordered'),
+          buttonBorderShape('circle'),
+          controlSize('large'),
+          accessibilityLabel(label),
+        ]}
+      />
+    </Host>
+  );
+}

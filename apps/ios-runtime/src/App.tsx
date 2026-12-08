@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
-import { NativeSymbol } from './components/NativeControls';
+import { NativeCloseButton, NativeSymbol } from './components/NativeControls';
 import { Sheet } from './components/Primitives';
 import { useForegroundOTA } from './hooks/useForegroundOTA';
 import { useTempo } from './hooks/useTempo';
@@ -44,10 +44,7 @@ export default function App(props: RuntimeProps) {
       {error ? <Pressable accessibilityRole="button" accessibilityLabel={t('app.closeError')} onPress={clearError} style={({ pressed }) => [styles.toast, { backgroundColor: theme.dark ? theme.surfaceElevated : theme.text, borderColor: theme.dark ? theme.separator : 'transparent', opacity: pressed ? .82 : 1 }]}><Text numberOfLines={2} style={[styles.toastText, { color: theme.dark ? theme.text : theme.background }]}>{error}</Text><View style={styles.toastClose}><NativeSymbol name="xmark" color={theme.dark ? theme.secondary : theme.background} size={12} containerSize={20} /></View></Pressable> : null}
       {snapshot ? <Sheet visible={developerToolsVisible} onClose={() => setDeveloperToolsVisible(false)} theme={theme} snapPoints={['82%', '96%']}>
         <View style={styles.sheetHeader}>
-          <Text style={[styles.sheetTitle, { color: theme.text }]}>{t('app.developerTools')}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={t('app.closeDeveloperTools')} onPress={() => setDeveloperToolsVisible(false)} style={({ pressed }) => [styles.sheetClose, { backgroundColor: theme.surfaceMuted, opacity: pressed ? .62 : 1 }]}>
-            <NativeSymbol name="xmark" color={theme.secondary} size={13} containerSize={20} />
-          </Pressable>
+          <NativeCloseButton label={t('app.closeDeveloperTools')} onPress={() => setDeveloperToolsVisible(false)} />
         </View>
         <DeveloperToolsContent theme={theme} snapshot={snapshot} foregroundOTA={foregroundOTA} />
       </Sheet> : null}
@@ -69,7 +66,6 @@ const styles = StyleSheet.create({
   toast: { position: 'absolute', left: 18, right: 18, bottom: 84, zIndex: 100, minHeight: 50, borderRadius: 25, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 18, paddingRight: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', shadowColor: '#000', shadowOpacity: .28, shadowRadius: 18, shadowOffset: { width: 0, height: 9 } },
   toastText: { flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '600' },
   toastClose: { width: 30, alignItems: 'center', justifyContent: 'center', opacity: .72 },
-  sheetHeader: { height: 58, paddingLeft: 24, paddingRight: 16, flexDirection: 'row', alignItems: 'center' },
-  sheetTitle: { flex: 1, fontSize: 21, lineHeight: 27, fontWeight: '700', letterSpacing: -.35 },
-  sheetClose: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  // The close button sits over the page's own centred header.
+  sheetHeader: { position: 'absolute', top: 12, right: 16, zIndex: 2 },
 });
