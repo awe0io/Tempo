@@ -5,6 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTransitionProgress } from 'react-native-screens';
 import DragList, { type DragListRenderItemInfo } from 'react-native-draglist';
 
+import { FeatureHeader } from '../components/FeatureHeader';
 import { NativeMenuPicker, NativeSymbol } from '../components/NativeControls';
 import { GroupedNavigationRow as SettingRow, tileTextInset } from '../components/GroupedNavigationRow';
 import { Button, Divider, Row, Screen, Section, ToggleRow } from '../components/Primitives';
@@ -247,15 +248,16 @@ function AISettings({ theme, value, syncConfigured, capabilities, preferences, p
   const direct = mode !== 'selfHosted';
 
   return <>
-    <View style={styles.aiHeader}>
-      <View style={[styles.aiIcon, { backgroundColor: tileColors.indigo }]}><NativeSymbol name="sparkles" color="#FFFFFF" size={30} containerSize={40} /></View>
-      <Text style={[styles.aiTitle, { color: theme.text }]}>{t('settings.ai')}</Text>
-      <Text style={[styles.aiTagline, { color: theme.secondary }]}>{t('settings.aiTagline')}</Text>
-      <View accessible accessibilityLabel={`${configured ? t('settings.aiReady') : t('settings.aiNotConfigured')}, ${status}`} style={[styles.aiStatus, { backgroundColor: configured ? `${theme.success}1F` : `${theme.warning}1F` }]}>
-        <View style={[styles.aiStatusDot, { backgroundColor: configured ? theme.success : theme.warning }]} />
-        <Text numberOfLines={1} style={[styles.aiStatusText, { color: configured ? theme.success : theme.warning }]}>{configured ? `${t('settings.aiReady')} · ${status}` : status}</Text>
-      </View>
-    </View>
+    <FeatureHeader
+      theme={theme}
+      symbol="sparkles"
+      tile={tileColors.indigo}
+      title={t('settings.ai')}
+      tagline={t('settings.aiTagline')}
+      status={configured ? `${t('settings.aiReady')} · ${status}` : status}
+      statusLabel={`${configured ? t('settings.aiReady') : t('settings.aiNotConfigured')}, ${status}`}
+      tone={configured ? 'success' : 'warning'}
+    />
 
     {supportsBrief || supportsListSummary ? <>
       <Section theme={theme} title={t('settings.aiAutomatic')}>
@@ -501,13 +503,6 @@ function appearanceLabel(value: 'system' | 'light' | 'dark' | undefined) { retur
 function pageTitle(page: Page) { return ({ sync: t('settings.sync'), ai: t('settings.ai'), focus: t('settings.pomodoro'), appearance: t('settings.appearance'), calendar: t('settings.calendar'), modules: t('settings.modules'), about: t('settings.about') } as const)[page]; }
 function moduleTitle(value: string) { return ({ inbox: t('settings.inbox'), today: t('settings.today'), tools: t('tools.title'), focus: t('settings.pomodoro'), pomodoro: t('settings.pomodoro'), rss: t('settings.rss'), settings: t('settings.title') } as Record<string, string>)[value] ?? value; }
 const styles = StyleSheet.create({
-  aiHeader: { alignItems: 'center', paddingHorizontal: 32, paddingTop: 8, paddingBottom: 24 },
-  aiIcon: { width: 64, height: 64, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  aiTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -.5, marginTop: 14 },
-  aiTagline: { fontSize: 15, lineHeight: 21, textAlign: 'center', marginTop: 4 },
-  aiStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, marginTop: 14 },
-  aiStatusDot: { width: 7, height: 7, borderRadius: 4 },
-  aiStatusText: { flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   sectionFooter: { fontSize: 13, lineHeight: 18, marginHorizontal: grouped.inset + grouped.content, marginTop: -12, marginBottom: 24 },
   rowPressed: { opacity: .55 },
   testResult: { flexDirection: 'row', alignItems: 'center', gap: 2 },
