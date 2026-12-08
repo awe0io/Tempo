@@ -341,14 +341,20 @@ private struct TempoNativeTabBar: UIViewRepresentable {
     }
 
     func installGestures(on tabBar: UITabBar) {
+      // Neither gesture may hold back the bar's own touches. A four-tap
+      // recognizer waits after every lift to see whether another tap follows,
+      // and by default UIKit keeps the lift from the tab buttons meanwhile:
+      // the glass selection stayed pressed and sprang back late.
       let tap = UITapGestureRecognizer(target: self, action: #selector(handleFourTaps(_:)))
       tap.numberOfTapsRequired = 4
       tap.cancelsTouchesInView = false
+      tap.delaysTouchesEnded = false
       tap.delegate = self
 
       let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
       longPress.minimumPressDuration = 0.65
       longPress.cancelsTouchesInView = false
+      longPress.delaysTouchesEnded = false
       longPress.delegate = self
 
       tabBar.addGestureRecognizer(tap)
