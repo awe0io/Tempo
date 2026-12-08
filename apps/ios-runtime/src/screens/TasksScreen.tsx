@@ -44,6 +44,9 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   const nativeToggleFeedback = capabilities.includes('feedback.taskToggle');
   // Older hosts ignore priority on task.add; editing has always supported it.
   const supportsAddPriority = capabilities.includes('task.addPriority');
+  // A shell with its own calendar draws Today's title and month itself and
+  // tells the page which day it chose.
+  const nativeCalendar = route === 'today' && capabilities.includes('today.nativeCalendar');
   const weekStartsMonday = preferences?.weekStartsMonday ?? true;
   const showTaskIndicators = preferences?.showTaskIndicators ?? true;
   // Festival labels come from the native calendar and are Chinese-only.
@@ -68,6 +71,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   const [calendarExpanded, setCalendarExpandedState] = useState(() => route === 'today' && launchOptions.calendarOpen);
   // Where the title band ends: the calendar drops over the list from there.
   const [calendarTop, setCalendarTop] = useState(0);
+  const [nativeCalendarOpen, setNativeCalendarOpen] = useState(false);
   const [holding, setHolding] = useState<ReadonlySet<string>>(() => new Set());
   const holdTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const notesInput = useRef<TextInput>(null);
@@ -88,6 +92,14 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
     if (command?.type === 'hideCompleted') setShowCompleted(false);
     if (command?.type === 'returnToday') setSelectedDate(new Date());
     if (command?.type === 'aiAssistant') setAIVisible(true);
+    if (command?.type === 'calendar') {
+      const [year, month, day] = (command.date ?? '').split('-').map(Number);
+      if (year && month && day) {
+        const next = new Date(year, month - 1, day);
+        setSelectedDate((current) => sameDay(current, next) ? current : next);
+      }
+      setNativeCalendarOpen(command.active ?? false);
+    }
     if (command) consumeCommand();
   }, [command, consumeCommand]);
 
@@ -99,7 +111,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   const setCalendarExpanded = useCallback((next: boolean) => {
     calendar.stopAnimation();
     setCalendarExpandedState(next);
-    Animated.spring(calendar, { toValue: next ? 1 : 0, useNativeDriver: false, stiffness: 210, damping: 28, mass: .78 }).start();
+    Animated.spring(calendar, { toValue: next ? 1 : 0, useNativeDriver: true, stiffness: 240, damping: 26, mass: .8 }).start();
   }, [calendar]);
 
   // Recomputed every render so the overdue boundary moves at midnight.
@@ -296,6 +308,8 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
 
   // On Today the month is the page title, and the calendar folds into it.
   const showMonthTitle = route === 'today' && !searchActive;
+  // Whatever calendar is open covers the list, so VoiceOver skips the list.
+  const listCovered = route === 'today' && (nativeCalendar ? nativeCalendarOpen : calendarExpanded);
   // A brief of an empty day says nothing the empty state doesn't.
   const showBrief = briefEnabled && viewingToday && !normalizedQuery && sections.length > 0;
   const canParse = supportsAIParse && !editing;
@@ -304,7 +318,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
     <Screen theme={theme}>
       <View style={styles.flex}>
         <NativeChromeGap title={searchActive ? undefined : t('tasks.inbox')} theme={theme}>
-          {showMonthTitle ? <MonthTitle
+          {showMonthTitle && nativeCalendar ? <View /> : showMonthTitle ? <MonthTitle
             theme={theme}
             selected={selectedDate}
             progress={calendar}
@@ -314,9 +328,13 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
           /> : null}
         </NativeChromeGap>
 
-        {route === 'today' ? <View onLayout={(event) => setCalendarTop(event.nativeEvent.layout.y)} /> : null}
+        {route === 'today' && !nativeCalendar ? <View onLayout={(event) => setCalendarTop(event.nativeEvent.layout.y)} /> : null}
 
-        <View style={styles.listPanel}>
+        <View
+          style={styles.listPanel}
+          accessibilityElementsHidden={listCovered}
+          importantForAccessibility={listCovered ? 'no-hide-descendants' : 'auto'}
+        >
           <SwipeListView<TempoTask>
             useSectionList
             sections={sections}
@@ -411,15 +429,21 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
           />
         </View>
 
-        {/* The calendar is a sheet of glass that unrolls from the title over
-            the tasks, which stay where they are; a tap beside it folds it. */}
-        {route === 'today' ? <View pointerEvents="box-none" style={[styles.calendarLayer, { top: calendarTop }]}>
-          {calendarExpanded ? <Pressable
-            accessible={false}
-            importantForAccessibility="no"
-            onPress={() => setCalendarExpanded(false)}
-            style={StyleSheet.absoluteFill}
-          /> : null}
+        {/* The calendar is a sheet of glass that drops from the title over
+            the tasks, which stay where they are and dim a little; touching
+            them, to tap or to scroll, folds it. */}
+        {route === 'today' && !nativeCalendar ? <View pointerEvents="box-none" style={[styles.calendarLayer, { top: calendarTop }]}>
+          <Animated.View
+            pointerEvents={calendarExpanded ? 'auto' : 'none'}
+            style={[StyleSheet.absoluteFill, styles.calendarScrim, { opacity: calendar.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' }) }]}
+          >
+            <Pressable
+              accessible={false}
+              importantForAccessibility="no"
+              onPressIn={() => setCalendarExpanded(false)}
+              style={StyleSheet.absoluteFill}
+            />
+          </Animated.View>
           <CalendarStrip
             theme={theme}
             selected={selectedDate}
@@ -733,8 +757,14 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
   const rowHeight = Math.max(44, Math.min(52, Math.floor((windowHeight * .5 - 108) / 6)));
   // The weekday row, the handle and the glass's padding around the rows of dates.
   const chrome = 44 + calendarPadding;
-  const openHeight = chrome + rowHeight * 6;
-  const days = useMemo(() => Array.from({ length: 42 }, (_, index) => addDays(gridStart, index)), [gridStart]);
+  // Only the weeks the month reaches into.
+  const weeks = useMemo(() => {
+    const first = new Date(selected.getFullYear(), selected.getMonth(), 1);
+    const last = new Date(selected.getFullYear(), selected.getMonth() + 1, 0);
+    return Math.ceil((Math.round((first.getTime() - gridStart.getTime()) / 86400000) + last.getDate()) / 7);
+  }, [gridStart, selected.getFullYear(), selected.getMonth()]);
+  const openHeight = chrome + rowHeight * weeks;
+  const days = useMemo(() => Array.from({ length: weeks * 7 }, (_, index) => addDays(gridStart, index)), [gridStart, weeks]);
   const todayKey = dayKey(new Date());
   const festivals = useFestivals(gridStart, showFestivals);
   const dragStart = useRef(expanded ? 1 : 0);
@@ -799,10 +829,11 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
       onExpandedChange(position >= .5);
     },
   }), [onExpandedChange, progress, openHeight, windowWidth]);
-  // Folded, it takes no room at all; it drops out of the title as it opens.
-  const height = progress.interpolate({ inputRange: [0, 1], outputRange: [0, openHeight], extrapolate: 'clamp' });
-  const drop = progress.interpolate({ inputRange: [0, 1], outputRange: [-18, 0], extrapolate: 'clamp' });
-  const fade = progress.interpolate({ inputRange: [0, .55, 1], outputRange: [0, .9, 1], extrapolate: 'clamp' });
+  // It grows out of the title: scale and fade from its top edge, all on the
+  // UI thread, so nothing is laid out again while it moves.
+  const scale = progress.interpolate({ inputRange: [0, 1], outputRange: [.92, 1], extrapolate: 'clamp' });
+  const drop = progress.interpolate({ inputRange: [0, 1], outputRange: [-openHeight * .04 - 10, 0], extrapolate: 'clamp' });
+  const fade = progress.interpolate({ inputRange: [0, .5, 1], outputRange: [0, .92, 1], extrapolate: 'clamp' });
   const choose = (date: Date) => {
     onSelect(date);
     onExpandedChange(false);
@@ -813,7 +844,11 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
       pointerEvents={expanded ? 'auto' : 'none'}
       accessibilityElementsHidden={!expanded}
       importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
-      style={[styles.calendar, !liquidGlass && { backgroundColor: theme.surfaceElevated }, { height }]}
+      style={[
+        styles.calendar,
+        !liquidGlass && [styles.calendarFallback, { backgroundColor: theme.surfaceElevated, borderColor: theme.separator }],
+        { height: openHeight, opacity: fade, transform: [{ translateY: drop }, { scale }] },
+      ]}
     >
       {liquidGlass ? <Host pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Spacer modifiers={[
@@ -821,11 +856,11 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
           glassEffect({ glass: { variant: 'regular' }, shape: 'roundedRectangle', cornerRadius: radius.card }),
         ]} />
       </Host> : null}
-      <Animated.View style={{ opacity: fade, transform: [{ translateY: drop }], paddingTop: calendarPadding }}>
+      <View style={{ paddingTop: calendarPadding }}>
       <View style={styles.weekdayRow}>{weekdayLabels(mondayFirst).map((day, index) => <Text key={`${day}-${index}`} style={[styles.weekday, { color: theme.secondary }]}>{day}</Text>)}</View>
       <View style={styles.calendarGridViewport}>
         <Animated.View style={{ transform: [{ translateX: slide }] }}>
-          {[0, 1, 2, 3, 4, 5].map((row) => <View key={row} style={[styles.weekRow, { height: rowHeight }]}>{days.slice(row * 7, row * 7 + 7).map((date) => {
+          {Array.from({ length: weeks }, (_, row) => row).map((row) => <View key={row} style={[styles.weekRow, { height: rowHeight }]}>{days.slice(row * 7, row * 7 + 7).map((date) => {
             const key = dayKey(date);
             return <DateCell
               key={key}
@@ -850,7 +885,7 @@ function CalendarStrip({ theme, selected, onSelect, progress, expanded, onExpand
       >
         <Pressable onPress={() => onExpandedChange(!expanded)} hitSlop={8} style={styles.calendarHandleButton}><View style={[styles.calendarHandle, { backgroundColor: theme.tertiary }]} /></Pressable>
       </View>
-      </Animated.View>
+      </View>
     </Animated.View>
   );
 }
@@ -1108,6 +1143,10 @@ const styles = StyleSheet.create({
   // Folded into the title until it's asked for, then a pane of Liquid Glass
   // (a plain elevated surface before iOS 26) that grows down out of it.
   calendar: { overflow: 'hidden', marginHorizontal: 8, marginTop: 2, paddingHorizontal: 4, borderRadius: radius.card },
+  // Before Liquid Glass: a raised card with a hairline edge. The shadow needs
+  // the clip off, so the card keeps its corners with the radius alone.
+  calendarFallback: { overflow: 'visible', borderWidth: StyleSheet.hairlineWidth, shadowColor: '#000', shadowOpacity: .14, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
+  calendarScrim: { backgroundColor: 'rgba(0,0,0,0.16)' },
   monthTitleButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 6 },
   weekdayRow: { height: 24, flexDirection: 'row', alignItems: 'center' },
   weekday: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '500' },

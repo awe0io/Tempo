@@ -72,7 +72,8 @@ export const tempoNative = {
   isEmbedded: Platform.OS === 'ios',
 
   notifyReady() {
-    Brownfield.sendMessage({ type: 'tempo.ready' });
+    // What this bundle can hand to the shell; an older shell ignores it.
+    Brownfield.sendMessage({ type: 'tempo.ready', features: ['today.nativeCalendar'] });
   },
 
   setNavigationDepth(depth: number) {

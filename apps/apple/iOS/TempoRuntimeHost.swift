@@ -110,6 +110,10 @@ private struct TempoRuntimeChrome: View {
   @State private var progressTool: AppTab?
   @State private var toolVisibility = 0.0
   @FocusState private var searchFocused: Bool
+  /// Whether the runtime leaves Today's title and month to the shell.
+  @State private var calendarSupported = false
+  @State private var calendarExpanded = UserDefaults.standard.bool(forKey: "TempoScreenshotCalendar")
+  @State private var calendarDate = Date()
   let selection: AppTab
 
   private var isToolContext: Bool {
@@ -119,6 +123,8 @@ private struct TempoRuntimeChrome: View {
   // Keep the departing controls mounted while the page is being popped.
   private var route: AppTab { isToolContext ? retainedTool ?? selection : selection }
   private var chromeVisibility: Double { isToolContext ? toolVisibility : 1 }
+  private var showsCalendar: Bool { calendarSupported && selection == .today && !searchExpanded }
+  private var calendarOpen: Bool { showsCalendar && calendarExpanded }
 
   var body: some View {
     ZStack(alignment: .top) {
@@ -127,6 +133,17 @@ private struct TempoRuntimeChrome: View {
           .contentShape(Rectangle())
           .ignoresSafeArea()
           .onTapGesture(perform: closeSearch)
+      }
+
+      // The open calendar dims the page a little. Touching the page, to tap
+      // or to scroll, folds the calendar back into the title.
+      if calendarOpen {
+        Color.black.opacity(0.16)
+          .ignoresSafeArea()
+          .contentShape(Rectangle())
+          .gesture(DragGesture(minimumDistance: 0).onChanged { _ in foldCalendar() })
+          .transition(.opacity)
+          .accessibilityHidden(true)
       }
 
       HStack(spacing: 10) {
@@ -162,9 +179,14 @@ private struct TempoRuntimeChrome: View {
       }
       .padding(.horizontal, 16)
       .padding(.top, 10)
-      .opacity(chromeVisibility)
-      .allowsHitTesting(chromeVisibility > 0.98 && selection != .tools)
-      .accessibilityHidden(chromeVisibility < 0.98 || selection == .tools)
+      .opacity(calendarOpen ? 0 : chromeVisibility)
+      .allowsHitTesting(chromeVisibility > 0.98 && selection != .tools && !calendarOpen)
+      .accessibilityHidden(chromeVisibility < 0.98 || selection == .tools || calendarOpen)
+
+      if showsCalendar {
+        TodayCalendarControl(selected: $calendarDate, expanded: $calendarExpanded)
+          .padding(.top, 12)
+      }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .onAppear {
@@ -177,6 +199,11 @@ private struct TempoRuntimeChrome: View {
       if searchExpanded || !searchText.isEmpty {
         closeSearch()
       }
+      if current != .today && calendarExpanded {
+        calendarExpanded = false
+      }
+      // The page may have been rebuilt while away; give it the day again.
+      if current == .today { sendCalendar() }
       if current == .pomodoro || current == .rss {
         retainedTool = current
         // Compatible fallback for an older OTA bundle without progress events.
@@ -214,6 +241,13 @@ private struct TempoRuntimeChrome: View {
         toolVisibility = min(max(progress, 0), 1)
       }
     }
+    .onReceive(NotificationCenter.default.publisher(for: .tempoRuntimeReady)) { notification in
+      let features = notification.userInfo?["features"] as? [String] ?? []
+      calendarSupported = features.contains("today.nativeCalendar")
+      if calendarSupported { sendCalendar() }
+    }
+    .onChange(of: calendarDate) { _, _ in sendCalendar() }
+    .onChange(of: calendarExpanded) { _, _ in sendCalendar() }
     .task(id: route) {
       guard route == .today else { return }
       await ambientStore.load()
@@ -396,7 +430,27 @@ private struct TempoRuntimeChrome: View {
     }
   }
 
+  /// The runtime keeps one command at a time, so the day and whether the
+  /// calendar covers the page travel together.
+  private func sendCalendar() {
+    guard calendarSupported else { return }
+    TempoNativeRegistry.shared.sendCommand(
+      "calendar",
+      payload: ["date": TodayCalendarControl.key(calendarDate), "active": calendarExpanded]
+    )
+  }
+
+  private func foldCalendar() {
+    guard calendarExpanded else { return }
+    withAnimation(.bouncy(duration: 0.42, extraBounce: 0.04)) { calendarExpanded = false }
+  }
+
   private func send(_ command: String) {
+    if command == "returnToday" && calendarSupported {
+      calendarDate = .now
+      UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+      return
+    }
     TempoNativeRegistry.shared.sendCommand(command)
     UIImpactFeedbackGenerator(style: .soft).impactOccurred()
   }

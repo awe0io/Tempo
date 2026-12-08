@@ -150,8 +150,11 @@ export type TempoCommand = {
     | 'addFeed'
     | 'refreshFeeds'
     | 'markAllRead'
-    | 'openDeveloperTools';
+    | 'openDeveloperTools'
+    | 'calendar';
   query?: string;
+  /** `calendar`: the day the shell's calendar has chosen, yyyy-MM-dd. */
+  date?: string;
   active?: boolean;
   route?: TempoRoute;
 };

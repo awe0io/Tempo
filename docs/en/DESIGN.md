@@ -151,7 +151,7 @@ Content-layer components live in `apps/ios-runtime/src/components`:
   - "Today" on the current day, and "Yesterday" or "Tomorrow" next to it.
   - Other days read like "Wed, Dec 9".
   - Year and month while the calendar is open.
-- **The calendar folds into the title.** Tap the title and a pane of native Liquid Glass (a raised plain surface before iOS 26) unrolls from it into the month, over the tasks, which stay where they are. Swipe to change months; push it up or tap beside it to fold it. Picking a day folds it away too, and folded it takes no space.
+- **The calendar folds into the title.** The shell draws the title as a capsule of Liquid Glass (Today, Yesterday, Tomorrow, or the date and weekday). Tap it and the capsule morphs into a pane of glass holding the month, over the tasks, which stay where they are under a light dim (16% black) while the top buttons fade. The month shows only the weeks it needs, with other months' days left blank. Swipe or use the arrows to change months; tap the month title, push the pane up, or touch the tasks (tap or drag) to fold it. Picking a day folds it too. While it is open VoiceOver reads only the calendar. Before iOS 26 the capsule and pane are material, the pane with a hairline edge and a shadow, and it grows out of the title. With an older app binary the runtime draws the same pane as a fallback.
 - **Order:**
   1. That day's open tasks
   2. Overdue (Today only, titled in red)
@@ -236,7 +236,7 @@ Task planning lives under AI Assistant in Today's menu, and article summaries an
 ## Motion and haptics
 
 - **Durations:** light feedback 85–150ms; standard transitions about 220ms; emphasized transitions 360ms.
-- **Springs:** the calendar opens and closes with stiffness 210 / damping 28. List insertions and removals use `LayoutAnimation` ease-in-ease-out.
+- **Springs:** the calendar opens and closes with SwiftUI `.bouncy(0.42)` and pages with `.snappy(0.28)`. List insertions and removals use `LayoutAnimation` ease-in-ease-out.
 - **One progress source:** in second-level Tools and Settings pages, the tab bar fades with the back gesture's progress, and the top buttons follow the page's actual progress.
 - **Haptics:**
   - Selection for choices.

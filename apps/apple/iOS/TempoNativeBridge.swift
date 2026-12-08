@@ -73,7 +73,7 @@ final class TempoNativeRegistry {
       "capabilities": [
         "feedback.selection", "feedback.taskToggle", "navigation.tools", "navigation.toolChromeProgress",
         "sync.qrPairing", "calendar.festivals", "task.addPriority",
-        "ai.parseTask", "ai.brief", "rss.listSummary",
+        "ai.parseTask", "ai.brief", "rss.listSummary", "today.nativeCalendar",
       ],
       "preferences": [
         "appearance": appearance,
@@ -408,7 +408,11 @@ final class TempoNativeRegistry {
   private func handleMessage(_ message: [String: Any?]) async {
     guard let type = message["type"] as? String else { return }
     if type == "tempo.ready" {
-      NotificationCenter.default.post(name: .tempoRuntimeReady, object: nil)
+      NotificationCenter.default.post(
+        name: .tempoRuntimeReady,
+        object: nil,
+        userInfo: ["features": message["features"] as? [String] ?? []]
+      )
       return
     }
     if type == "tempo.navigation-depth" {
