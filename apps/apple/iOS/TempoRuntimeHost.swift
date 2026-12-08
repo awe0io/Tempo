@@ -18,6 +18,8 @@ struct TempoRuntimeScreen: View {
             "route": route.runtimeRoute,
             "locale": Locale.current.identifier,
             "palette": "abyss",
+            // Screenshot runs only: open Today's calendar at launch.
+            "screenshotCalendar": UserDefaults.standard.bool(forKey: "TempoScreenshotCalendar"),
           ]
         )
         .id(runtimeGeneration)

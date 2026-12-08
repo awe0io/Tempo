@@ -53,6 +53,17 @@ for lang in zh en; do
     xcrun simctl ui "$DEVICE" appearance "$appearance"
 
     mkdir -p "$OUT/$lang/$appearance"
+    if [[ "${SCREENSHOT_EMPTY:-}" == 1 ]]; then
+      # Review only: Today with its calendar dropped over the tasks.
+      xcrun simctl terminate "$DEVICE" "$BUNDLE_ID" 2>/dev/null || true
+      xcrun simctl launch "$DEVICE" "$BUNDLE_ID" \
+        -AppleLanguages "$languages" -AppleLocale "$locale" -TempoInitialTab today \
+        -TempoScreenshotMode YES -TempoScreenshotCalendar YES
+      sleep 12
+      file="$OUT/$lang/$appearance/today-calendar.png"
+      xcrun simctl io "$DEVICE" screenshot --type=png "$file"
+      sips --resampleWidth "$WIDTH" "$file" >/dev/null
+    fi
     for screen in "${SCREENS[@]}"; do
       xcrun simctl terminate "$DEVICE" "$BUNDLE_ID" 2>/dev/null || true
       xcrun simctl launch "$DEVICE" "$BUNDLE_ID" \

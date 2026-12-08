@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { NativeSymbol } from './components/NativeControls';
 import { Sheet } from './components/Primitives';
+import { launchOptions } from './launchOptions';
 import { useForegroundOTA } from './hooks/useForegroundOTA';
 import { useTempo } from './hooks/useTempo';
 import { setAppLocale, t } from './i18n';
@@ -18,10 +19,13 @@ type RuntimeProps = {
   route?: TempoRoute;
   locale?: string;
   palette?: 'abyss';
+  /** Set by the screenshot script: Today opens with its calendar down. */
+  screenshotCalendar?: boolean;
 };
 
 export default function App(props: RuntimeProps) {
   setAppLocale(props.locale);
+  launchOptions.calendarOpen = props.screenshotCalendar === true;
   const foregroundOTA = useForegroundOTA();
   const tempo = useTempo(props.route, props.palette === 'abyss' ? 'abyss' : 'legacy');
   const { snapshot, route, theme, error, clearError, command, consumeCommand } = tempo;
