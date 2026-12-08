@@ -133,7 +133,7 @@ Content-layer components live in `apps/ios-runtime/src/components`:
 | `Pill` | Quick choices such as date and priority; selected uses accentSoft with accent text |
 | `NativeMenuPicker` | A system menu picker that **replaces segmented controls** for single choices such as appearance, provider, and timer length |
 | `Sheet` | Bottom sheet sized by snap points, for example 72% / 94% |
-| `EmptyState` | An icon, one line of title, one line suggesting the next step |
+| `EmptyState` | A gray symbol on a round tile, one line of title, one line suggesting the next step; when that step is one tap (new task, add feed, show all), a tinted capsule button for it. A compact version sits inside cards |
 | `ProgressRing` | Progress ring. The timer's version has the "beat" dot shared with the app icon; statistics use a thin ring with a rounded end |
 | Form row | Label on the left, the value edited in place on the right (model and key in AI settings), as in iOS Settings |
 | Trailing value | "Label … Value ›", such as "AI Assistant  Ready ›" on the Settings home |
@@ -248,7 +248,7 @@ Task planning lives under AI Assistant in Today's menu, and article summaries an
 ## States and feedback
 
 - **Loading:** keep the page skeleton, never flash a blank page. Buttons spin in place while they wait.
-- **Empty:** one icon, one line saying it's empty, one line suggesting what to do.
+- **Empty:** one icon, one line saying it's empty, one line suggesting what to do; when that is a single tap, put the button right there instead of sending people elsewhere. No search results and an empty filter are worded apart.
 - **Errors:**
   - When an action the user started fails, show a toast at the top. It goes away after about 4.8 seconds, or tap to dismiss.
   - Background work reports failures in place.

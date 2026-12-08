@@ -34,12 +34,33 @@ export function NativeChromeGap({ title, theme, children }: { title?: string; th
  * library): centered on the page, an optional filled system-gray symbol,
  * a bold 22pt title and a 17pt secondary line, with no card around them.
  */
-export function EmptyState({ theme, symbol, title, message }: { theme: TempoTheme; symbol?: NativeSymbolName; title: string; message?: string }) {
+export type EmptyStateAction = { title: string; icon?: NativeSymbolName; onPress: () => unknown };
+
+/**
+ * What a page shows when it has nothing in it: a symbol on a round tile,
+ * one line saying it is empty, one line on what to do next and, where that
+ * next step is a single tap, a button for it. `compact` fits it inside a
+ * card.
+ */
+export function EmptyState({ theme, symbol, title, message, action, compact = false }: {
+  theme: TempoTheme;
+  symbol?: NativeSymbolName;
+  title: string;
+  message?: string;
+  action?: EmptyStateAction;
+  compact?: boolean;
+}) {
+  const tile = compact ? 56 : 80;
   return (
-    <View style={styles.empty} accessible accessibilityLabel={message ? `${title}. ${message}` : title}>
-      {symbol ? <NativeSymbol name={symbol} color={emptySymbolColor} size={52} containerSize={64} /> : null}
-      <Text style={[styles.emptyTitle, { color: theme.text }, symbol && styles.emptyTitleAfterSymbol]}>{title}</Text>
-      {message ? <Text style={[styles.emptyMessage, { color: theme.secondary }]}>{message}</Text> : null}
+    <View style={[styles.empty, compact && styles.emptyCompact]}>
+      <View accessible accessibilityLabel={message ? `${title}. ${message}` : title} style={styles.emptyText}>
+        {symbol ? <View style={[styles.emptyTile, { width: tile, height: tile, borderRadius: tile / 2, backgroundColor: compact ? theme.groupedBackground : theme.groupedSurface }]}>
+          <NativeSymbol name={symbol} color={emptySymbolColor} size={compact ? 24 : 34} containerSize={compact ? 32 : 44} />
+        </View> : null}
+        <Text style={[compact ? styles.emptyTitleCompact : styles.emptyTitle, { color: theme.text }, symbol && (compact ? styles.emptyTitleAfterSmallTile : styles.emptyTitleAfterTile)]}>{title}</Text>
+        {message ? <Text style={[styles.emptyMessage, { color: theme.secondary }]}>{message}</Text> : null}
+      </View>
+      {action ? <Button theme={theme} kind="tinted" icon={action.icon} title={action.title} onPress={action.onPress} style={styles.emptyAction} /> : null}
     </View>
   );
 }
@@ -205,10 +226,17 @@ const styles = StyleSheet.create({
   buttonTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -.2, flexShrink: 1 },
   primary: { minHeight: 52, marginHorizontal: grouped.inset },
   sheet: { flex: 1 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingVertical: 24 },
+  // Centred a little above the middle, where the eye rests on an empty page.
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingTop: 24, paddingBottom: 72 },
+  emptyCompact: { flex: 0, paddingHorizontal: 20, paddingTop: 28, paddingBottom: 28 },
+  emptyText: { alignItems: 'center' },
+  emptyTile: { alignItems: 'center', justifyContent: 'center' },
   emptyTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.3, textAlign: 'center' },
-  emptyTitleAfterSymbol: { marginTop: 14 },
-  emptyMessage: { fontSize: 17, lineHeight: 22, marginTop: 6, textAlign: 'center', maxWidth: 320 },
+  emptyTitleCompact: { fontSize: 17, lineHeight: 22, fontWeight: '600', textAlign: 'center' },
+  emptyTitleAfterTile: { marginTop: 16 },
+  emptyTitleAfterSmallTile: { marginTop: 12 },
+  emptyMessage: { fontSize: 15, lineHeight: 20, marginTop: 6, textAlign: 'center', maxWidth: 300 },
+  emptyAction: { marginTop: 20, minHeight: 44, paddingHorizontal: 18 },
   pressed: { opacity: .62 },
 });
 

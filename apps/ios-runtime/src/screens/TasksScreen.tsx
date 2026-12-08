@@ -340,7 +340,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
               </View>
             )}
             ListHeaderComponent={showBrief ? <DailyBrief theme={theme} day={todayKey} /> : null}
-            ListEmptyComponent={<EmptyState theme={theme} route={route} searching={!!normalizedQuery} />}
+            ListEmptyComponent={<EmptyState theme={theme} route={route} searching={!!normalizedQuery} viewingToday={viewingToday} onNewTask={() => openComposer()} />}
             renderItem={(data) => {
               const { item, index } = data;
               const section = (data as unknown as { section: TaskSection }).section;
@@ -1029,15 +1029,22 @@ function UndoBanner({ task, theme, bottomInset, onUndo, onDismiss }: { task: Tem
   );
 }
 
-function EmptyState({ theme, route, searching }: { theme: TempoTheme; route: string; searching: boolean }) {
-  return <View style={styles.empty}>
-    <PageEmptyState
-      theme={theme}
-      symbol={searching ? 'magnifyingglass' : route === 'today' ? 'checkmark.circle.fill' : 'tray.fill'}
-      title={searching ? t('tasks.noMatches') : route === 'today' ? t('tasks.noToday') : t('tasks.inboxEmpty')}
-      message={searching ? t('tasks.tryAnotherSearch') : route === 'today' ? t('tasks.timeForYourself') : t('tasks.captureAnything')}
-    />
-  </View>;
+function EmptyState({ theme, route, searching, viewingToday, onNewTask }: {
+  theme: TempoTheme;
+  route: string;
+  searching: boolean;
+  viewingToday: boolean;
+  onNewTask: () => void;
+}) {
+  const newTask = { title: t('tasks.newTask'), icon: 'plus' as const, onPress: onNewTask };
+  const content = searching
+    ? { symbol: 'magnifyingglass' as const, title: t('tasks.noMatches'), message: t('tasks.tryAnotherSearch') }
+    : route !== 'today'
+      ? { symbol: 'tray.fill' as const, title: t('tasks.inboxEmpty'), message: t('tasks.captureAnything'), action: newTask }
+      : viewingToday
+        ? { symbol: 'sun.max.fill' as const, title: t('tasks.noToday'), message: t('tasks.planToday'), action: newTask }
+        : { symbol: 'calendar' as const, title: t('tasks.noDay'), message: t('tasks.planDay'), action: newTask };
+  return <View style={styles.empty}><PageEmptyState theme={theme} {...content} /></View>;
 }
 
 function compareTasks(a: TempoTask, b: TempoTask, holding: ReadonlySet<string>) {
@@ -1119,7 +1126,7 @@ const styles = StyleSheet.create({
   taskDate: { fontSize: 13, lineHeight: 18, fontWeight: '500', fontVariant: ['tabular-nums'], marginLeft: 12 },
   rowDivider: { position: 'absolute', height: grouped.separator, left: 51, right: grouped.content, bottom: 0 },
   // Room for the floating tab bar, so the empty state reads as centered.
-  empty: { flex: 1, paddingBottom: 72 },
+  empty: { flex: 1 },
   undoBanner: { position: 'absolute', left: 18, right: 18, zIndex: 20, minHeight: 58, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', shadowColor: '#000000', shadowOpacity: .1, shadowRadius: 16, shadowOffset: { width: 0, height: 7 }, elevation: 5 },
   undoText: { flex: 1, minWidth: 0, paddingVertical: 9 },
   undoTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600' },

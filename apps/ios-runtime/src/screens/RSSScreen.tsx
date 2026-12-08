@@ -120,8 +120,12 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
         </ScrollView>
       </View>}
       ListEmptyComponent={<View style={styles.emptyState}>{filtered
-        ? <EmptyState theme={theme} symbol="line.3.horizontal.decrease.circle.fill" title={t('rss.emptyFiltered')} message={t('rss.emptyFilteredHint')} />
-        : <EmptyState theme={theme} symbol="newspaper.fill" title={t('rss.emptyTitle')} message={t('rss.empty')} />}</View>}
+        ? normalizedQuery
+          ? <EmptyState theme={theme} symbol="magnifyingglass" title={t('rss.noMatches')} message={t('rss.tryAnotherSearch')} />
+          : <EmptyState theme={theme} symbol="line.3.horizontal.decrease.circle.fill" title={t('rss.emptyFiltered')} message={t('rss.emptyFilteredHint')} action={{ title: t('rss.showAll'), onPress: () => { setStatus('all'); setScope(undefined); } }} />
+        : subscriptions.length
+          ? <EmptyState theme={theme} symbol="newspaper.fill" title={t('rss.emptyTitle')} message={t('rss.emptyPull')} />
+          : <EmptyState theme={theme} symbol="dot.radiowaves.up.forward" title={t('rss.noFeeds')} message={t('rss.noFeedsHint')} action={{ title: t('rss.add'), icon: 'plus', onPress: () => setAdding(true) }} />}</View>}
       renderItem={({ item, index }) => <ArticleRow theme={theme} article={item} summarizing={summarizing && !item.aiSummary && requestedSummaries.current.has(item.id)} first={index === 0} last={index === shown.length - 1} onPress={async () => { const full = await perform<RSSArticle>('rss.article', { id: item.id }); setArticle(full); }} />}
     />
     <Sheet visible={!!article} onClose={() => setArticle(undefined)} theme={theme} snapPoints={['92%']}>{readerArticle ? <Reader theme={theme} article={readerArticle} perform={perform} onClose={() => setArticle(undefined)} /> : null}</Sheet>
@@ -226,8 +230,8 @@ const styles = StyleSheet.create({
   aiSummaryLine: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 4 },
   aiSummaryMark: { marginTop: 3, marginRight: 4 },
   aiSummaryText: { flex: 1, marginTop: 0 },
-  empty: { flexGrow: 1, paddingBottom: 106 },
-  emptyState: { flex: 1, minHeight: 320, paddingBottom: 46 },
+  empty: { flexGrow: 1, paddingBottom: 49 },
+  emptyState: { flex: 1, minHeight: 360 },
   addBody: { flex: 1, paddingTop: 12 },
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.4, paddingHorizontal: 24, marginBottom: 20 },
   urlInput: { marginHorizontal: grouped.inset, borderRadius: radius.card, height: 56, paddingHorizontal: 18, marginBottom: 18, fontSize: 17 },

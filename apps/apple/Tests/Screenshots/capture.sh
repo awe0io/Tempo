@@ -67,5 +67,32 @@ for lang in zh en; do
   done
 done
 
+# SCREENSHOT_EMPTY=1 adds the pages as a new user first sees them, with no
+# data at all: <out>/<lang>/<appearance>/empty-<screen>.png. For reviewing
+# empty states on a branch; the README shots on main leave it off.
+if [[ "${SCREENSHOT_EMPTY:-}" == 1 ]]; then
+  for lang in zh en; do
+    if [[ "$lang" == zh ]]; then languages="(zh-Hans)"; locale="zh_CN"; else languages="(en)"; locale="en_US"; fi
+    for appearance in light dark; do
+      echo "== empty $lang / $appearance"
+      xcrun simctl terminate "$DEVICE" "$BUNDLE_ID" 2>/dev/null || true
+      xcrun simctl uninstall "$DEVICE" "$BUNDLE_ID" 2>/dev/null || true
+      xcrun simctl install "$DEVICE" "$APP_PATH"
+      xcrun simctl ui "$DEVICE" appearance "$appearance"
+      mkdir -p "$OUT/$lang/$appearance"
+      for screen in today inbox rss; do
+        xcrun simctl terminate "$DEVICE" "$BUNDLE_ID" 2>/dev/null || true
+        xcrun simctl launch "$DEVICE" "$BUNDLE_ID" \
+          -AppleLanguages "$languages" -AppleLocale "$locale" -TempoInitialTab "$screen" \
+          -TempoScreenshotMode YES
+        sleep 12
+        file="$OUT/$lang/$appearance/empty-$screen.png"
+        xcrun simctl io "$DEVICE" screenshot --type=png "$file"
+        sips --resampleWidth "$WIDTH" "$file" >/dev/null
+      done
+    done
+  done
+fi
+
 xcrun simctl status_bar "$DEVICE" clear
 echo "Screenshots written to $OUT"
