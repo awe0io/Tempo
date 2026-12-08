@@ -11,6 +11,13 @@ final class TempoTabBarMotion: NSObject {
   private static let artboard = CGRect(x: 0, y: 0, width: 24, height: 24)
   private static let outlineScale: CGFloat = 1.06
   private static let framesPerSecond = 60.0
+  /// On iOS 26 the glass selection morphs back from the pressed lens right
+  /// after a tap, drawing the selected artwork as it goes. Replacing that
+  /// artwork mid-morph made the selection vanish for a few frames and smeared
+  /// the icon and its title, so the clip waits for the bar to settle: at
+  /// least `settleDelay`, then until no animation runs, `settleLimit` at most.
+  private static let settleDelay: CFTimeInterval = 0.18
+  private static let settleLimit: CFTimeInterval = 0.42
   private static let renderer: UIGraphicsImageRenderer = {
     let format = UIGraphicsImageRendererFormat()
     format.opaque = false
@@ -28,6 +35,8 @@ final class TempoTabBarMotion: NSObject {
   private weak var item: UITabBarItem?
   private var icon: Icon?
   private var restImage: UIImage?
+  private var requested: CFTimeInterval = 0
+  /// Zero until the bar has settled and the clip begins.
   private var start: CFTimeInterval = 0
   private var lastFrame = 0
 
@@ -49,7 +58,8 @@ final class TempoTabBarMotion: NSObject {
     self.item = item
     self.bar = bar
     self.restImage = restImage
-    start = CACurrentMediaTime()
+    requested = CACurrentMediaTime()
+    start = 0
 
     let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
@@ -77,6 +87,12 @@ final class TempoTabBarMotion: NSObject {
       stop()
       return
     }
+    if start == 0 {
+      let waited = link.timestamp - requested
+      if waited < Self.settleDelay { return }
+      if waited < Self.settleLimit, Self.isAnimating(bar.layer) { return }
+      start = link.targetTimestamp
+    }
     let elapsed = max(0, link.targetTimestamp - start)
     if elapsed >= clip.duration {
       stop()
@@ -94,6 +110,11 @@ final class TempoTabBarMotion: NSObject {
       Self.frameCache[icon, default: [:]][frame] = image
       Self.setSelectedImage(image, on: item)
     }
+  }
+
+  private static func isAnimating(_ layer: CALayer) -> Bool {
+    if let keys = layer.animationKeys(), !keys.isEmpty { return true }
+    return layer.sublayers?.contains(where: isAnimating) ?? false
   }
 
   private static func setSelectedImage(_ image: UIImage, on item: UITabBarItem) {
