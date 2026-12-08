@@ -1,11 +1,12 @@
 import * as Updates from 'expo-updates';
-import { useEffect, useRef } from 'react';
-import { Animated, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { FeatureHeader, type StatusTone } from '../components/FeatureHeader';
 import { Divider, Row, Section } from '../components/Primitives';
 import type { ForegroundOTAState } from '../hooks/useForegroundOTA';
 import { t } from '../i18n';
+import { durations, timeTo } from '../motion';
 import { grouped, type TempoTheme } from '../theme';
 import type { TempoSnapshot } from '../types';
 
@@ -76,20 +77,23 @@ function OTAProgress({ theme, progress, error }: { theme: TempoTheme; progress: 
   const percent = snapProgress(progress);
   const target = Math.max(0, Math.min(100, progress * 100));
   const animated = useRef(new Animated.Value(target)).current;
+  const [trackWidth, setTrackWidth] = useState(0);
 
   useEffect(() => {
-    Animated.timing(animated, { toValue: target, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+    timeTo(animated, target, durations.emphasis).start();
   }, [animated, target]);
 
-  const width = animated.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'], extrapolate: 'clamp' });
+  // A full-width fill slid in from the left, on the UI thread; the track
+  // clips it, so its rounded end stays round at any length.
+  const offset = animated.interpolate({ inputRange: [0, 100], outputRange: [-trackWidth, 0], extrapolate: 'clamp' });
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={t('dev.progress')} accessibilityValue={{ min: 0, max: 100, now: percent }} style={styles.progress}>
       <View style={styles.progressHeader}>
         <Text style={[styles.progressLabel, { color: theme.text }]}>{t('dev.progress')}</Text>
         <Text style={[styles.progressPercent, { color: theme.secondary }]}>{percent}%</Text>
       </View>
-      <View style={[styles.progressTrack, { backgroundColor: theme.surfaceMuted }]}>
-        <Animated.View style={[styles.progressFill, { width, backgroundColor: error ? theme.danger : theme.accent }]} />
+      <View onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)} style={[styles.progressTrack, { backgroundColor: theme.surfaceMuted }]}>
+        <Animated.View style={[styles.progressFill, { opacity: trackWidth ? 1 : 0, backgroundColor: error ? theme.danger : theme.accent, transform: [{ translateX: offset }] }]} />
       </View>
     </View>
   );
@@ -134,5 +138,5 @@ const styles = StyleSheet.create({
   progressLabel: { flex: 1, fontSize: 17, lineHeight: 22 },
   progressPercent: { fontSize: 17, lineHeight: 22, fontVariant: ['tabular-nums'] },
   progressTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  progressFill: { height: 6, borderRadius: 3 },
+  progressFill: { width: '100%', height: 6, borderRadius: 3 },
 });

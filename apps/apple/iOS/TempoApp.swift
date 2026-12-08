@@ -160,9 +160,7 @@ private struct iOSRootView: View {
       runtimeTabVisibility = 1
       updateToolTabVisibility(from: previous, to: current)
       guard !showingLaunchExperience else { return }
-      let feedback = UIImpactFeedbackGenerator(style: .soft)
-      feedback.prepare()
-      feedback.impactOccurred(intensity: 0.78)
+      TempoFeedback.impact(intensity: 0.78)
     }
     .onChange(of: scenePhase) { phase in
       if phase == .active {
@@ -403,7 +401,7 @@ private struct TempoNativeTabBar: UIViewRepresentable {
     }
 
     private func reveal() {
-      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+      TempoFeedback.impact(.medium)
       onReveal()
     }
 

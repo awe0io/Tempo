@@ -62,3 +62,28 @@ extension View {
     }
   }
 }
+
+/// How the shell moves, by role, matching the runtime's `motion.ts`. Under
+/// Reduce Motion every one becomes a short ease with no bounce or travel.
+enum TempoMotion {
+  /// Top controls changing shape: the search field opening, buttons fading.
+  static let chrome = Animation.smooth(duration: 0.28, extraBounce: 0)
+  /// A panel opening or folding: Today's calendar.
+  static let panel = Animation.bouncy(duration: 0.42, extraBounce: 0.04)
+  /// Paging within a panel: the calendar's months.
+  static let page = Animation.snappy(duration: 0.28)
+  /// What replaces any of them when the system asks for less motion.
+  static let reduced = Animation.easeOut(duration: 0.2)
+
+  static var reducesMotion: Bool { UIAccessibility.isReduceMotionEnabled }
+
+  static func adapted(_ animation: Animation) -> Animation {
+    reducesMotion ? reduced : animation
+  }
+}
+
+/// `withAnimation`, giving way to Reduce Motion.
+@discardableResult
+func withTempoAnimation<Result>(_ animation: Animation, _ body: () throws -> Result) rethrows -> Result {
+  try withAnimation(TempoMotion.adapted(animation), body)
+}

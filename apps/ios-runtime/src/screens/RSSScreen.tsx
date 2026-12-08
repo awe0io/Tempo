@@ -20,7 +20,7 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
   theme: TempoTheme; articles: RSSArticle[]; subscriptions: RSSSubscription[]; folders: RSSFolder[]; phase: string;
   /** Write a one-line AI summary for unread articles as they come into view. */
   listSummaries: boolean;
-  command?: TempoCommand; consumeCommand: () => void; perform: Perform;
+  command?: TempoCommand; consumeCommand: (command: TempoCommand) => void; perform: Perform;
 }) {
   const [query, setQuery] = useState('');
   const [searchActive, setSearchActive] = useState(false);
@@ -56,7 +56,7 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
       if (!scopedFeedIDs) void perform('rss.markAllRead');
       else for (const feedID of scopedFeedIDs) void perform('rss.markAllRead', { feedID });
     }
-    if (command) consumeCommand();
+    if (command) consumeCommand(command);
   }, [command, consumeCommand]);
 
   const normalizedQuery = query.trim().toLowerCase();
@@ -111,7 +111,8 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
           <Text numberOfLines={1} style={[styles.statusText, { color: theme.secondary }]}>{t('rss.sources', { count: subscriptions.length })}{folders.length ? ` · ${t('rss.folders', { count: folders.length })}` : ''}{unreadCount ? ` · ${t('rss.unread', { count: unreadCount })}` : ''}</Text>
           {phase === 'refreshing' ? <ActivityIndicator size="small" color={theme.accent} /> : null}
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+        {/* The chips scroll from edge to edge of the screen, not of the list. */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroller} contentContainerStyle={styles.filters}>
           <FilterChip theme={theme} label={t('common.all')} selected={status === 'all' && !scope} onPress={() => { setStatus('all'); setScope(undefined); }} />
           <FilterChip theme={theme} label={t('rss.filterUnread')} selected={status === 'unread'} onPress={() => setStatus((current) => current === 'unread' ? 'all' : 'unread')} />
           <FilterChip theme={theme} label={t('rss.filterStarred')} selected={status === 'starred'} onPress={() => setStatus((current) => current === 'starred' ? 'all' : 'starred')} />
@@ -135,7 +136,7 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
 }
 
 function FilterChip({ theme, label, selected, icon, onPress }: { theme: TempoTheme; label: string; selected: boolean; icon?: NativeSymbolName; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={({ pressed }) => [styles.filter, { backgroundColor: selected ? theme.accentSoft : theme.surfaceMuted }, pressed && styles.filterPressed]}>
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={({ pressed }) => [styles.filter, { backgroundColor: selected ? theme.accentSoft : theme.surface }, pressed && styles.filterPressed]}>
     {icon ? <NativeSymbol name={icon} color={selected ? theme.accent : theme.secondary} size={12} containerSize={16} /> : null}
     <Text numberOfLines={1} style={[styles.filterText, { color: selected ? theme.accent : theme.secondary }]}>{label}</Text>
   </Pressable>;
@@ -209,13 +210,16 @@ const styles = StyleSheet.create({
   headerControls: { paddingTop: 14 },
   statusRow: { minHeight: 28, paddingHorizontal: 4, flexDirection: 'row', alignItems: 'center' },
   statusText: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18 },
-  filters: { paddingTop: 8, paddingBottom: 16, gap: 8, alignItems: 'center' },
+  filterScroller: { marginHorizontal: -grouped.inset },
+  filters: { paddingTop: 8, paddingBottom: 16, paddingHorizontal: grouped.inset, gap: 8, alignItems: 'center' },
   filter: { height: 32, borderRadius: radius.pill, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, maxWidth: 180 },
   filterText: { fontSize: 14, lineHeight: 18, fontWeight: '600', flexShrink: 1 },
   filterPressed: { opacity: .7, transform: [{ scale: .94 }] },
   filterDivider: { width: StyleSheet.hairlineWidth, height: 18, marginHorizontal: 2 },
-  articleList: { flex: 1, marginHorizontal: grouped.inset },
-  articles: { paddingBottom: 106 },
+  // Full width, so the filter chips can scroll to the screen's edges; the
+  // cards keep the grouped inset through the content padding.
+  articleList: { flex: 1 },
+  articles: { paddingHorizontal: grouped.inset, paddingBottom: 106 },
   article: { paddingHorizontal: grouped.content, paddingVertical: 15 },
   articleFirst: { borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
   articleLast: { borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
@@ -232,7 +236,7 @@ const styles = StyleSheet.create({
   aiSummaryMark: { marginTop: 3, marginRight: 4 },
   aiSummaryText: { flex: 1, marginTop: 0 },
   // The same bottom room as the task lists, so empty pages line up.
-  empty: { flexGrow: 1, paddingBottom: 106 },
+  empty: { flexGrow: 1, paddingHorizontal: grouped.inset, paddingBottom: 106 },
   emptyState: { flex: 1, minHeight: 360 },
   addBody: { flex: 1, paddingTop: 12 },
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -.4, paddingHorizontal: 24, marginBottom: 20 },

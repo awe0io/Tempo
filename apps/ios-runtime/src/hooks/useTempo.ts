@@ -9,16 +9,24 @@ import type { TempoCommand, TempoSnapshot } from '../types';
 export function useTempo(routeOverride: TempoSnapshot['route'] | undefined, palette: TempoPaletteName) {
   const systemScheme = useColorScheme();
   const [snapshot, setSnapshot] = useState<TempoSnapshot>();
-  const [command, setCommand] = useState<TempoCommand>();
+  // Commands wait in line: the shell can send two in one turn (a day and a
+  // route, say), and each screen takes the first, then the next.
+  const [commands, setCommands] = useState<readonly TempoCommand[]>([]);
   const [error, setError] = useState<string>();
   const [activeRoute, setActiveRoute] = useState<TempoSnapshot['route'] | undefined>(routeOverride);
 
   useEffect(() => {
     let active = true;
+    let announced = false;
     const acceptSnapshot = (value: TempoSnapshot) => {
       if (!active) return;
       setSnapshot(value);
-      tempoNative.notifyReady();
+      // Ready once, with the first state. Every later state is an update, and
+      // the shell answers "ready" by resending the route and the day.
+      if (!announced) {
+        announced = true;
+        tempoNative.notifyReady();
+      }
     };
     tempoNative.bootstrap().then(acceptSnapshot).catch((reason) => {
       if (active) setError(messageOf(reason));
@@ -30,7 +38,9 @@ export function useTempo(routeOverride: TempoSnapshot['route'] | undefined, pale
         setActiveRoute(value.route);
         return;
       }
-      setCommand(value);
+      // A newer command of the same kind replaces one still waiting, so a
+      // page nobody is reading can't pile them up.
+      setCommands((queue) => [...queue.filter((queued) => queued.type !== value.type), value]);
     });
     return () => {
       active = false;
@@ -56,7 +66,12 @@ export function useTempo(routeOverride: TempoSnapshot['route'] | undefined, pale
     }
   }, []);
 
-  const consumeCommand = useCallback(() => setCommand(undefined), []);
+  const command = commands[0];
+  // Takes the given command off the line. Two listeners can see the same one
+  // (the app and a screen), so it is removed by identity, never blindly.
+  const consumeCommand = useCallback((handled: TempoCommand) => {
+    setCommands((queue) => queue[0] === handled ? queue.slice(1) : queue);
+  }, []);
   const route = activeRoute ?? snapshot?.route ?? 'today';
   const appearance = snapshot?.preferences?.appearance;
   const effectiveScheme = appearance === 'system'

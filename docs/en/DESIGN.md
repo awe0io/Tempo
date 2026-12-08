@@ -151,7 +151,7 @@ Content-layer components live in `apps/ios-runtime/src/components`:
   - "Today" on the current day, and "Yesterday" or "Tomorrow" next to it.
   - Other days read like "Wed, Dec 9".
   - Year and month while the calendar is open.
-- **The calendar folds into the title.** Tap the title and a pane of native Liquid Glass (a raised plain surface before iOS 26) unrolls from it into the month, over the tasks, which stay where they are. Swipe to change months; push it up or tap beside it to fold it. Picking a day folds it away too, and folded it takes no space.
+- **The calendar folds into the title.** The shell draws the title as a capsule of Liquid Glass (Today, Yesterday, Tomorrow, or the date and weekday). Tap it and the capsule morphs into a pane of glass holding the month, over the tasks, which stay where they are under a light dim (16% black) while the top buttons fade. The month shows only the weeks it needs, with other months' days left blank. Swipe or use the arrows to change months; tap the month title, push the pane up, or touch the tasks (tap or drag) to fold it. Picking a day folds it too. While it is open VoiceOver reads only the calendar. Before iOS 26 the capsule and pane are material, the pane with a hairline edge and a shadow, and it grows out of the title.
 - **Order:**
   1. That day's open tasks
   2. Overdue (Today only, titled in red)
@@ -186,7 +186,7 @@ Undated tasks live here. New tasks start without a date. It works like Today, wi
 
 ### RSS
 
-- One compact row of filter chips at the top: all, unread, starred, folders, feeds. It scrolls sideways.
+- One compact row of filter chips at the top: all, unread, starred, folders, feeds. It scrolls sideways from edge to edge of the screen, never cut off at the cards' inset. Unselected chips are white like the cards; the selected one is light blue with blue text.
 - Each article is one row: feed and time, the title (bold with a blue dot while unread), and two lines of summary. With AI list summaries on, the summary becomes a ✦ one-line summary.
 - The reader opens in a sheet and puts the text first. AI summary and translation are two buttons. Web mode hides the site's navigation and footer.
 
@@ -236,7 +236,15 @@ Task planning lives under AI Assistant in Today's menu, and article summaries an
 ## Motion and haptics
 
 - **Durations:** light feedback 85–150ms; standard transitions about 220ms; emphasized transitions 360ms.
-- **Springs:** the calendar opens and closes with stiffness 210 / damping 28. List insertions and removals use `LayoutAnimation` ease-in-ease-out.
+- **Defined once:** the runtime's motion lives in `src/motion.ts`, the shell's in `TempoMotion` (Theme.swift), by role:
+  - Controls answering a touch (a check, a pressed row): the snappy spring (stiffness 390 / damping 27).
+  - Arriving and settling back (the undo banner, a released drag): standard (330 / 28).
+  - Panels: gentle (240 / 26). The native calendar opens and folds with SwiftUI `.bouncy(0.42)`, pages with `.snappy(0.28)`, and the top controls change shape with `.smooth(0.28)`.
+- **On the UI thread:** only transforms and opacity move, on the native driver; no width or height animates frame by frame. Progress bars slide a full-length fill in from the left, and the timer ring is all rotations.
+- **List changes:** added and removed rows fade while the rest slide into place on a soft spring, as system lists do.
+- **Checking off:** the circle pops (0.76 → 1), the row waits 0.65s, then sinks.
+- **Timer ring:** each second's step sweeps on through that second, so the ring moves continuously; a new phase or a reset eases there over 360ms.
+- **Reduce Motion:** every spring becomes a 150–200ms ease with no bounce or travel; the calendar capsule and pane cross-fade instead of morphing, months cross-fade, list changes only fade, the check doesn't pop, and the ring jumps straight to its value.
 - **One progress source:** in second-level Tools and Settings pages, the tab bar fades with the back gesture's progress, and the top buttons follow the page's actual progress.
 - **Haptics:**
   - Selection for choices.

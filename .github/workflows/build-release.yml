@@ -296,6 +296,13 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/ios-runtime/package-lock.json
+      - name: Runtime version guard
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          node ../../.github/scripts/runtime-version-guard.mjs "$BASE_SHA"
       - run: npm ci
       - run: npm run typecheck
       - name: Unit tests

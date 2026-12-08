@@ -48,9 +48,23 @@ enum TempoNavigationPolicy {
   }
 }
 
+/// Haptics, always behind the Haptics setting.
 enum TempoFeedback {
+  static var isEnabled: Bool {
+    UserDefaults.standard.object(forKey: TempoPreferenceKey.haptics) as? Bool ?? true
+  }
+
   static func selection(enabled: Bool) {
     guard enabled else { return }
     UISelectionFeedbackGenerator().selectionChanged()
+  }
+
+  static func selection() { selection(enabled: isEnabled) }
+
+  static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .soft, intensity: CGFloat = 1) {
+    guard isEnabled else { return }
+    let feedback = UIImpactFeedbackGenerator(style: style)
+    feedback.prepare()
+    feedback.impactOccurred(intensity: intensity)
   }
 }
