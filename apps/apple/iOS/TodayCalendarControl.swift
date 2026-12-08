@@ -17,6 +17,7 @@ struct TodayCalendarControl: View {
   @AppStorage(TempoPreferenceKey.showFestivals) private var showFestivals = true
   @AppStorage(TempoPreferenceKey.showTaskIndicators) private var showTaskIndicators = true
   @Namespace private var glass
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   /// The first day of the month on show.
   @State private var month = TodayCalendarControl.firstOfMonth(.now)
   @State private var pageEdge: Edge = .trailing
@@ -29,12 +30,16 @@ struct TodayCalendarControl: View {
             if expanded {
               pane
                 .glassEffect(.regular, in: .rect(cornerRadius: paneRadius))
-                .glassEffectID("calendar", in: glass)
+                .glassEffectID(reduceMotion ? "pane" : "calendar", in: glass)
                 .padding(.horizontal, 8)
+                .transition(.opacity)
             } else {
+              // Under Reduce Motion the capsule and pane cross-fade instead
+              // of one morphing into the other.
               capsule
                 .glassEffect(.regular.interactive(), in: .capsule)
-                .glassEffectID("calendar", in: glass)
+                .glassEffectID(reduceMotion ? "capsule" : "calendar", in: glass)
+                .transition(.opacity)
             }
           }
         }
@@ -49,7 +54,7 @@ struct TodayCalendarControl: View {
               }
               .shadow(color: .black.opacity(0.14), radius: 18, y: 8)
               .padding(.horizontal, 8)
-              .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
+              .transition(reduceMotion ? .opacity : .scale(scale: 0.9, anchor: .top).combined(with: .opacity))
           } else {
             capsule
               .background(.ultraThinMaterial, in: Capsule())
@@ -97,7 +102,7 @@ struct TodayCalendarControl: View {
       weekdayRow
       grid
         .id(month)
-        .transition(.push(from: pageEdge))
+        .transition(reduceMotion ? .opacity : .push(from: pageEdge))
         .clipped()
         .contentShape(Rectangle())
         .gesture(pageGesture)
@@ -250,7 +255,7 @@ struct TodayCalendarControl: View {
     guard let next = Calendar.current.date(byAdding: .month, value: direction, to: month) else { return }
     TempoFeedback.selection()
     pageEdge = direction > 0 ? .trailing : .leading
-    withAnimation(.snappy(duration: 0.28)) { month = next }
+    withTempoAnimation(TempoMotion.page) { month = next }
   }
 
   private func toggle() {
@@ -259,7 +264,7 @@ struct TodayCalendarControl: View {
   }
 
   private func setExpanded(_ open: Bool) {
-    withAnimation(.bouncy(duration: 0.42, extraBounce: 0.04)) { expanded = open }
+    withTempoAnimation(TempoMotion.panel) { expanded = open }
   }
 
   // MARK: Data

@@ -236,7 +236,15 @@ Task planning lives under AI Assistant in Today's menu, and article summaries an
 ## Motion and haptics
 
 - **Durations:** light feedback 85–150ms; standard transitions about 220ms; emphasized transitions 360ms.
-- **Springs:** the calendar opens and closes with SwiftUI `.bouncy(0.42)` and pages with `.snappy(0.28)`. List insertions and removals use `LayoutAnimation` ease-in-ease-out.
+- **Defined once:** the runtime's motion lives in `src/motion.ts`, the shell's in `TempoMotion` (Theme.swift), by role:
+  - Controls answering a touch (a check, a pressed row): the snappy spring (stiffness 390 / damping 27).
+  - Arriving and settling back (the undo banner, a released drag): standard (330 / 28).
+  - Panels: gentle (240 / 26). The native calendar opens and folds with SwiftUI `.bouncy(0.42)`, pages with `.snappy(0.28)`, and the top controls change shape with `.smooth(0.28)`.
+- **On the UI thread:** only transforms and opacity move, on the native driver; no width or height animates frame by frame. Progress bars slide a full-length fill in from the left, and the timer ring is all rotations.
+- **List changes:** added and removed rows fade while the rest slide into place on a soft spring, as system lists do.
+- **Checking off:** the circle pops (0.76 → 1), the row waits 0.65s, then sinks.
+- **Timer ring:** each second's step sweeps on through that second, so the ring moves continuously; a new phase or a reset eases there over 360ms.
+- **Reduce Motion:** every spring becomes a 150–200ms ease with no bounce or travel; the calendar capsule and pane cross-fade instead of morphing, months cross-fade, list changes only fade, the check doesn't pop, and the ring jumps straight to its value.
 - **One progress source:** in second-level Tools and Settings pages, the tab bar fades with the back gesture's progress, and the top buttons follow the page's actual progress.
 - **Haptics:**
   - Selection for choices.

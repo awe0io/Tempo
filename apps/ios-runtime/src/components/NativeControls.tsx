@@ -6,6 +6,7 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 
 import { t } from '../i18n';
+import { useReducedMotion } from '../motion';
 
 type TimerDirection = 'countdown' | 'countUp';
 type TimerStatus = 'idle' | 'running' | 'paused';
@@ -134,11 +135,13 @@ export function NativeTimerControls({ status, startLabel, accent, neutral, width
 }) {
   const idle = status === 'idle';
   const running = status === 'running';
+  // Under Reduce Motion the buttons ease into place without the spring.
+  const reduceMotion = useReducedMotion();
   return (
     <Host style={{ width, height: 72 }}>
       <HStack
         spacing={14}
-        modifiers={[frame({ maxWidth: 1000, maxHeight: 1000 }), animation(Animation.snappy(), idle ? 0 : running ? 1 : 2)]}
+        modifiers={[frame({ maxWidth: 1000, maxHeight: 1000 }), animation(reduceMotion ? Animation.easeInOut({ duration: .2 }) : Animation.snappy(), idle ? 0 : running ? 1 : 2)]}
       >
         {idle ? null : (
           <Button

@@ -331,7 +331,7 @@ private struct TempoRuntimeChrome: View {
     .frame(width: searchExpanded ? searchExpandedWidth : chromeButtonSize, height: chromeButtonSize)
     .clipped()
     .tempoSearchSurface()
-    .animation(.smooth(duration: 0.28, extraBounce: 0), value: searchExpanded)
+    .animation(TempoMotion.adapted(TempoMotion.chrome), value: searchExpanded)
   }
 
   private var searchExpandedWidth: CGFloat {
@@ -348,7 +348,7 @@ private struct TempoRuntimeChrome: View {
   }
 
   private func openSearch() {
-    withAnimation(.smooth(duration: 0.28, extraBounce: 0)) {
+    withTempoAnimation(TempoMotion.chrome) {
       searchExpanded = true
       searchFocused = true
     }
@@ -357,7 +357,7 @@ private struct TempoRuntimeChrome: View {
   }
 
   private func closeSearch() {
-    withAnimation(.smooth(duration: 0.24, extraBounce: 0)) {
+    withTempoAnimation(TempoMotion.chrome) {
       searchFocused = false
       searchExpanded = false
     }
@@ -440,7 +440,7 @@ private struct TempoRuntimeChrome: View {
 
   private func foldCalendar() {
     guard calendarExpanded else { return }
-    withAnimation(.bouncy(duration: 0.42, extraBounce: 0.04)) { calendarExpanded = false }
+    withTempoAnimation(TempoMotion.panel) { calendarExpanded = false }
   }
 
   private func send(_ command: String) {

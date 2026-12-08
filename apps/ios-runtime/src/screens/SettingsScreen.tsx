@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { durations, springTo, timeTo } from '../motion';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTransitionProgress } from 'react-native-screens';
@@ -449,14 +450,14 @@ function ModuleDragRow({ theme, title, index, isActive, onDragStart, onDragEnd, 
   const animateScale = (toValue: number, pressed = false) => {
     scale.stopAnimation();
     if (pressed) {
-      Animated.timing(scale, { toValue, duration: 85, useNativeDriver: true }).start();
+      timeTo(scale, toValue, durations.tap).start();
     } else {
-      Animated.spring(scale, { toValue, stiffness: 390, damping: 27, mass: .62, useNativeDriver: true }).start();
+      springTo(scale, toValue, 'snappy').start();
     }
   };
 
   useEffect(() => {
-    Animated.spring(highlight, { toValue: isActive ? 1 : 0, stiffness: 330, damping: 29, mass: .7, useNativeDriver: true }).start();
+    springTo(highlight, isActive ? 1 : 0).start();
     animateScale(isActive ? 1.018 : 1);
   }, [isActive]);
 

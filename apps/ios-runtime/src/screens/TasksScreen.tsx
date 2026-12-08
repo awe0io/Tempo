@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Keyboard, LayoutAnimation, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Animated, Keyboard, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SwipeListView } from 'react-native-swipe-list-view';
@@ -11,6 +11,7 @@ import { NativeSymbol } from '../components/NativeControls';
 import { EmptyState as PageEmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
 import { formatDate, t } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
+import { animateNextLayout, prefersReducedMotion, springTo, timeTo } from '../motion';
 import { addDays, compareTasks, dayKey, dayOffset, isOnDay, isOverdue, parseDayKey, sameDay, sameOptionalDay, startOfDay, startOfWeek } from '../taskDates';
 import { grouped, radius, type TempoTheme } from '../theme';
 import type { TaskPriority, TempoCommand, TempoSnapshot, TempoTask } from '../types';
@@ -34,6 +35,8 @@ type AIPlanSuggestion = { title: string; dayOffset: number };
 type AIPlan = { summary: string; suggestions: AIPlanSuggestion[] };
 type AIParsedTask = { title?: string; dayOffset?: number; priority?: string; notes?: string };
 type AIBrief = { text: string; cached: boolean };
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 // A completed task stays in place briefly so the check registers before it sinks.
 const COMPLETION_HOLD_MS = 650;
@@ -215,7 +218,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   }
 
   async function remove(task: TempoTask) {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    animateNextLayout();
     setUndo(task);
     try {
       await perform('task.delete', { id: task.id });
@@ -231,7 +234,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   }
 
   async function move(task: TempoTask, section: SectionKey) {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    animateNextLayout();
     await perform('task.update', { id: task.id, scheduledAt: moveTarget(section).toISOString() });
   }
 
@@ -250,7 +253,7 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
     const timer = holdTimers.current.get(id);
     if (timer) clearTimeout(timer);
     holdTimers.current.delete(id);
-    if (animated) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    if (animated) animateNextLayout();
     setHolding((current) => {
       if (!current.has(id)) return current;
       const next = new Set(current);
@@ -635,18 +638,28 @@ function TaskRow({ task, theme, done, first, last, showDate = true, overdue = fa
   const contentOpacity = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, 0, 76, 132], outputRange: [.9, .96, 1, .96, .9], extrapolate: 'clamp' }) ?? 1;
   const contentScale = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, 0, 76, 132], outputRange: [.985, .993, 1, .993, .985], extrapolate: 'clamp' }) ?? 1;
   const date = task.startAt ?? task.deadlineAt;
+  // Checking a task off pops the check, the beat before the row sinks.
+  const pop = useRef(new Animated.Value(1)).current;
+  const wasDone = useRef(done);
+  useEffect(() => {
+    if (done && !wasDone.current && !prefersReducedMotion()) {
+      pop.setValue(.76);
+      springTo(pop, 1, 'snappy').start();
+    }
+    wasDone.current = done;
+  }, [done, pop]);
   return (
     <Animated.View style={[styles.taskRow, first && styles.groupTop, last && styles.groupBottom, { backgroundColor: theme.surface, opacity: contentOpacity, transform: [{ scale: contentScale }] }]}>
-      <Pressable
+      <AnimatedPressable
         accessibilityRole="checkbox"
         accessibilityState={{ checked: done }}
         accessibilityLabel={`${done ? t('tasks.markOpen') : t('tasks.markComplete')}, ${task.title}`}
         onPress={onToggle}
         hitSlop={10}
-        style={[styles.checkbox, { borderColor: done ? theme.success : theme.tertiary, backgroundColor: done ? theme.success : 'transparent' }]}
+        style={[styles.checkbox, { borderColor: done ? theme.success : theme.tertiary, backgroundColor: done ? theme.success : 'transparent', transform: [{ scale: pop }] }]}
       >
         {done ? <NativeSymbol name="checkmark" color="#FFFFFF" size={11} containerSize={16} /> : null}
-      </Pressable>
+      </AnimatedPressable>
       <Pressable onPress={onOpen} style={({ pressed }) => [styles.taskMain, pressed && { opacity: .58 }]}>
         <View style={styles.taskText}>
           <View style={styles.titleLine}>
@@ -711,8 +724,8 @@ function UndoBanner({ task, theme, bottomInset, onUndo, onDismiss }: { task: Tem
     closing.current = true;
     if (dismissTimer.current) clearTimeout(dismissTimer.current);
     Animated.parallel([
-      Animated.timing(progress, { toValue: 0, duration: dragged ? 150 : 180, useNativeDriver: true }),
-      Animated.timing(dragY, { toValue: dragged ? 92 : 0, duration: dragged ? 150 : 180, useNativeDriver: true }),
+      timeTo(progress, 0, dragged ? 150 : 180),
+      timeTo(dragY, dragged ? 92 : 0, dragged ? 150 : 180),
     ]).start(({ finished }) => {
       if (!finished) return;
       completion?.();
@@ -732,17 +745,17 @@ function UndoBanner({ task, theme, bottomInset, onUndo, onDismiss }: { task: Tem
         close(undefined, true);
         return;
       }
-      Animated.spring(dragY, { toValue: 0, useNativeDriver: true, stiffness: 330, damping: 28, mass: .72 }).start();
+      springTo(dragY, 0).start();
       scheduleDismiss(2600);
     },
     onPanResponderTerminate: () => {
-      Animated.spring(dragY, { toValue: 0, useNativeDriver: true, stiffness: 330, damping: 28, mass: .72 }).start();
+      springTo(dragY, 0).start();
       scheduleDismiss(2600);
     },
   }), [dragY]);
 
   useEffect(() => {
-    Animated.spring(progress, { toValue: 1, useNativeDriver: true, stiffness: 250, damping: 24, mass: .72 }).start();
+    springTo(progress, 1).start();
     scheduleDismiss();
     return () => {
       if (dismissTimer.current) clearTimeout(dismissTimer.current);
