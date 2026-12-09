@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PropsWithChildren, type ReactNode } from 'react';
 import BottomSheet, { BottomSheetView } from '@expo/ui/community/bottom-sheet';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { NativeEmptyPage, NativeSymbol, type NativeSymbolName } from './NativeControls';
 import { grouped, radius, spacing, type TempoTheme } from '../theme';
@@ -21,13 +22,24 @@ export function Screen({ children, theme, scroll = false, backgroundColor }: Pro
 // 64pt centers the title 32pt below the safe area, where the system bar on
 // the settings pages centers its own, and where the native buttons sit
 // (48pt at 8pt before shell 1.0.1, 44pt at 10pt after).
+//
+// Shells that draw the runtime under the status bar too report its height as
+// the top inset, and the band starts with it; older shells report 0.
 export function NativeChromeGap({ title, theme, children }: { title?: string; theme?: TempoTheme; children?: ReactNode } = {}) {
+  const top = useChromeTopInset();
   return (
-    <View style={styles.chromeGap}>
+    <View style={[styles.chromeGap, { height: chromeBand + top, paddingTop: top }]}>
       {children ?? (title && theme ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.chromeTitle, { color: theme.text }]}>{title}</Text> : null)}
     </View>
   );
 }
+
+/** The status bar's height when the runtime is drawn under it, else 0. */
+export function useChromeTopInset() {
+  return useSafeAreaInsets().top;
+}
+
+export const chromeBand = 64;
 
 export type EmptyStateAction = { title: string; icon?: NativeSymbolName; onPress: () => unknown };
 
@@ -209,7 +221,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   screenContent: { flex: 1 },
   scrollContent: { paddingBottom: 44 },
-  chromeGap: { height: 64, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 82 },
+  chromeGap: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 82 },
   // 700 like the native stack headers on Settings and its pages.
   chromeTitle: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -.2, textAlign: 'center' },
   sectionWrap: { marginHorizontal: grouped.inset, marginBottom: 20 },

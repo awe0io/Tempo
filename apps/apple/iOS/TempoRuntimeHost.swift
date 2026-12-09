@@ -21,7 +21,11 @@ struct TempoRuntimeScreen: View {
           ]
         )
         .id(runtimeGeneration)
-        .ignoresSafeArea(edges: .bottom)
+        // Under the status bar too, so the screens library's dimming of the
+        // page underneath a push or back swipe covers the whole page: from
+        // the safe area down it left the status bar strip bright. The pages
+        // reserve the status bar's height themselves (NativeChromeGap).
+        .ignoresSafeArea(edges: [.top, .bottom])
       }
 
       TempoRuntimeChrome(selection: route)
