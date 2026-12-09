@@ -439,7 +439,7 @@ jobs:
             diff -r "$a/assets" "$b/assets" || same=false
             cmp "$a/EXConstants.bundle/app.config" "$b/EXConstants.bundle/app.config" || same=false
             node -e '
-              const read = (file) => JSON.parse(require('fs').readFileSync(file, 'utf8')).assets;
+              const read = (file) => JSON.parse(require("fs").readFileSync(file, "utf8")).assets;
               const [a, b] = process.argv.slice(1).map(read);
               process.exit(JSON.stringify(a) === JSON.stringify(b) ? 0 : 1);
             ' "$PWD/$a/EXUpdates.bundle/app.manifest" "$b/EXUpdates.bundle/app.manifest" || same=false
