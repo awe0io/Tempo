@@ -3,8 +3,9 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, Sha
 import { WebView } from 'react-native-webview';
 
 import { NativeSymbol, type NativeSymbolName } from '../components/NativeControls';
-import { EmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
+import { EmptyPage, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
 import { relativeTime, t } from '../i18n';
+import { rssEmptyKind } from '../emptyStates';
 import { tempoNative } from '../native/TempoNative';
 import { grouped, radius, type TempoTheme } from '../theme';
 import type { RSSArticle, RSSFolder, RSSSubscription, TempoCommand } from '../types';
@@ -69,7 +70,6 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
   // The reader shows live flags from the snapshot, not the copy taken on open.
   const live = article ? articles.find((item) => item.id === article.id) : undefined;
   const readerArticle = article ? { ...article, isRead: live?.isRead ?? article.isRead, isStarred: live?.isStarred ?? article.isStarred } : undefined;
-  const filtered = articles.length > 0;
 
   // Only what the reader has stopped on gets summarized, so scrolling past a
   // long backlog does not spend a request on every article in it.
@@ -121,13 +121,18 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
           {subscriptions.map((feed) => <FilterChip key={`feed-${feed.id}`} theme={theme} label={feed.title} selected={scope?.kind === 'feed' && scope.id === feed.id} onPress={() => selectScope({ kind: 'feed', id: feed.id })} />)}
         </ScrollView>
       </View> : null}
-      ListEmptyComponent={<View style={styles.emptyState}>{filtered
-        ? normalizedQuery
-          ? <EmptyState theme={theme} symbol="magnifyingglass" title={t('rss.noMatches')} message={t('rss.tryAnotherSearch')} />
-          : <EmptyState theme={theme} symbol="line.3.horizontal.decrease.circle.fill" title={t('rss.emptyFiltered')} message={t('rss.emptyFilteredHint')} action={{ title: t('rss.showAll'), onPress: () => { setStatus('all'); setScope(undefined); } }} />
-        : subscriptions.length
-          ? <EmptyState theme={theme} symbol="newspaper.fill" title={t('rss.emptyTitle')} message={t('rss.emptyPull')} />
-          : <EmptyState theme={theme} symbol="dot.radiowaves.up.forward" title={t('rss.noFeeds')} message={t('rss.noFeedsHint')} action={{ title: t('rss.add'), icon: 'plus', onPress: () => setAdding(true) }} />}</View>}
+      ListEmptyComponent={<View style={styles.emptyState}>
+        <EmptyPage
+          theme={theme}
+          kind={rssEmptyKind({ feeds: subscriptions.length, articles: articles.length, searching: !!normalizedQuery })}
+          query={query.trim()}
+          actions={{
+            addFeed: () => setAdding(true),
+            refreshFeeds: () => perform('rss.refresh'),
+            showAll: () => { setStatus('all'); setScope(undefined); },
+          }}
+        />
+      </View>}
       renderItem={({ item, index }) => <ArticleRow theme={theme} article={item} summarizing={summarizing && !item.aiSummary && requestedSummaries.current.has(item.id)} first={index === 0} last={index === shown.length - 1} onPress={async () => { const full = await perform<RSSArticle>('rss.article', { id: item.id }); setArticle(full); }} />}
     />
     <Sheet visible={!!article} onClose={() => setArticle(undefined)} theme={theme} snapPoints={['92%']}>{readerArticle ? <Reader theme={theme} article={readerArticle} perform={perform} onClose={() => setArticle(undefined)} /> : null}</Sheet>

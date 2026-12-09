@@ -8,8 +8,9 @@ import { DatePicker, Host } from '@expo/ui/swift-ui';
 import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
 
 import { NativeSymbol } from '../components/NativeControls';
-import { EmptyState as PageEmptyState, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
+import { EmptyPage, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
 import { formatDate, t } from '../i18n';
+import { tasksEmptyKind } from '../emptyStates';
 import { tempoNative } from '../native/TempoNative';
 import { animateNextLayout, prefersReducedMotion, springTo, timeTo } from '../motion';
 import { addDays, compareTasks, dayKey, dayOffset, isOnDay, isOverdue, parseDayKey, sameDay, sameOptionalDay, startOfDay, startOfWeek } from '../taskDates';
@@ -321,7 +322,20 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
               </View>
             )}
             ListHeaderComponent={showBrief ? <DailyBrief theme={theme} day={todayKey} /> : null}
-            ListEmptyComponent={<EmptyState theme={theme} route={route} searching={!!normalizedQuery} viewingToday={viewingToday} onNewTask={() => openComposer()} />}
+            ListEmptyComponent={<View style={styles.empty}>
+              <EmptyPage
+                theme={theme}
+                kind={tasksEmptyKind({
+                  route,
+                  searching: !!normalizedQuery,
+                  dayOffset: route === 'today' ? dayOffset(selectedDate) : 0,
+                  // Only worked out when the list is empty, so it costs nothing otherwise.
+                  hiddenDone: route === 'today' && !showCompleted ? tasks.filter((task) => task.status === 'completed' && isOnDay(task, selectedDate)).length : 0,
+                })}
+                query={query.trim()}
+                actions={{ newTask: () => openComposer(), showCompleted: () => setShowCompleted(true) }}
+              />
+            </View>}
             renderItem={(data) => {
               const { item, index } = data;
               const section = (data as unknown as { section: TaskSection }).section;
@@ -782,24 +796,6 @@ function UndoBanner({ task, theme, bottomInset, onUndo, onDismiss }: { task: Tem
       </Pressable>
     </Animated.View>
   );
-}
-
-function EmptyState({ theme, route, searching, viewingToday, onNewTask }: {
-  theme: TempoTheme;
-  route: string;
-  searching: boolean;
-  viewingToday: boolean;
-  onNewTask: () => void;
-}) {
-  const newTask = { title: t('tasks.newTask'), icon: 'plus' as const, onPress: onNewTask };
-  const content = searching
-    ? { symbol: 'magnifyingglass' as const, title: t('tasks.noMatches'), message: t('tasks.tryAnotherSearch') }
-    : route !== 'today'
-      ? { symbol: 'tray.fill' as const, title: t('tasks.inboxEmpty'), message: t('tasks.captureAnything'), action: newTask }
-      : viewingToday
-        ? { symbol: 'sun.max.fill' as const, title: t('tasks.noToday'), message: t('tasks.planToday'), action: newTask }
-        : { symbol: 'calendar' as const, title: t('tasks.noDay'), message: t('tasks.planDay'), action: newTask };
-  return <View style={styles.empty}><PageEmptyState theme={theme} {...content} /></View>;
 }
 
 function relativeDayLabel(date: Date) {

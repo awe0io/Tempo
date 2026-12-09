@@ -6,6 +6,12 @@ import UIKit
 /// month, over the page. Before iOS 26 the capsule and pane are material and
 /// the pane grows out of the title instead of morphing.
 ///
+/// The glass and what it holds move separately. The glass morphs on the
+/// panel spring; the month inside fades in a beat behind it and leaves at
+/// once on folding, so the days never sit outside a pane still growing
+/// or shrinking. The month's title sits where the day's title was, so the
+/// words change in place while the pane grows down from them.
+///
 /// The chosen day lives here; the runtime follows it through the
 /// `selectDate` command.
 struct TodayCalendarControl: View {
@@ -21,6 +27,8 @@ struct TodayCalendarControl: View {
   /// The first day of the month on show.
   @State private var month = TodayCalendarControl.firstOfMonth(.now)
   @State private var pageEdge: Edge = .trailing
+  /// Whether the month inside the pane is shown; trails `expanded`.
+  @State private var revealed = false
 
   var body: some View {
     Group {
@@ -29,7 +37,9 @@ struct TodayCalendarControl: View {
           ZStack(alignment: .top) {
             if expanded {
               pane
-                .glassEffect(.regular, in: .rect(cornerRadius: paneRadius))
+                // A little of the card colour keeps the days legible over a
+                // busy list; it is still the system's glass.
+                .glassEffect(.regular.tint(TempoPalette.surface.opacity(0.42)), in: .rect(cornerRadius: paneRadius))
                 .glassEffectID(reduceMotion ? "pane" : "calendar", in: glass)
                 .padding(.horizontal, 8)
                 .transition(.opacity)
@@ -66,9 +76,17 @@ struct TodayCalendarControl: View {
     }
     .frame(maxWidth: .infinity, alignment: .top)
     .onChange(of: expanded) { _, open in
-      if open { month = Self.firstOfMonth(selected) }
+      // However it was opened or folded, from here or by the host.
+      if open {
+        withTempoAnimation(TempoMotion.reveal) { revealed = true }
+      } else {
+        withTempoAnimation(TempoMotion.conceal) { revealed = false }
+      }
     }
-    .onAppear { month = Self.firstOfMonth(selected) }
+    .onAppear {
+      month = Self.firstOfMonth(selected)
+      revealed = expanded
+    }
   }
 
   // MARK: Folded
@@ -109,6 +127,9 @@ struct TodayCalendarControl: View {
     }
     .padding(.horizontal, 8)
     .padding(.bottom, 10)
+    .opacity(revealed ? 1 : 0)
+    .scaleEffect(revealed || reduceMotion ? 1 : 0.94, anchor: .top)
+    .blur(radius: revealed || reduceMotion ? 0 : 6)
     .frame(maxWidth: .infinity)
     // As tall as its weeks, never as tall as the screen.
     .fixedSize(horizontal: false, vertical: true)
@@ -141,7 +162,9 @@ struct TodayCalendarControl: View {
       Spacer(minLength: 0)
       pageButton("chevron.right", label: "下个月") { turnPage(1) }
     }
-    .frame(height: 50)
+    // The capsule's height, so the month's title sits on the day's.
+    .frame(height: capsuleHeight)
+    .padding(.bottom, 8)
   }
 
   private func pageButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -208,7 +231,9 @@ struct TodayCalendarControl: View {
           .background {
             if isSelected { Circle().fill(TempoPalette.accentFill) }
           }
-        Group {
+        // A ZStack, not a Group: an empty Group drops the frame, and days
+        // without a mark would then sit lower than the days with one.
+        ZStack {
           if let festival {
             Text(festival)
               .font(.system(size: 9, weight: .medium))
@@ -268,6 +293,11 @@ struct TodayCalendarControl: View {
   }
 
   private func setExpanded(_ open: Bool) {
+    // Back to the chosen day's month before the pane exists, so the grid
+    // does not page while the pane is still growing.
+    if open {
+      withTransaction(\.disablesAnimations, true) { month = Self.firstOfMonth(selected) }
+    }
     withTempoAnimation(TempoMotion.panel) { expanded = open }
   }
 
