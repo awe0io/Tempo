@@ -9,7 +9,7 @@ import DragList, { type DragListRenderItemInfo } from 'react-native-draglist';
 import { FeatureHeader } from '../components/FeatureHeader';
 import { NativeMenuPicker, NativeSymbol } from '../components/NativeControls';
 import { GroupedNavigationRow as SettingRow, tileTextInset } from '../components/GroupedNavigationRow';
-import { Button, Divider, Row, Screen, Section, ToggleRow } from '../components/Primitives';
+import { Button, Divider, Row, Screen, Section, ToggleRow, useChromeTopInset } from '../components/Primitives';
 import { t, type TranslationKey } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
 import { normalizeModuleOrder } from '../navigation';
@@ -27,6 +27,7 @@ const Stack = createNativeStackNavigator<SettingsStackParamList>();
 
 export function SettingsScreen({ theme, snapshot, perform }: { theme: TempoTheme; snapshot: TempoSnapshot; perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T> }) {
   const [message, setMessage] = useState('');
+  const topInset = useChromeTopInset();
   const navigationThemeBase = theme.dark ? DarkTheme : DefaultTheme;
   const navigationTheme = {
     ...navigationThemeBase,
@@ -41,7 +42,12 @@ export function SettingsScreen({ theme, snapshot, perform }: { theme: TempoTheme
     },
   };
 
-  return <NavigationContainer theme={navigationTheme}>
+  // The runtime is drawn under the status bar, but this stack keeps starting
+  // below it: there the system bar centres its title 32pt below the safe
+  // area, level with the title band of the other tabs, where from the top of
+  // the screen it would sit 10pt higher and jump on switching tabs. The bar
+  // is shared by both pages, so it isn't dimmed on a back swipe anyway.
+  return <View style={{ flex: 1, paddingTop: topInset, backgroundColor: theme.background }}><NavigationContainer theme={navigationTheme}>
     <Stack.Navigator screenOptions={{
       contentStyle: { backgroundColor: theme.background },
       headerStyle: { backgroundColor: theme.background },
@@ -62,7 +68,7 @@ export function SettingsScreen({ theme, snapshot, perform }: { theme: TempoTheme
         {({ route, navigation }) => <DetailPage navigation={navigation} page={route.params.page} theme={theme} snapshot={snapshot} perform={perform} message={message} setMessage={setMessage} />}
       </Stack.Screen>
     </Stack.Navigator>
-  </NavigationContainer>;
+  </NavigationContainer></View>;
 }
 
 function SettingsHome({ theme, snapshot, perform, openPage }: { theme: TempoTheme; snapshot: TempoSnapshot; perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T>; openPage: (page: Page) => void }) {
