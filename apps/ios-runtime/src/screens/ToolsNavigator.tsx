@@ -70,6 +70,11 @@ export function ToolsNavigator({ tempo, route }: { tempo: Tempo; route: ToolRout
       gestureEnabled: true,
       fullScreenGestureEnabled: true,
       animationMatchesGesture: true,
+      // No dimming of the page underneath while one slides over it: the
+      // screens library dims only the runtime's own area, not the status bar
+      // strip or the shell's glass controls, so the page went patchy and
+      // looked a different colour from the one sliding in.
+      fullScreenGestureShadowEnabled: false,
     }}>
       <Stack.Screen name="tools">
         {() => <ToolsScreen theme={theme} snapshot={snapshot} perform={openTool} />}

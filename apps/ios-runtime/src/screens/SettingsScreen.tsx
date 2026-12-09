@@ -53,6 +53,11 @@ export function SettingsScreen({ theme, snapshot, perform }: { theme: TempoTheme
       gestureEnabled: true,
       fullScreenGestureEnabled: true,
       animationMatchesGesture: true,
+      // No dimming of the page underneath while one slides over it: the
+      // screens library dims only the runtime's own area, not the status bar
+      // strip or the shell's glass controls, so the page went patchy and
+      // looked a different colour from the one sliding in.
+      fullScreenGestureShadowEnabled: false,
       animation: 'slide_from_right',
     }}>
       <Stack.Screen name="home" options={{ title: t('settings.title'), headerTransparent: false }}>
