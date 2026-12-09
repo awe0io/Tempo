@@ -577,6 +577,10 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      # A first boot can take minutes on a fresh runner; let it happen while
+      # the app builds instead of after.
+      - name: Start booting the simulator
+        run: echo "SIMULATOR_NAME=$(bash apps/apple/Tests/Screenshots/capture.sh --boot)" >> "$GITHUB_ENV"
       - name: Build app for the simulator
         working-directory: apps/apple
         run: |
