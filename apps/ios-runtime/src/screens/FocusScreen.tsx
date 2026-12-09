@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { NativeMenuPicker, NativeSymbol, NativeTimerControls, NativeTimerDirectionControl } from '../components/NativeControls';
-import { Screen, Sheet } from '../components/Primitives';
+import { chromeBand, Screen, Sheet, useChromeTopInset } from '../components/Primitives';
 import { ProgressRing } from '../components/ProgressRing';
 import { FocusStatistics } from './FocusStatistics';
 import { t } from '../i18n';
@@ -32,12 +32,13 @@ export function FocusScreen({ theme, pomodoro, remaining, weekStartsMonday = tru
   const completedToday = completedFocusCountOn(state.focusHistory, new Date());
   const focusedToday = focusSecondsOn(state.focusHistory, new Date());
   const { width, height } = useWindowDimensions();
+  const topInset = useChromeTopInset();
   // The dial grows with the screen, but leaves room for the controls and the
   // today summary on short phones.
   const dialSize = Math.max(220, Math.min(width - 64, height * .38, 340));
   return (
     <Screen theme={theme}>
-      <View style={styles.timerChrome}>
+      <View style={[styles.timerChrome, { height: chromeBand + topInset, paddingTop: topInset }]}>
         <NativeTimerDirectionControl
           value={state.timerDirection}
           onChange={(direction) => perform('pomodoro.direction', { direction })}
@@ -109,7 +110,7 @@ function completedFocusCountOn(history: PomodoroState['focusHistory'], date: Dat
 function sameDate(a: Date, b: Date) { return a.toDateString() === b.toDateString(); }
 const styles = StyleSheet.create({
   // Centered on the same 32pt line as the native buttons and page titles.
-  timerChrome: { height: 64, alignItems: 'center', justifyContent: 'center' },
+  timerChrome: { alignItems: 'center', justifyContent: 'center' },
   timerBody: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 26 },
   // The controls' host is taller than the buttons, which centre in it.
   ring: { marginBottom: 28 },
