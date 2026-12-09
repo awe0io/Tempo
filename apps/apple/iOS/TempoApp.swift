@@ -82,6 +82,7 @@ private struct TempoStartupView: View {
       if showingLaunchExperience {
         TempoLaunchExperience(contentVisibility: $contentVisibility, isContentReady: runtimeReady) {
           showingLaunchExperience = false
+          TempoScreenshotSignal.contentShown()
         }
         .zIndex(10)
       }
@@ -100,6 +101,17 @@ private struct TempoStartupView: View {
       selection = AppTab(destination: url.host)
     }
     .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
+  }
+}
+
+/// The screenshot script (Tests/Screenshots/capture.sh) waits for this file
+/// instead of a fixed delay: it appears once the launch artwork has handed
+/// over to the page, with the runtime's first snapshot on screen.
+private enum TempoScreenshotSignal {
+  static func contentShown() {
+    guard UserDefaults.standard.bool(forKey: "TempoScreenshotMode") else { return }
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("tempo-screenshot-ready")
+    FileManager.default.createFile(atPath: file.path, contents: Data())
   }
 }
 

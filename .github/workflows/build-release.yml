@@ -22,7 +22,10 @@ permissions:
 
 concurrency:
   group: tempo-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  # A new push to a pull request or branch supersedes the run still going on
+  # it, which only kept a macOS runner busy. main runs one after another:
+  # each releases and writes back in turn.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   version:
@@ -343,39 +346,100 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/ios-runtime/package-lock.json
-      # The runtime package takes about 25 minutes to build and depends only on
-      # apps/ios-runtime and the Xcode that builds it, so an identical one is
-      # reused: a retried release, a release or pull request that changes only
-      # the native app. The app version is left out of the key on purpose: it
-      # lands only in the Expo config inside the package, which nothing reads
-      # (the app shows the native shell's CFBundleShortVersionString, and the
-      # runtime only reads Updates.runtimeVersion). Caches made on main are
-      # readable by every branch; caches made by a pull request stay in it.
-      - name: Runtime package cache key
+      # The runtime package takes 10 to 25 minutes to build and depends only on
+      # apps/ios-runtime and the Xcode that builds it. Two caches spare that:
+      #   exact   the package for these very runtime files: a retried run, or
+      #           a change only to the native app.
+      #   native  the package for the same native inputs (dependencies,
+      #           config, build scripts) with older JavaScript in it, which
+      #           refresh-runtime-js.sh replaces with this commit's in a
+      #           minute: a change only to the JavaScript.
+      # A full build checks that the refresh gives its very bytes before it
+      # offers itself as a native cache, so a refreshed package is always one
+      # a full build would have made. The app version is left out of both keys:
+      # it lands only in the Expo config inside the package, which nothing
+      # reads (the app shows the native shell's CFBundleShortVersionString, and
+      # the runtime only reads Updates.runtimeVersion); the refresh rewrites it
+      # anyway. Caches made on main are readable by every branch; caches made
+      # by a pull request stay in it.
+      - name: Runtime package cache keys
         id: runtime-key
         shell: bash
         run: |
           set -euo pipefail
           xcode="$(xcodebuild -version | tr '\n' ' ' | tr -cs 'A-Za-z0-9.' '-')"
-          echo "key=tempo-runtime-v2-${xcode}-${{ hashFiles('apps/ios-runtime/**', '!apps/ios-runtime/tests/**', '!apps/ios-runtime/**/*.md') }}" >> "$GITHUB_OUTPUT"
+          echo "exact=tempo-runtime-v3-${xcode}-${{ hashFiles('apps/ios-runtime/**', '!apps/ios-runtime/tests/**', '!apps/ios-runtime/**/*.md') }}" >> "$GITHUB_OUTPUT"
+          echo "native=tempo-runtime-native-v1-${xcode}-${{ hashFiles('apps/ios-runtime/**', '.github/scripts/refresh-runtime-js.sh', '!apps/ios-runtime/src/**', '!apps/ios-runtime/index.ts', '!apps/ios-runtime/tests/**', '!apps/ios-runtime/**/*.md', '!apps/ios-runtime/tsconfig.json', '!apps/ios-runtime/expo-env.d.ts') }}" >> "$GITHUB_OUTPUT"
       - name: Restore runtime package
-        id: runtime-cache
-        uses: actions/cache@v6
+        id: runtime-exact
+        uses: actions/cache/restore@v6
         with:
           path: apps/ios-runtime/artifacts/TempoRuntimePackage-release
-          key: ${{ steps.runtime-key.outputs.key }}
+          key: ${{ steps.runtime-key.outputs.exact }}
+      - name: Restore runtime package for these native inputs
+        id: runtime-native
+        if: steps.runtime-exact.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: apps/ios-runtime/artifacts/TempoRuntimePackage-release
+          key: ${{ steps.runtime-key.outputs.native }}
       - run: npm ci
-        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        if: steps.runtime-exact.outputs.cache-hit != 'true'
+      - name: Put this commit's JavaScript in the package
+        if: steps.runtime-exact.outputs.cache-hit != 'true' && steps.runtime-native.outputs.cache-hit == 'true'
+        run: bash ../../.github/scripts/refresh-runtime-js.sh artifacts/TempoRuntimePackage-release/xcframeworks/TempoRuntime.xcframework
       - name: Generate native OTA runtime
-        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        if: steps.runtime-exact.outputs.cache-hit != 'true' && steps.runtime-native.outputs.cache-hit != 'true'
         env:
           CI: "1"
         run: npm run prebuild:ios
       - name: Build isolated Swift Package
-        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        if: steps.runtime-exact.outputs.cache-hit != 'true' && steps.runtime-native.outputs.cache-hit != 'true'
         run: npm run build:brownfield:ios
+      - name: Check the JavaScript refresh against this build
+        id: refresh-check
+        if: steps.runtime-exact.outputs.cache-hit != 'true' && steps.runtime-native.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          built="artifacts/TempoRuntimePackage-release/xcframeworks/TempoRuntime.xcframework"
+          copy="$RUNNER_TEMP/refresh-check/TempoRuntime.xcframework"
+          rm -rf "$copy" && mkdir -p "$(dirname "$copy")"
+          cp -R "$built" "$copy"
+          bash ../../.github/scripts/refresh-runtime-js.sh "$copy"
+          same=true
+          for slice in ios-arm64 ios-arm64_x86_64-simulator; do
+            a="$built/$slice/TempoRuntime.framework"
+            b="$copy/$slice/TempoRuntime.framework"
+            cmp "$a/main.jsbundle" "$b/main.jsbundle" || same=false
+            diff -r "$a/assets" "$b/assets" || same=false
+            cmp "$a/EXConstants.bundle/app.config" "$b/EXConstants.bundle/app.config" || same=false
+            node -e '
+              const read = (file) => JSON.parse(require('fs').readFileSync(file, 'utf8')).assets;
+              const [a, b] = process.argv.slice(1).map(read);
+              process.exit(JSON.stringify(a) === JSON.stringify(b) ? 0 : 1);
+            ' "$PWD/$a/EXUpdates.bundle/app.manifest" "$b/EXUpdates.bundle/app.manifest" || same=false
+          done
+          echo "same=$same" >> "$GITHUB_OUTPUT"
+          if [[ "$same" == true ]]; then
+            echo "The refresh reproduces this build; offering it for JavaScript-only changes."
+          else
+            echo "::warning::refresh-runtime-js.sh no longer reproduces a full build; JavaScript changes keep building the runtime in full until it does."
+          fi
       - name: Verify runtime package
         run: test -f artifacts/TempoRuntimePackage-release/Package.swift
+      - name: Save runtime package for these native inputs
+        if: steps.refresh-check.outputs.same == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: apps/ios-runtime/artifacts/TempoRuntimePackage-release
+          key: ${{ steps.runtime-key.outputs.native }}
+      - name: Save runtime package
+        if: steps.runtime-exact.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: apps/ios-runtime/artifacts/TempoRuntimePackage-release
+          key: ${{ steps.runtime-key.outputs.exact }}
       - uses: actions/upload-artifact@v7
         with:
           name: tempo-native-runtime-${{ github.run_id }}
@@ -435,7 +499,9 @@ jobs:
             MARKETING_VERSION="$APP_VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             build
+      # A pull request only needs the build to compile; the IPA is for main.
       - name: Package unsigned IPA
+        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/TEMPO.app"
@@ -449,6 +515,7 @@ jobs:
           cp -R "$APP_PATH" build/ipa/Payload/TEMPO.app
           cd build/ipa && zip -r "../../TEMPO-${APP_VERSION}-iOS-unsigned.ipa" Payload
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
         with:
           name: tempo-${{ needs.version.outputs.version }}-ios
           retention-days: 7
