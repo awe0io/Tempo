@@ -1,0 +1,28 @@
+# Tempo
+
+待办、日历、专注和阅读的个人效率应用，多端同步。Claude Code、Codex、Antigravity 都读这份。
+
+## 先看
+
+- 目录结构、构建命令、发布边界：`docs/DEVELOPMENT.md`。架构：`docs/ARCHITECTURE.md`。同步协议：`docs/SYNC_PROTOCOL.md`。
+- 做界面先读 `docs/DESIGN.md`，它优先于全局的 `~/.claude/skills/ui-design/SKILL.md`，两者冲突先指出来。
+
+## 当前重点
+
+- 正在优化 iOS 客户端：`apps/apple` 原生壳 + `apps/ios-runtime` 内容层。同步正确性是核心。
+- Android 方向还没定，不要擅自大改。
+
+## 原生还是 OTA
+
+- 只改 `apps/ios-runtime/src` 的 JS 走 OTA，不出安装包。必须改原生的（`apps/apple` 的代码和资源、`project.yml`、原生依赖、品牌资源）就出 IPA。
+- 按“效果正确”选原生或 JS，不要为了能走 OTA 把该原生做的改动绕到 JS 里。
+- 同一批里已经有要出 IPA 的原生改动，JS 改动跟这个 IPA 一起发，不要先单独发一次 OTA。
+
+## 构建和合并
+
+- 这台服务器跑不了 Xcode 和 Swift。本地只跑 Linux 上能跑的：`apps/ios-runtime` 里的 `npm run typecheck`、`node --test`，`services/sync` 里的 `go test ./...`（装了 Go 时）。iOS 编译和截图在 GitHub Actions 的 macOS 上跑，一轮很久：等的时候并行做下一件事，相关改动合成一个 PR。
+- 本仓库用合并提交，不用 squash：开 PR 后直接 `gh pr merge <编号> --auto --merge`，检查通过自动合。
+- 例外：main 上有原生改动正在发布、等 `main-writeback` 写回版本号和截图时，先别合其他 PR（暂时关掉它们的自动合并），写回完再合。写回遇到 main 有新提交会跳过；用户决定不改这个 CI，不要再提。
+- 截图只在 CI 里生成，PR 上不提交截图。
+- 文档中英文要同步更新，`docs` 里 `npm run build` 会检查。
+- 看 CI 用 `gh run view`（`gh pr checks` 不支持 `--json`）。
