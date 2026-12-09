@@ -245,6 +245,7 @@ Task planning lives under AI Assistant in Today's menu, and article summaries an
 - **Checking off:** the circle pops (0.76 → 1), the row waits 0.65s, then sinks.
 - **Timer ring:** each second's step sweeps on through that second, so the ring moves continuously; a new phase or a reset eases there over 360ms.
 - **Reduce Motion:** every spring becomes a 150–200ms ease with no bounce or travel; the calendar capsule and pane cross-fade instead of morphing, months cross-fade, list changes only fade, the check doesn't pop, and the ring jumps straight to its value.
+- **No dimming on back:** when a Tools or Settings page slides in or out, the page underneath isn't dimmed (the navigation library's `fullScreenGestureShadowEnabled` is off). That dim covers only the runtime's own area, not the status bar or the shell's glass controls, so it went patchy and looked a different colour from the sliding page.
 - **One progress source:** in second-level Tools and Settings pages, the tab bar fades with the back gesture's progress, and the top buttons follow the page's actual progress.
 - **Haptics:**
   - Selection for choices.
