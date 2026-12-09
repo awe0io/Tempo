@@ -133,7 +133,7 @@ Content-layer components live in `apps/ios-runtime/src/components`:
 | `Pill` | Quick choices such as date and priority; selected uses accentSoft with accent text |
 | `NativeMenuPicker` | A system menu picker that **replaces segmented controls** for single choices such as appearance, provider, and timer length |
 | `Sheet` | Bottom sheet sized by snap points, for example 72% / 94% |
-| `EmptyState` | The system's own `ContentUnavailableView` (the view Notes and Reminders use for an empty list): a large gray system symbol with nothing behind it, one line of title, one line suggesting the next step; when that step is one tap (new task, add feed, show all), one system button under it (a glass capsule on iOS 26, bordered before). It sits a third of the way down the free space. Inside cards, a compact version: a smaller gray symbol and two lines, no button |
+| `EmptyState` | The system's own `ContentUnavailableView` (the view Notes and Reminders use for an empty list): a large gray system symbol with nothing behind it, one line of title, one line suggesting the next step; when that step is one tap (new task, add feed, refresh, show all, show completed), one system button a size down under it (regular size, 15pt text, a glass capsule on iOS 26, bordered before). It sits a third of the way down the free space. Inside cards, a compact version: a smaller gray symbol and two lines, no button. Every empty page's symbol, copy and button live in one table, `src/emptyStates.ts`, and screens pick theirs by kind through `EmptyPage` |
 | `ProgressRing` | Progress ring. The timer's version has the "beat" dot shared with the app icon; statistics use a thin ring with a rounded end |
 | Form row | Label on the left, the value edited in place on the right (model and key in AI settings), as in iOS Settings |
 | Trailing value | "Label … Value ›", such as "AI Assistant  Ready ›" on the Settings home |
@@ -151,7 +151,7 @@ Content-layer components live in `apps/ios-runtime/src/components`:
   - "Today" on the current day, and "Yesterday" or "Tomorrow" next to it.
   - Other days read like "Wed, Dec 9".
   - Year and month while the calendar is open.
-- **The calendar folds into the title.** The shell draws the title as a capsule of Liquid Glass (Today, Yesterday, Tomorrow, or the date and weekday). Tap it and the capsule morphs into a pane of glass holding the month, over the tasks, which stay where they are under a light dim (16% black) while the top buttons fade. The month shows only the weeks it needs, with other months' days left blank. Swipe or use the arrows to change months; tap the month title, push the pane up, or touch the tasks (tap or drag) to fold it. Picking a day folds it too. While it is open VoiceOver reads only the calendar. Before iOS 26 the capsule and pane are material, the pane with a hairline edge and a shadow, and it grows out of the title.
+- **The calendar folds into the title.** The shell draws the title as a capsule of Liquid Glass (Today, Yesterday, Tomorrow, or the date and weekday). Tap it and the capsule morphs into a pane of glass holding the month (the glass carries a little of the card color, so the days read over a busy list), over the tasks, which stay where they are under a light dim (16% black) while the top buttons fade. The month shows only the weeks it needs, with other months' days left blank. Swipe or use the arrows to change months; tap the month title, push the pane up, or touch the tasks (tap or drag) to fold it. Picking a day folds it too. The glass and the month inside move separately: the glass morphs on the panel spring, the month's title takes the place of "Today" and changes in place, and the weekdays and days fade down in a beat behind (growing slightly, unblurring); on folding, the days fade out at once and then the glass shrinks back to the capsule, so they never show outside a pane still growing or shrinking. While it is open VoiceOver reads only the calendar. Before iOS 26 the capsule and pane are material, the pane with a hairline edge and a shadow, and it grows out of the title.
 - **Order:**
   1. That day's open tasks
   2. Overdue (Today only, titled in red)
@@ -239,7 +239,7 @@ Task planning lives under AI Assistant in Today's menu, and article summaries an
 - **Defined once:** the runtime's motion lives in `src/motion.ts`, the shell's in `TempoMotion` (Theme.swift), by role:
   - Controls answering a touch (a check, a pressed row): the snappy spring (stiffness 390 / damping 27).
   - Arriving and settling back (the undo banner, a released drag): standard (330 / 28).
-  - Panels: gentle (240 / 26). The native calendar opens and folds with SwiftUI `.bouncy(0.42)`, pages with `.snappy(0.28)`, and the top controls change shape with `.smooth(0.28)`.
+  - Panels: gentle (240 / 26). The native calendar opens and folds with SwiftUI `.bouncy(0.42)`, its month fading in 0.06s behind on `.smooth(0.3)` and out first on `.easeOut(0.12)`, pages with `.snappy(0.28)`, and the top controls change shape with `.smooth(0.28)`.
 - **On the UI thread:** only transforms and opacity move, on the native driver; no width or height animates frame by frame. Progress bars slide a full-length fill in from the left, and the timer ring is all rotations.
 - **List changes:** added and removed rows fade while the rest slide into place on a soft spring, as system lists do.
 - **Checking off:** the circle pops (0.76 → 1), the row waits 0.65s, then sinks.
@@ -257,7 +257,7 @@ Task planning lives under AI Assistant in Today's menu, and article summaries an
 ## States and feedback
 
 - **Loading:** keep the page skeleton, never flash a blank page. Buttons spin in place while they wait.
-- **Empty:** one icon, one line saying it's empty, one line suggesting what to do; when that is a single tap, put the button right there instead of sending people elsewhere. No search results and an empty filter are worded apart.
+- **Empty:** one icon, one line saying it's empty, one line suggesting what to do; when that is a single tap, put the button right there instead of sending people elsewhere. No search results and an empty filter are worded apart, and a search's title names what was searched for ("No Results for “xx”"). A day whose tasks are all done, with done tasks hidden, says it is all done and offers Show Completed, never "Nothing Planned". Past days don't offer New Task.
 - **Errors:**
   - When an action the user started fails, show a toast at the top. It goes away after about 4.8 seconds, or tap to dismiss.
   - Background work reports failures in place.

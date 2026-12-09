@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { NativeEmptyPage, NativeSymbol, type NativeSymbolName } from './NativeControls';
 import { grouped, radius, spacing, type TempoTheme } from '../theme';
+import { emptyActions, emptyStates, type EmptyAction, type EmptyKind } from '../emptyStates';
+import { t } from '../i18n';
 
 export function Screen({ children, theme, scroll = false, backgroundColor }: PropsWithChildren<{ theme: TempoTheme; scroll?: boolean; backgroundColor?: string }>) {
   const content = <View style={styles.screenContent}>{children}</View>;
@@ -77,6 +79,31 @@ export function EmptyState({ theme, symbol, title, message, action, compact = fa
     </View>
   );
 }
+/**
+ * One of the app's empty pages, from the table in `emptyStates.ts`. The
+ * screen hands over what each action does; an action it leaves out gets no
+ * button. `query` fills in a search page's title.
+ */
+export function EmptyPage({ theme, kind, query, actions }: {
+  theme: TempoTheme;
+  kind: EmptyKind;
+  query?: string;
+  actions?: Partial<Record<EmptyAction, () => unknown>>;
+}) {
+  const content: { symbol: NativeSymbolName; title: Parameters<typeof t>[0]; message: Parameters<typeof t>[0]; action?: EmptyAction } = emptyStates[kind];
+  const run = content.action ? actions?.[content.action] : undefined;
+  const label = content.action ? emptyActions[content.action] : undefined;
+  return (
+    <EmptyState
+      theme={theme}
+      symbol={content.symbol}
+      title={t(content.title, { query: query ?? '' })}
+      message={t(content.message)}
+      action={run && label ? { title: t(label.title), icon: 'icon' in label ? label.icon : undefined, onPress: run } : undefined}
+    />
+  );
+}
+
 // iOS systemGray, the same in light and dark, as on system empty pages.
 const emptySymbolColor = '#8E8E93';
 

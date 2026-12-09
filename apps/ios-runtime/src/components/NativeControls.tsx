@@ -201,11 +201,12 @@ export function NativeEmptyPage({ symbol, title, message, action, accent }: {
             modifiers={[
               buttonStyle(liquidGlass ? 'glass' : 'bordered'),
               buttonBorderShape('capsule'),
-              controlSize('large'),
+              // A size down from the page's own buttons, as under system empty views.
+              controlSize('regular'),
               tint(accent),
             ]}
           >
-            <Label title={action.title} systemImage={action.icon} modifiers={[font({ size: 17, weight: 'semibold' })]} />
+            <Label title={action.title} systemImage={action.icon} modifiers={[font({ size: 15, weight: 'semibold' })]} />
           </Button>
         ) : null}
       </VStack>

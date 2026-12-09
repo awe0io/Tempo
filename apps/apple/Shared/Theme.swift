@@ -70,6 +70,10 @@ enum TempoMotion {
   static let chrome = Animation.smooth(duration: 0.28, extraBounce: 0)
   /// A panel opening or folding: Today's calendar.
   static let panel = Animation.bouncy(duration: 0.42, extraBounce: 0.04)
+  /// A panel's content arriving, a beat behind the panel itself.
+  static let reveal = Animation.smooth(duration: 0.3).delay(0.06)
+  /// A panel's content leaving, before the panel folds around it.
+  static let conceal = Animation.easeOut(duration: 0.12)
   /// Paging within a panel: the calendar's months.
   static let page = Animation.snappy(duration: 0.28)
   /// What replaces any of them when the system asks for less motion.
