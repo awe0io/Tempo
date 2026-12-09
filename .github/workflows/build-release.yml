@@ -30,6 +30,10 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To find the pull request run whose screenshots main can reuse.
+      actions: read
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       tag: ${{ steps.resolve.outputs.tag }}
@@ -40,6 +44,7 @@ jobs:
       ship_ios: ${{ steps.resolve.outputs.ship_ios }}
       runtime_build: ${{ steps.resolve.outputs.runtime_build }}
       screenshots: ${{ steps.resolve.outputs.screenshots }}
+      screenshots_run: ${{ steps.resolve.outputs.screenshots_run }}
       build_server: ${{ steps.resolve.outputs.build_server }}
     steps:
       - uses: actions/checkout@v7
@@ -52,6 +57,7 @@ jobs:
           REQUESTED_PLATFORM: ${{ inputs.platform || 'auto' }}
           BEFORE_SHA: ${{ github.event.before }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
@@ -127,16 +133,34 @@ jobs:
           if [[ "$ship_ios" == true ]]; then build_ios=true; fi
           client_changed="$ship_ios"
 
-          # Screenshots are taken only for main and for manual runs, never for
-          # pull requests: they take a quarter of an hour on macOS and main
-          # commits them anyway. A pull request that only changes JavaScript
-          # is checked on Linux in runtime-check (typecheck, tests, bundle)
-          # and needs no macOS runner at all.
+          # Screenshots are taken where the change is reviewed: on the pull
+          # request and in manual runs. On main they are only written back to
+          # the README, so a merge that tests exactly what its pull request
+          # tested (no app change on main since) reuses that run's shots and
+          # needs no macOS runner; otherwise main takes its own.
           screenshots=false
+          screenshots_run=""
           if [[ "$build_ios" == true ]]; then
-            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" == refs/heads/* ]] \
-              || [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]] \
+              || [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" == refs/heads/* ]]; then
               screenshots=true
+            elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+              head="$(git rev-parse -q --verify "${GITHUB_SHA}^2" || true)"
+              if [[ -n "$head" ]] && git diff --quiet "$head" "$GITHUB_SHA" -- apps assets scripts; then
+                for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$head&status=success&per_page=30" \
+                  --jq '.workflow_runs[] | select(.path == ".github/workflows/build-release.yml") | .id'); do
+                  if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" \
+                    --jq ".artifacts[] | select(.name == \"ios-screenshots-$run\" and (.expired | not)) | .id" | grep -q .; then
+                    screenshots_run="$run"
+                    break
+                  fi
+                done
+              fi
+              if [[ -n "$screenshots_run" ]]; then
+                echo "Reusing the screenshots of run $screenshots_run, which tested $head."
+              else
+                screenshots=true
+              fi
             fi
           fi
           runtime_build=false
@@ -224,6 +248,7 @@ jobs:
             echo "ship_ios=$ship_ios"
             echo "runtime_build=$runtime_build"
             echo "screenshots=$screenshots"
+            echo "screenshots_run=$screenshots_run"
             echo "build_server=$build_server"
           } >> "$GITHUB_OUTPUT"
           echo "Tempo v$version ($GITHUB_RUN_NUMBER): ios=$build_ios ipa=$ship_ios runtime=$runtime_build screenshots=$screenshots server=$build_server release=$should_release"
@@ -282,8 +307,7 @@ jobs:
 
   runtime-check:
     # The JavaScript runtime on Linux, for every iOS change: typecheck, unit
-    # tests and the same production bundle the OTA update ships. For a pull
-    # request that only changes JavaScript this is the whole iOS check.
+    # tests and the same production bundle the OTA update ships.
     if: needs.version.outputs.build_ios == 'true'
     needs: version
     runs-on: ubuntu-latest
@@ -449,8 +473,11 @@ jobs:
 
   apple-ios:
     # The device build and IPA, only when the change reaches the app itself.
+    # Not on pull requests: their screenshots build the same app for the
+    # simulator, which is the compile check, and the IPA is for main.
     if: >-
       always() &&
+      github.event_name != 'pull_request' &&
       needs.version.outputs.ship_ios == 'true' &&
       needs.apple-runtime.result == 'success'
     needs: [version, apple-runtime]
@@ -499,9 +526,7 @@ jobs:
             MARKETING_VERSION="$APP_VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             build
-      # A pull request only needs the build to compile; the IPA is for main.
       - name: Package unsigned IPA
-        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/TEMPO.app"
@@ -515,7 +540,6 @@ jobs:
           cp -R "$APP_PATH" build/ipa/Payload/TEMPO.app
           cd build/ipa && zip -r "../../TEMPO-${APP_VERSION}-iOS-unsigned.ipa" Payload
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
         with:
           name: tempo-${{ needs.version.outputs.version }}-ios
           retention-days: 7
@@ -526,9 +550,9 @@ jobs:
     # captures every main screen in zh/en and light/dark, and uploads the shots
     # as an artifact. It never commits: if every pull request committed its own
     # screenshots, each merge would leave the other open pull requests in
-    # conflict over the same images. It runs only on main and in manual
-    # runs; on main, main-writeback commits the artifact together with the
-    # version bump.
+    # conflict over the same images. It runs on pull requests and manual
+    # runs, and on main only when the merge can't reuse its pull request's
+    # shots; main-writeback commits them together with the version bump.
     if: >-
       always() &&
       needs.version.outputs.screenshots == 'true' &&
@@ -679,18 +703,21 @@ jobs:
   main-writeback:
     # The only job that commits to main. It writes back the released version
     # when this run published a release, and the screenshots whenever this run
-    # took them, even without a release (an OTA-only change still changes the
-    # screens). Both go into one commit, so the two writes never race.
+    # took them or reuses its pull request's, even without a release (an
+    # OTA-only change still changes the screens). Both go into one commit, so
+    # the two writes never race.
     if: >-
       always() &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      (needs.github-release.result == 'success' || needs.ios-screenshots.result == 'success')
+      (needs.github-release.result == 'success' || needs.ios-screenshots.result == 'success' ||
+        needs.version.outputs.screenshots_run != '')
     needs: [version, github-release, ios-screenshots]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       statuses: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       APP_VERSION: ${{ needs.version.outputs.version }}
@@ -698,6 +725,7 @@ jobs:
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
       RELEASED: ${{ needs.github-release.result == 'success' }}
       SCREENSHOTS: ${{ needs.ios-screenshots.result }}
+      SCREENSHOTS_RUN: ${{ needs.version.outputs.screenshots_run }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -707,6 +735,14 @@ jobs:
         with:
           name: ios-screenshots-${{ github.run_id }}
           path: ${{ runner.temp }}/ios-screenshots
+      - name: Fetch the pull request's screenshots
+        if: needs.ios-screenshots.result != 'success' && needs.version.outputs.screenshots_run != ''
+        run: |
+          set -euo pipefail
+          gh run download "$SCREENSHOTS_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "ios-screenshots-$SCREENSHOTS_RUN" --dir "$RUNNER_TEMP/ios-screenshots"
+          # Review-only shots (empty pages, the open calendar) stay out of the README.
+          find "$RUNNER_TEMP/ios-screenshots" \( -name 'empty-*.png' -o -name 'today-calendar.png' \) -delete
       - name: Persist released version and screenshots in source
         shell: bash
         run: |
@@ -734,7 +770,7 @@ jobs:
           fi
 
           refreshed=false
-          if [[ "$SCREENSHOTS" == success ]]; then
+          if [[ -d "$RUNNER_TEMP/ios-screenshots" ]]; then
             rm -rf docs/screenshots/ios
             mkdir -p docs/screenshots
             cp -R "$RUNNER_TEMP/ios-screenshots" docs/screenshots/ios
