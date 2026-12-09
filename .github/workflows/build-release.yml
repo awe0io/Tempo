@@ -22,11 +22,18 @@ permissions:
 
 concurrency:
   group: tempo-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  # A new push to a pull request or branch supersedes the run still going on
+  # it, which only kept a macOS runner busy. main runs one after another:
+  # each releases and writes back in turn.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   version:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To find the pull request run whose screenshots main can reuse.
+      actions: read
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       tag: ${{ steps.resolve.outputs.tag }}
@@ -37,6 +44,7 @@ jobs:
       ship_ios: ${{ steps.resolve.outputs.ship_ios }}
       runtime_build: ${{ steps.resolve.outputs.runtime_build }}
       screenshots: ${{ steps.resolve.outputs.screenshots }}
+      screenshots_run: ${{ steps.resolve.outputs.screenshots_run }}
       build_server: ${{ steps.resolve.outputs.build_server }}
     steps:
       - uses: actions/checkout@v7
@@ -49,6 +57,7 @@ jobs:
           REQUESTED_PLATFORM: ${{ inputs.platform || 'auto' }}
           BEFORE_SHA: ${{ github.event.before }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
@@ -124,16 +133,34 @@ jobs:
           if [[ "$ship_ios" == true ]]; then build_ios=true; fi
           client_changed="$ship_ios"
 
-          # Screenshots are taken only for main and for manual runs, never for
-          # pull requests: they take a quarter of an hour on macOS and main
-          # commits them anyway. A pull request that only changes JavaScript
-          # is checked on Linux in runtime-check (typecheck, tests, bundle)
-          # and needs no macOS runner at all.
+          # Screenshots are taken where the change is reviewed: on the pull
+          # request and in manual runs. On main they are only written back to
+          # the README, so a merge that tests exactly what its pull request
+          # tested (no app change on main since) reuses that run's shots and
+          # needs no macOS runner; otherwise main takes its own.
           screenshots=false
+          screenshots_run=""
           if [[ "$build_ios" == true ]]; then
-            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" == refs/heads/* ]] \
-              || [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]] \
+              || [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" == refs/heads/* ]]; then
               screenshots=true
+            elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+              head="$(git rev-parse -q --verify "${GITHUB_SHA}^2" || true)"
+              if [[ -n "$head" ]] && git diff --quiet "$head" "$GITHUB_SHA" -- apps assets scripts; then
+                for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$head&status=success&per_page=30" \
+                  --jq '.workflow_runs[] | select(.path == ".github/workflows/build-release.yml") | .id'); do
+                  if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" \
+                    --jq ".artifacts[] | select(.name == \"ios-screenshots-$run\" and (.expired | not)) | .id" | grep -q .; then
+                    screenshots_run="$run"
+                    break
+                  fi
+                done
+              fi
+              if [[ -n "$screenshots_run" ]]; then
+                echo "Reusing the screenshots of run $screenshots_run, which tested $head."
+              else
+                screenshots=true
+              fi
             fi
           fi
           runtime_build=false
@@ -221,6 +248,7 @@ jobs:
             echo "ship_ios=$ship_ios"
             echo "runtime_build=$runtime_build"
             echo "screenshots=$screenshots"
+            echo "screenshots_run=$screenshots_run"
             echo "build_server=$build_server"
           } >> "$GITHUB_OUTPUT"
           echo "Tempo v$version ($GITHUB_RUN_NUMBER): ios=$build_ios ipa=$ship_ios runtime=$runtime_build screenshots=$screenshots server=$build_server release=$should_release"
@@ -279,8 +307,7 @@ jobs:
 
   runtime-check:
     # The JavaScript runtime on Linux, for every iOS change: typecheck, unit
-    # tests and the same production bundle the OTA update ships. For a pull
-    # request that only changes JavaScript this is the whole iOS check.
+    # tests and the same production bundle the OTA update ships.
     if: needs.version.outputs.build_ios == 'true'
     needs: version
     runs-on: ubuntu-latest
@@ -343,39 +370,100 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/ios-runtime/package-lock.json
-      # The runtime package takes about 25 minutes to build and depends only on
-      # apps/ios-runtime and the Xcode that builds it, so an identical one is
-      # reused: a retried release, a release or pull request that changes only
-      # the native app. The app version is left out of the key on purpose: it
-      # lands only in the Expo config inside the package, which nothing reads
-      # (the app shows the native shell's CFBundleShortVersionString, and the
-      # runtime only reads Updates.runtimeVersion). Caches made on main are
-      # readable by every branch; caches made by a pull request stay in it.
-      - name: Runtime package cache key
+      # The runtime package takes 10 to 25 minutes to build and depends only on
+      # apps/ios-runtime and the Xcode that builds it. Two caches spare that:
+      #   exact   the package for these very runtime files: a retried run, or
+      #           a change only to the native app.
+      #   native  the package for the same native inputs (dependencies,
+      #           config, build scripts) with older JavaScript in it, which
+      #           refresh-runtime-js.sh replaces with this commit's in a
+      #           minute: a change only to the JavaScript.
+      # A full build checks that the refresh gives its very bytes before it
+      # offers itself as a native cache, so a refreshed package is always one
+      # a full build would have made. The app version is left out of both keys:
+      # it lands only in the Expo config inside the package, which nothing
+      # reads (the app shows the native shell's CFBundleShortVersionString, and
+      # the runtime only reads Updates.runtimeVersion); the refresh rewrites it
+      # anyway. Caches made on main are readable by every branch; caches made
+      # by a pull request stay in it.
+      - name: Runtime package cache keys
         id: runtime-key
         shell: bash
         run: |
           set -euo pipefail
           xcode="$(xcodebuild -version | tr '\n' ' ' | tr -cs 'A-Za-z0-9.' '-')"
-          echo "key=tempo-runtime-v2-${xcode}-${{ hashFiles('apps/ios-runtime/**', '!apps/ios-runtime/tests/**', '!apps/ios-runtime/**/*.md') }}" >> "$GITHUB_OUTPUT"
+          echo "exact=tempo-runtime-v3-${xcode}-${{ hashFiles('apps/ios-runtime/**', '!apps/ios-runtime/tests/**', '!apps/ios-runtime/**/*.md') }}" >> "$GITHUB_OUTPUT"
+          echo "native=tempo-runtime-native-v1-${xcode}-${{ hashFiles('apps/ios-runtime/**', '.github/scripts/refresh-runtime-js.sh', '!apps/ios-runtime/src/**', '!apps/ios-runtime/index.ts', '!apps/ios-runtime/tests/**', '!apps/ios-runtime/**/*.md', '!apps/ios-runtime/tsconfig.json', '!apps/ios-runtime/expo-env.d.ts') }}" >> "$GITHUB_OUTPUT"
       - name: Restore runtime package
-        id: runtime-cache
-        uses: actions/cache@v6
+        id: runtime-exact
+        uses: actions/cache/restore@v6
         with:
           path: apps/ios-runtime/artifacts/TempoRuntimePackage-release
-          key: ${{ steps.runtime-key.outputs.key }}
+          key: ${{ steps.runtime-key.outputs.exact }}
+      - name: Restore runtime package for these native inputs
+        id: runtime-native
+        if: steps.runtime-exact.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: apps/ios-runtime/artifacts/TempoRuntimePackage-release
+          key: ${{ steps.runtime-key.outputs.native }}
       - run: npm ci
-        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        if: steps.runtime-exact.outputs.cache-hit != 'true'
+      - name: Put this commit's JavaScript in the package
+        if: steps.runtime-exact.outputs.cache-hit != 'true' && steps.runtime-native.outputs.cache-hit == 'true'
+        run: bash ../../.github/scripts/refresh-runtime-js.sh artifacts/TempoRuntimePackage-release/xcframeworks/TempoRuntime.xcframework
       - name: Generate native OTA runtime
-        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        if: steps.runtime-exact.outputs.cache-hit != 'true' && steps.runtime-native.outputs.cache-hit != 'true'
         env:
           CI: "1"
         run: npm run prebuild:ios
       - name: Build isolated Swift Package
-        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        if: steps.runtime-exact.outputs.cache-hit != 'true' && steps.runtime-native.outputs.cache-hit != 'true'
         run: npm run build:brownfield:ios
+      - name: Check the JavaScript refresh against this build
+        id: refresh-check
+        if: steps.runtime-exact.outputs.cache-hit != 'true' && steps.runtime-native.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          built="artifacts/TempoRuntimePackage-release/xcframeworks/TempoRuntime.xcframework"
+          copy="$RUNNER_TEMP/refresh-check/TempoRuntime.xcframework"
+          rm -rf "$copy" && mkdir -p "$(dirname "$copy")"
+          cp -R "$built" "$copy"
+          bash ../../.github/scripts/refresh-runtime-js.sh "$copy"
+          same=true
+          for slice in ios-arm64 ios-arm64_x86_64-simulator; do
+            a="$built/$slice/TempoRuntime.framework"
+            b="$copy/$slice/TempoRuntime.framework"
+            cmp "$a/main.jsbundle" "$b/main.jsbundle" || same=false
+            diff -r "$a/assets" "$b/assets" || same=false
+            cmp "$a/EXConstants.bundle/app.config" "$b/EXConstants.bundle/app.config" || same=false
+            node -e '
+              const read = (file) => JSON.parse(require("fs").readFileSync(file, "utf8")).assets;
+              const [a, b] = process.argv.slice(1).map(read);
+              process.exit(JSON.stringify(a) === JSON.stringify(b) ? 0 : 1);
+            ' "$PWD/$a/EXUpdates.bundle/app.manifest" "$b/EXUpdates.bundle/app.manifest" || same=false
+          done
+          echo "same=$same" >> "$GITHUB_OUTPUT"
+          if [[ "$same" == true ]]; then
+            echo "The refresh reproduces this build; offering it for JavaScript-only changes."
+          else
+            echo "::warning::refresh-runtime-js.sh no longer reproduces a full build; JavaScript changes keep building the runtime in full until it does."
+          fi
       - name: Verify runtime package
         run: test -f artifacts/TempoRuntimePackage-release/Package.swift
+      - name: Save runtime package for these native inputs
+        if: steps.refresh-check.outputs.same == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: apps/ios-runtime/artifacts/TempoRuntimePackage-release
+          key: ${{ steps.runtime-key.outputs.native }}
+      - name: Save runtime package
+        if: steps.runtime-exact.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: apps/ios-runtime/artifacts/TempoRuntimePackage-release
+          key: ${{ steps.runtime-key.outputs.exact }}
       - uses: actions/upload-artifact@v7
         with:
           name: tempo-native-runtime-${{ github.run_id }}
@@ -385,8 +473,11 @@ jobs:
 
   apple-ios:
     # The device build and IPA, only when the change reaches the app itself.
+    # Not on pull requests: their screenshots build the same app for the
+    # simulator, which is the compile check, and the IPA is for main.
     if: >-
       always() &&
+      github.event_name != 'pull_request' &&
       needs.version.outputs.ship_ios == 'true' &&
       needs.apple-runtime.result == 'success'
     needs: [version, apple-runtime]
@@ -459,9 +550,9 @@ jobs:
     # captures every main screen in zh/en and light/dark, and uploads the shots
     # as an artifact. It never commits: if every pull request committed its own
     # screenshots, each merge would leave the other open pull requests in
-    # conflict over the same images. It runs only on main and in manual
-    # runs; on main, main-writeback commits the artifact together with the
-    # version bump.
+    # conflict over the same images. It runs on pull requests and manual
+    # runs, and on main only when the merge can't reuse its pull request's
+    # shots; main-writeback commits them together with the version bump.
     if: >-
       always() &&
       needs.version.outputs.screenshots == 'true' &&
@@ -612,18 +703,21 @@ jobs:
   main-writeback:
     # The only job that commits to main. It writes back the released version
     # when this run published a release, and the screenshots whenever this run
-    # took them, even without a release (an OTA-only change still changes the
-    # screens). Both go into one commit, so the two writes never race.
+    # took them or reuses its pull request's, even without a release (an
+    # OTA-only change still changes the screens). Both go into one commit, so
+    # the two writes never race.
     if: >-
       always() &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      (needs.github-release.result == 'success' || needs.ios-screenshots.result == 'success')
+      (needs.github-release.result == 'success' || needs.ios-screenshots.result == 'success' ||
+        needs.version.outputs.screenshots_run != '')
     needs: [version, github-release, ios-screenshots]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       statuses: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       APP_VERSION: ${{ needs.version.outputs.version }}
@@ -631,6 +725,7 @@ jobs:
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
       RELEASED: ${{ needs.github-release.result == 'success' }}
       SCREENSHOTS: ${{ needs.ios-screenshots.result }}
+      SCREENSHOTS_RUN: ${{ needs.version.outputs.screenshots_run }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -640,6 +735,14 @@ jobs:
         with:
           name: ios-screenshots-${{ github.run_id }}
           path: ${{ runner.temp }}/ios-screenshots
+      - name: Fetch the pull request's screenshots
+        if: needs.ios-screenshots.result != 'success' && needs.version.outputs.screenshots_run != ''
+        run: |
+          set -euo pipefail
+          gh run download "$SCREENSHOTS_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "ios-screenshots-$SCREENSHOTS_RUN" --dir "$RUNNER_TEMP/ios-screenshots"
+          # Review-only shots (empty pages, the open calendar) stay out of the README.
+          find "$RUNNER_TEMP/ios-screenshots" \( -name 'empty-*.png' -o -name 'today-calendar.png' \) -delete
       - name: Persist released version and screenshots in source
         shell: bash
         run: |
@@ -667,7 +770,7 @@ jobs:
           fi
 
           refreshed=false
-          if [[ "$SCREENSHOTS" == success ]]; then
+          if [[ -d "$RUNNER_TEMP/ios-screenshots" ]]; then
             rm -rf docs/screenshots/ios
             mkdir -p docs/screenshots
             cp -R "$RUNNER_TEMP/ios-screenshots" docs/screenshots/ios
