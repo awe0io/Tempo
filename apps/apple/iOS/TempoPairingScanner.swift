@@ -47,6 +47,8 @@ private struct TempoPairingView: View {
   @State private var paired = false
   @State private var pairingTask: Task<Void, Never>?
   @State private var torchOn = false
+  /// Counts torch taps; only the latest tap's answer may turn the button back.
+  @State private var torchRequest = 0
   @AppStorage(TempoPreferenceKey.appearance) private var appearance = "system"
 
   var body: some View {
@@ -199,8 +201,13 @@ private struct TempoPairingView: View {
   private func setTorch(_ on: Bool) {
     if on && torchOn { return }
     torchOn = on
+    torchRequest += 1
+    let request = torchRequest
     PairingTorch.set(on) { applied in
-      if torchOn == on, applied != on { torchOn = applied }
+      // On, off, on: a failed first "on" must not undo the latest one, which
+      // asks for the same value.
+      guard request == torchRequest else { return }
+      if applied != torchOn { torchOn = applied }
     }
   }
 
@@ -318,6 +325,9 @@ private final class PairingCameraController: UIViewController, DataScannerViewCo
   private var lastCode: String?
   private var started = false
   private var runningObserver: NSObjectProtocol?
+  private var revealed = false
+  private var revealAt: Date?
+  private var revealTimer: Timer?
 
   init(onCode: @escaping (String) -> Void, onUnavailable: @escaping () -> Void) {
     self.onCode = onCode
@@ -380,12 +390,26 @@ private final class PairingCameraController: UIViewController, DataScannerViewCo
   }
   deinit {
     if let runningObserver { NotificationCenter.default.removeObserver(runningObserver) }
+    revealTimer?.invalidate()
   }
 
+  /// Fades the picture in after `delay`. The wait is a cancellable timer, not
+  /// a delayed animation: a delayed animation sets `alpha` to 1 at once, so a
+  /// session that starts sooner couldn't cut the 1.2 s fallback short.
   private func revealPicture(after delay: TimeInterval) {
-    guard scanner.view.alpha == 0 else { return }
-    UIView.animate(withDuration: 0.25, delay: delay, options: [.beginFromCurrentState, .allowUserInteraction]) {
-      self.scanner.view.alpha = 1
+    guard !revealed else { return }
+    let deadline = Date().addingTimeInterval(delay)
+    if let scheduled = revealAt, scheduled <= deadline { return }
+    revealAt = deadline
+    revealTimer?.invalidate()
+    revealTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, !self.revealed else { return }
+        self.revealed = true
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+          self.scanner.view.alpha = 1
+        }
+      }
     }
   }
   func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {

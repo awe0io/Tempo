@@ -87,8 +87,16 @@ enum SystemFeatures {
   }
 
   private static func updateLiveActivity(_ pomodoro: PomodoroState) {
+    Task(priority: .userInitiated) { await syncLiveActivity(pomodoro) }
+  }
+
+  /// Brings the Live Activity in line with the timer and returns once
+  /// ActivityKit has finished. The Live Activity's buttons await this: their
+  /// intent may run with the app in the background, and the system can
+  /// suspend it as soon as `perform()` returns.
+  static func syncLiveActivity(_ pomodoro: PomodoroState) async {
     guard #available(iOS 16.2, *) else { return }
-    Task(priority: .userInitiated) {
+    do {
       if pomodoro.status == .running {
         _ = await startOrUpdateLiveActivity(pomodoro)
       } else if pomodoro.status == .paused {

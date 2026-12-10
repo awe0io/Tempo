@@ -24,14 +24,14 @@ export default function App(props: RuntimeProps) {
   setAppLocale(props.locale);
   const foregroundOTA = useForegroundOTA();
   const tempo = useTempo(props.route, props.palette === 'abyss' ? 'abyss' : 'legacy');
-  const { snapshot, route, theme, error, clearError, command, consumeCommand } = tempo;
+  const { snapshot, route, theme, error, clearError, globalCommand, consumeCommand } = tempo;
   const [developerToolsVisible, setDeveloperToolsVisible] = useState(false);
 
   useEffect(() => {
-    if (command?.type !== 'openDeveloperTools') return;
+    if (!globalCommand) return;
     setDeveloperToolsVisible(true);
-    consumeCommand(command);
-  }, [command, consumeCommand]);
+    consumeCommand(globalCommand);
+  }, [globalCommand, consumeCommand]);
 
   useEffect(() => {
     if (developerToolsVisible) void foregroundOTA.checkNow();

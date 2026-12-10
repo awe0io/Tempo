@@ -360,8 +360,13 @@ struct TodayCalendarControl: View {
     return parts.joined(separator: "，")
   }
 
+  /// The bridge's day key is always Gregorian, in the local time zone: the
+  /// runtime parses it as a JavaScript date, so a Buddhist or Japanese system
+  /// calendar must not change the year it names.
   static func key(_ date: Date) -> String {
-    let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    var gregorian = Calendar(identifier: .gregorian)
+    gregorian.timeZone = .current
+    let parts = gregorian.dateComponents([.year, .month, .day], from: date)
     return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
   }
 

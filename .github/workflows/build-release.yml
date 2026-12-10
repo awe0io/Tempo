@@ -616,11 +616,44 @@ jobs:
           path: docs/screenshots/ios
           retention-days: 14
 
+  docs:
+    # docs.yml builds the documentation too, but ci-gate is the only
+    # required check: a pull request that breaks the docs build must not
+    # merge on it and then block the docs deployment on main.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check for documentation changes
+        id: changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- docs; then
+            echo "docs=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v6
+        if: steps.changed.outputs.docs == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - name: Build VitePress documentation
+        if: steps.changed.outputs.docs == 'true'
+        working-directory: docs
+        run: |
+          npm ci
+          npm run build
+
   ci-gate:
     # The one check that branch protection requires. Skipped jobs are fine;
     # a failed or cancelled one blocks the merge.
     if: always()
-    needs: [version, sync-server, runtime-check, apple-runtime, apple-ios, ios-screenshots]
+    needs: [version, sync-server, runtime-check, apple-runtime, apple-ios, ios-screenshots, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Check every job
@@ -636,11 +669,14 @@ jobs:
           done
 
   github-release:
+    # The tab-icon and palette tests run in runtime-check, outside the IPA
+    # build, so a release must wait for them as well.
     if: >-
       always() &&
       needs.version.outputs.should_release == 'true' &&
-      needs.apple-ios.result == 'success'
-    needs: [version, apple-ios]
+      needs.apple-ios.result == 'success' &&
+      (needs.runtime-check.result == 'success' || needs.runtime-check.result == 'skipped')
+    needs: [version, apple-ios, runtime-check]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -710,13 +746,16 @@ jobs:
     # took them or reuses its pull request's, even without a release (an
     # OTA-only change still changes the screens). Both go into one commit, so
     # the two writes never race.
+    # It marks its commit as passing ci-gate, so it only runs when this run's
+    # own ci-gate passed (a failed sync-server must not be certified).
     if: >-
       always() &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.ci-gate.result == 'success' &&
       (needs.github-release.result == 'success' || needs.ios-screenshots.result == 'success' ||
         needs.version.outputs.screenshots_run != '')
-    needs: [version, github-release, ios-screenshots]
+    needs: [version, github-release, ios-screenshots, ci-gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write
