@@ -34,8 +34,14 @@ export function FocusScreen({ theme, pomodoro, remaining, weekStartsMonday = tru
   const { width, height } = useWindowDimensions();
   const topInset = useChromeTopInset();
   // The dial grows with the screen, but leaves room for the controls and the
-  // today summary on short phones.
-  const dialSize = Math.max(220, Math.min(width - 64, height * .38, 340));
+  // today summary on short phones. Landscape phones are too short for the
+  // column, so the controls and summary sit beside a dial sized to the height.
+  const landscape = width > height;
+  const bodyHeight = height - chromeBand - topInset - 26 - 16;
+  const dialSize = landscape
+    ? Math.max(140, Math.min(bodyHeight, width * .42, 300))
+    : Math.max(220, Math.min(width - 64, height * .38, 340));
+  const sideWidth = landscape ? Math.min(width * .46 - 24, 360) : Math.min(width - grouped.inset * 2, 360);
   return (
     <Screen theme={theme}>
       <View style={[styles.timerChrome, { height: chromeBand + topInset, paddingTop: topInset }]}>
@@ -44,22 +50,24 @@ export function FocusScreen({ theme, pomodoro, remaining, weekStartsMonday = tru
           onChange={(direction) => perform('pomodoro.direction', { direction })}
         />
       </View>
-      <View style={styles.timerBody}>
-        <ProgressRing theme={theme} progress={progress} size={dialSize} label={modeTitle(state.mode)} style={styles.ring}>
+      <View style={[styles.timerBody, landscape && styles.timerBodyLandscape]}>
+        <ProgressRing theme={theme} progress={progress} size={dialSize} label={modeTitle(state.mode)} style={landscape ? styles.ringLandscape : styles.ring}>
           <Text style={[styles.mode, { color: theme.secondary }]}>{modeTitle(state.mode)}</Text>
           <Text style={[styles.time, { color: theme.text, fontSize: Math.round(dialSize * .2), lineHeight: Math.round(dialSize * .23) }]}>{formatTime(remaining)}</Text>
           <Text style={[styles.status, { color: theme.secondary }]}>{state.status === 'running' ? t('focus.running') : state.status === 'paused' ? t('focus.paused') : t('focus.todayProgress', { completed: completedToday, goal: state.dailyFocusGoal })}</Text>
         </ProgressRing>
-        <NativeTimerControls
-          status={state.status}
-          startLabel={state.mode === 'focus' ? t('focus.startFocus') : t('focus.startBreak')}
-          accent={theme.accentFill}
-          neutral={theme.text}
-          width={Math.min(width - grouped.inset * 2, 360)}
-          onToggle={() => { void perform('pomodoro.toggle'); }}
-          onStop={() => { void perform('pomodoro.stop'); }}
-        />
-        <TodaySummary theme={theme} completed={completedToday} goal={state.dailyFocusGoal} focusedSeconds={focusedToday} onPress={() => setStatistics(true)} />
+        <View style={landscape ? [styles.side, { width: sideWidth }] : styles.column}>
+          <NativeTimerControls
+            status={state.status}
+            startLabel={state.mode === 'focus' ? t('focus.startFocus') : t('focus.startBreak')}
+            accent={theme.accentFill}
+            neutral={theme.text}
+            width={sideWidth}
+            onToggle={() => { void perform('pomodoro.toggle'); }}
+            onStop={() => { void perform('pomodoro.stop'); }}
+          />
+          <TodaySummary theme={theme} completed={completedToday} goal={state.dailyFocusGoal} focusedSeconds={focusedToday} compact={landscape} onPress={() => setStatistics(true)} />
+        </View>
       </View>
       <Sheet visible={statistics} onClose={() => setStatistics(false)} theme={theme} snapPoints={['94%']}>
         <FocusStatistics theme={theme} state={state} mondayFirst={weekStartsMonday} />
@@ -71,10 +79,10 @@ export function FocusScreen({ theme, pomodoro, remaining, weekStartsMonday = tru
   );
 }
 /** Today at a glance under the controls; opens the full statistics. */
-function TodaySummary({ theme, completed, goal, focusedSeconds, onPress }: { theme: TempoTheme; completed: number; goal: number; focusedSeconds: number; onPress: () => void }) {
+function TodaySummary({ theme, completed, goal, focusedSeconds, compact = false, onPress }: { theme: TempoTheme; completed: number; goal: number; focusedSeconds: number; compact?: boolean; onPress: () => void }) {
   const safeGoal = Math.max(1, goal);
   const width = `${Math.round(Math.min(1, completed / safeGoal) * 100)}%` as `${number}%`;
-  return <Pressable accessibilityRole="button" accessibilityLabel={t('focus.statistics')} onPress={onPress} style={({ pressed }) => [styles.summary, { backgroundColor: theme.surface }, pressed && styles.summaryPressed]}>
+  return <Pressable accessibilityRole="button" accessibilityLabel={t('focus.statistics')} onPress={onPress} style={({ pressed }) => [styles.summary, compact && styles.summaryCompact, { backgroundColor: theme.surface }, pressed && styles.summaryPressed]}>
     <View style={styles.summaryRow}>
       <View style={styles.summaryItem}>
         <Text style={[styles.summaryLabel, { color: theme.secondary }]}>{t('focus.todayPomodoros')}</Text>
@@ -112,8 +120,13 @@ const styles = StyleSheet.create({
   // Centered on the same 32pt line as the native buttons and page titles.
   timerChrome: { alignItems: 'center', justifyContent: 'center' },
   timerBody: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 26 },
+  timerBodyLandscape: { flexDirection: 'row', paddingHorizontal: 24, gap: 32 },
   // The controls' host is taller than the buttons, which centre in it.
   ring: { marginBottom: 28 },
+  ringLandscape: {},
+  column: { alignSelf: 'stretch', alignItems: 'center' },
+  side: { alignItems: 'center' },
+  summaryCompact: { alignSelf: 'stretch', marginHorizontal: 0, marginTop: 16 },
   summary: { alignSelf: 'stretch', marginHorizontal: grouped.inset, marginTop: 24, borderRadius: radius.card, paddingLeft: grouped.content, paddingRight: 12, paddingTop: 14, paddingBottom: 16 },
   summaryPressed: { opacity: .62 },
   summaryRow: { flexDirection: 'row', alignItems: 'center' },

@@ -14,6 +14,7 @@ struct TempoApp: App {
       case .toggle: store.togglePomodoro()
       case .stop: store.stopPomodoro()
       }
+      await SystemFeatures.syncLiveActivity(store.pomodoro)
     }
     if #unavailable(iOS 26.0) {
       let appearance = UITabBarAppearance()

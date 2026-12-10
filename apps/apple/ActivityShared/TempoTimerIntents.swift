@@ -11,12 +11,16 @@ enum TempoTimerAction: Sendable {
 /// run in the app's process (the system launches it in the background when
 /// needed), where the app installs the handler at launch. The widget
 /// extension only draws the buttons and never sets it.
+///
+/// The handler returns only after the Live Activity has been updated: the
+/// app may be in the background, and the system can suspend it as soon as
+/// the intent's `perform()` returns.
 @MainActor
 enum TempoTimerControl {
-  static var handler: ((TempoTimerAction) -> Void)?
+  static var handler: ((TempoTimerAction) async -> Void)?
 
-  static func run(_ action: TempoTimerAction) {
-    handler?(action)
+  static func run(_ action: TempoTimerAction) async {
+    await handler?(action)
   }
 }
 

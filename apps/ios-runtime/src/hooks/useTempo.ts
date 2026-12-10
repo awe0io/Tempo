@@ -67,10 +67,14 @@ export function useTempo(routeOverride: TempoSnapshot['route'] | undefined, pale
   }, []);
 
   const command = commands[0];
+  // App-wide commands skip the line: a screen-only command (the shell sends
+  // `calendar` on launch) can sit at the front on a screen that never takes it,
+  // and must not block the developer-tools gesture behind it.
+  const globalCommand = commands.find((item) => item.type === 'openDeveloperTools');
   // Takes the given command off the line. Two listeners can see the same one
   // (the app and a screen), so it is removed by identity, never blindly.
   const consumeCommand = useCallback((handled: TempoCommand) => {
-    setCommands((queue) => queue[0] === handled ? queue.slice(1) : queue);
+    setCommands((queue) => queue.includes(handled) ? queue.filter((item) => item !== handled) : queue);
   }, []);
   const route = activeRoute ?? snapshot?.route ?? 'today';
   const appearance = snapshot?.preferences?.appearance;
@@ -82,7 +86,7 @@ export function useTempo(routeOverride: TempoSnapshot['route'] | undefined, pale
     [effectiveScheme, palette],
   );
 
-  return { snapshot, route, theme, command, consumeCommand, perform, error, clearError: () => setError(undefined) };
+  return { snapshot, route, theme, command, globalCommand, consumeCommand, perform, error, clearError: () => setError(undefined) };
 }
 
 function messageOf(reason: unknown) {
