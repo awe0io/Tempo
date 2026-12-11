@@ -197,7 +197,8 @@ export function NativeEmptyPage({ symbol, title, message, action, accent }: {
         <ContentUnavailableView title={title} systemImage={symbol} description={message} />
         {action ? (
           <Button
-            onPress={() => { void action.onPress(); }}
+            // A failure is reported by whatever the action called; don't leave it unhandled here.
+            onPress={() => { Promise.resolve().then(action.onPress).catch(() => undefined); }}
             modifiers={[
               buttonStyle(liquidGlass ? 'glass' : 'bordered'),
               buttonBorderShape('capsule'),

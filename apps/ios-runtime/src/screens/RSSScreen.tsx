@@ -61,11 +61,13 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
   }, [command, consumeCommand]);
 
   const normalizedQuery = query.trim().toLowerCase();
-  const shown = useMemo(() => articles
+  // The filters first, then the search, so an empty page can tell which emptied it.
+  const filteredArticles = useMemo(() => articles
     .filter((item) => !scopedFeedIDs || scopedFeedIDs.has(item.feedID))
-    .filter((item) => status === 'all' || (status === 'unread' ? !item.isRead : item.isStarred))
+    .filter((item) => status === 'all' || (status === 'unread' ? !item.isRead : item.isStarred)), [articles, scopedFeedIDs, status]);
+  const shown = useMemo(() => filteredArticles
     .filter((item) => !normalizedQuery || `${item.title} ${item.feedTitle} ${item.summary}`.toLowerCase().includes(normalizedQuery))
-    .sort((a, b) => (b.publishedAt ?? b.fetchedAt).localeCompare(a.publishedAt ?? a.fetchedAt)), [articles, scopedFeedIDs, status, normalizedQuery]);
+    .sort((a, b) => (b.publishedAt ?? b.fetchedAt).localeCompare(a.publishedAt ?? a.fetchedAt)), [filteredArticles, normalizedQuery]);
   const unreadCount = articles.filter((item) => !item.isRead).length;
   // The reader shows live flags from the snapshot, not the copy taken on open.
   const live = article ? articles.find((item) => item.id === article.id) : undefined;
@@ -124,11 +126,12 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
       ListEmptyComponent={<View style={styles.emptyState}>
         <EmptyPage
           theme={theme}
-          kind={rssEmptyKind({ feeds: subscriptions.length, articles: articles.length, searching: !!normalizedQuery })}
+          kind={rssEmptyKind({ feeds: subscriptions.length, articles: articles.length, filtered: filteredArticles.length, searching: !!normalizedQuery })}
           query={query.trim()}
           actions={{
             addFeed: () => setAdding(true),
             refreshFeeds: () => perform('rss.refresh'),
+            // Clears the filters and keeps the search.
             showAll: () => { setStatus('all'); setScope(undefined); },
           }}
         />

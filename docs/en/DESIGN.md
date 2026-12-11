@@ -257,7 +257,7 @@ Task planning lives under AI Assistant in Today's menu, and article summaries an
 ## States and feedback
 
 - **Loading:** keep the page skeleton, never flash a blank page. Buttons spin in place while they wait.
-- **Empty:** one icon, one line saying it's empty, one line suggesting what to do; when that is a single tap, put the button right there instead of sending people elsewhere. No search results and an empty filter are worded apart, and a search's title names what was searched for ("No Results for “xx”"). A day whose tasks are all done, with done tasks hidden, says it is all done and offers Show Completed, never "Nothing Planned". Past days don't offer New Task.
+- **Empty:** one icon, one line saying it's empty, one line suggesting what to do; when that is a single tap, put the button right there instead of sending people elsewhere. No search results and an empty filter are worded apart, and a search's title names what was searched for ("No Results for “xx”"). A day (or an inbox) whose tasks are all done, with done tasks hidden, says it is all done and offers Show Completed, never "Nothing Planned". When RSS filters leave no articles, the page says the filter is empty and offers Show All (keeping the search) even while searching, rather than blaming the search. Past days don't offer New Task.
 - **Errors:**
   - When an action the user started fails, show a toast at the top. It goes away after about 4.8 seconds, or tap to dismiss.
   - Background work reports failures in place.

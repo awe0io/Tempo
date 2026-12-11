@@ -322,15 +322,16 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
               </View>
             )}
             ListHeaderComponent={showBrief ? <DailyBrief theme={theme} day={todayKey} /> : null}
-            ListEmptyComponent={<View style={styles.empty}>
+            // Built only for an empty list, so the scan below costs nothing otherwise.
+            ListEmptyComponent={sections.length ? null : <View style={styles.empty}>
               <EmptyPage
                 theme={theme}
                 kind={tasksEmptyKind({
                   route,
                   searching: !!normalizedQuery,
                   dayOffset: route === 'today' ? dayOffset(selectedDate) : 0,
-                  // Only worked out when the list is empty, so it costs nothing otherwise.
-                  hiddenDone: route === 'today' && !showCompleted ? tasks.filter((task) => task.status === 'completed' && isOnDay(task, selectedDate)).length : 0,
+                  // Counted the way the list picks its tasks.
+                  hiddenDone: showCompleted ? 0 : tasks.filter((task) => task.status === 'completed' && (route === 'inbox' ? !task.startAt : isOnDay(task, selectedDate))).length,
                 })}
                 query={query.trim()}
                 actions={{ newTask: () => openComposer(), showCompleted: () => setShowCompleted(true) }}

@@ -18,6 +18,11 @@ test('a search that finds nothing says so before anything else', () => {
   }
 });
 
+test('an inbox whose tasks are all done and hidden says so', () => {
+  assert.equal(tasks({ route: 'inbox', hiddenDone: 1 }), 'inboxDone');
+  assert.equal(emptyStates.inboxDone.action, 'showCompleted');
+});
+
 test('a day whose tasks are all done and hidden is not called unplanned', () => {
   assert.equal(tasks({ hiddenDone: 2 }), 'doneToday');
   assert.equal(tasks({ hiddenDone: 1, dayOffset: -2 }), 'done');
@@ -26,11 +31,16 @@ test('a day whose tasks are all done and hidden is not called unplanned', () => 
 });
 
 test('the article list tells no feeds, no articles, a search and a filter apart', () => {
-  assert.equal(rssEmptyKind({ feeds: 0, articles: 0, searching: false }), 'noFeeds');
-  assert.equal(rssEmptyKind({ feeds: 0, articles: 0, searching: true }), 'noFeeds');
-  assert.equal(rssEmptyKind({ feeds: 2, articles: 0, searching: false }), 'noArticles');
-  assert.equal(rssEmptyKind({ feeds: 2, articles: 9, searching: true }), 'search');
-  assert.equal(rssEmptyKind({ feeds: 2, articles: 9, searching: false }), 'filtered');
+  const rss = (fields) => rssEmptyKind({ feeds: 2, articles: 9, filtered: 9, searching: false, ...fields });
+  assert.equal(rss({ feeds: 0, articles: 0, filtered: 0 }), 'noFeeds');
+  assert.equal(rss({ feeds: 0, articles: 0, filtered: 0, searching: true }), 'noFeeds');
+  assert.equal(rss({ articles: 0, filtered: 0 }), 'noArticles');
+  assert.equal(rss({ searching: true }), 'search');
+  assert.equal(rss({ filtered: 0 }), 'filtered');
+});
+
+test('a filter that leaves nothing to search is not blamed on the search', () => {
+  assert.equal(rssEmptyKind({ feeds: 2, articles: 9, filtered: 0, searching: true }), 'filtered');
 });
 
 test('only one-tap next steps get a button, and past days get none', () => {
@@ -51,5 +61,5 @@ test('every empty page is written in both languages', () => {
     const count = source.split(`'${key}':`).length - 1;
     assert.equal(count, 2, key);
   }
-  assert.match(source, /'empty\.searchTitle': '[^']*\{query\}/);
+  assert.equal([...source.matchAll(/'empty\.searchTitle': '[^']*\{query\}/g)].length, 2);
 });

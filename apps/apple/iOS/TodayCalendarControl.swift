@@ -27,15 +27,29 @@ struct TodayCalendarControl: View {
   /// The first day of the month on show.
   @State private var month = TodayCalendarControl.firstOfMonth(.now)
   @State private var pageEdge: Edge = .trailing
-  /// Whether the month inside the pane is shown; trails `expanded`.
+  /// Whether the pane is there at all. It trails `expanded` on folding,
+  /// so the days can leave before the glass shrinks around them: a view
+  /// being removed keeps the state it had, so they could not fade after.
+  @State private var showsPane = false
+  /// Whether the weeks inside the pane are shown; trails `expanded`.
   @State private var revealed = false
+
+  /// Starts in the state it is given, so a calendar open from the start
+  /// (the screenshots) never draws one frame of empty glass.
+  init(selected: Binding<Date>, expanded: Binding<Bool>) {
+    _selected = selected
+    _expanded = expanded
+    _month = State(initialValue: Self.firstOfMonth(selected.wrappedValue))
+    _showsPane = State(initialValue: expanded.wrappedValue)
+    _revealed = State(initialValue: expanded.wrappedValue)
+  }
 
   var body: some View {
     Group {
       if #available(iOS 26.0, *) {
         GlassEffectContainer {
           ZStack(alignment: .top) {
-            if expanded {
+            if showsPane {
               pane
                 // A little of the card colour keeps the days legible over a
                 // busy list; it is still the system's glass.
@@ -55,7 +69,7 @@ struct TodayCalendarControl: View {
         }
       } else {
         ZStack(alignment: .top) {
-          if expanded {
+          if showsPane {
             pane
               .background(.regularMaterial, in: RoundedRectangle(cornerRadius: paneRadius, style: .continuous))
               .overlay {
@@ -75,16 +89,26 @@ struct TodayCalendarControl: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .top)
+    // However it was opened or folded, from here or by the host: the glass
+    // grows and the weeks follow it in; the weeks go and then the glass
+    // folds back into the capsule.
     .onChange(of: expanded) { _, open in
-      // However it was opened or folded, from here or by the host.
       if open {
+        withTempoAnimation(TempoMotion.panel) { showsPane = true }
         withTempoAnimation(TempoMotion.reveal) { revealed = true }
       } else {
-        withTempoAnimation(TempoMotion.conceal) { revealed = false }
+        withAnimation(TempoMotion.adapted(TempoMotion.conceal), completionCriteria: .logicallyComplete) {
+          revealed = false
+        } completion: {
+          // Opened again while the weeks were leaving: keep the pane.
+          guard !expanded else { return }
+          withTempoAnimation(TempoMotion.panel) { showsPane = false }
+        }
       }
     }
     .onAppear {
       month = Self.firstOfMonth(selected)
+      showsPane = expanded
       revealed = expanded
     }
   }
@@ -116,20 +140,24 @@ struct TodayCalendarControl: View {
 
   private var pane: some View {
     VStack(spacing: 0) {
+      // The title stays put and only changes its words; the weeks under it
+      // come and go with the glass.
       paneHeader
-      weekdayRow
-      grid
-        .id(month)
-        .transition(reduceMotion ? .opacity : .push(from: pageEdge))
-        .clipped()
-        .contentShape(Rectangle())
-        .gesture(pageGesture)
+      VStack(spacing: 0) {
+        weekdayRow
+        grid
+          .id(month)
+          .transition(reduceMotion ? .opacity : .push(from: pageEdge))
+          .clipped()
+          .contentShape(Rectangle())
+          .gesture(pageGesture)
+      }
+      .opacity(revealed ? 1 : 0)
+      .scaleEffect(revealed || reduceMotion ? 1 : 0.94, anchor: .top)
+      .blur(radius: revealed || reduceMotion ? 0 : 6)
     }
     .padding(.horizontal, 8)
     .padding(.bottom, 10)
-    .opacity(revealed ? 1 : 0)
-    .scaleEffect(revealed || reduceMotion ? 1 : 0.94, anchor: .top)
-    .blur(radius: revealed || reduceMotion ? 0 : 6)
     .frame(maxWidth: .infinity)
     // As tall as its weeks, never as tall as the screen.
     .fixedSize(horizontal: false, vertical: true)
@@ -153,7 +181,8 @@ struct TodayCalendarControl: View {
             .foregroundStyle(TempoPalette.quiet)
         }
         .foregroundStyle(TempoPalette.ink)
-        .frame(minWidth: 120, minHeight: capsuleHeight)
+        // 44pt to tap, standing out of the 40pt row like the arrows do.
+        .frame(minWidth: 120, minHeight: 44)
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
@@ -295,9 +324,7 @@ struct TodayCalendarControl: View {
   private func setExpanded(_ open: Bool) {
     // Back to the chosen day's month before the pane exists, so the grid
     // does not page while the pane is still growing.
-    if open {
-      withTransaction(\.disablesAnimations, true) { month = Self.firstOfMonth(selected) }
-    }
+    if open { month = Self.firstOfMonth(selected) }
     withTempoAnimation(TempoMotion.panel) { expanded = open }
   }
 

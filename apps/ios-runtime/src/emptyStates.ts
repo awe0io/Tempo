@@ -19,10 +19,11 @@ export type EmptyContent = {
 export const emptyStates = {
   search: { symbol: 'magnifyingglass', title: 'empty.searchTitle', message: 'empty.searchMessage' },
   inbox: { symbol: 'tray.fill', title: 'empty.inboxTitle', message: 'empty.inboxMessage', action: 'newTask' },
+  inboxDone: { symbol: 'checkmark.circle.fill', title: 'empty.inboxDoneTitle', message: 'empty.doneMessage', action: 'showCompleted' },
   today: { symbol: 'sun.max.fill', title: 'empty.todayTitle', message: 'empty.todayMessage', action: 'newTask' },
   upcoming: { symbol: 'calendar', title: 'empty.dayTitle', message: 'empty.dayMessage', action: 'newTask' },
   past: { symbol: 'calendar', title: 'empty.pastTitle', message: 'empty.pastMessage' },
-  // Everything on the day is done, and done tasks are hidden.
+  // Everything on the day, or in the inbox, is done, and done tasks are hidden.
   done: { symbol: 'checkmark.circle.fill', title: 'empty.doneTitle', message: 'empty.doneMessage', action: 'showCompleted' },
   doneToday: { symbol: 'checkmark.circle.fill', title: 'empty.doneTodayTitle', message: 'empty.doneMessage', action: 'showCompleted' },
   noFeeds: { symbol: 'dot.radiowaves.up.forward', title: 'empty.noFeedsTitle', message: 'empty.noFeedsMessage', action: 'addFeed' },
@@ -43,8 +44,9 @@ export const emptyActions = {
 
 /**
  * A task list with nothing in it. `dayOffset` is the shown day against
- * today (0 today, negative before); `hiddenDone` counts the shown day's
- * finished tasks left out because done tasks are hidden.
+ * today (0 today, negative before); `hiddenDone` counts the finished tasks
+ * the list would show (the day's, or the inbox's) left out because done
+ * tasks are hidden.
  */
 export function tasksEmptyKind({ route, searching, dayOffset, hiddenDone }: {
   route: 'inbox' | 'today';
@@ -53,19 +55,24 @@ export function tasksEmptyKind({ route, searching, dayOffset, hiddenDone }: {
   hiddenDone: number;
 }): EmptyKind {
   if (searching) return 'search';
+  if (hiddenDone > 0) return route === 'inbox' ? 'inboxDone' : dayOffset === 0 ? 'doneToday' : 'done';
   if (route === 'inbox') return 'inbox';
-  if (hiddenDone > 0) return dayOffset === 0 ? 'doneToday' : 'done';
   if (dayOffset === 0) return 'today';
   return dayOffset > 0 ? 'upcoming' : 'past';
 }
 
-/** The article list with nothing in it. */
-export function rssEmptyKind({ feeds, articles, searching }: {
+/**
+ * The article list with nothing in it. `filtered` counts the articles left
+ * by the filters (feed, folder, unread, starred) before any search, so a
+ * filter that empties the list is not blamed on the search.
+ */
+export function rssEmptyKind({ feeds, articles, filtered, searching }: {
   feeds: number;
   articles: number;
+  filtered: number;
   searching: boolean;
 }): EmptyKind {
-  // A search or a filter can only come up empty when there is something to look through.
-  if (articles > 0) return searching ? 'search' : 'filtered';
-  return feeds > 0 ? 'noArticles' : 'noFeeds';
+  if (articles === 0) return feeds > 0 ? 'noArticles' : 'noFeeds';
+  if (filtered === 0) return 'filtered';
+  return searching ? 'search' : 'filtered';
 }
