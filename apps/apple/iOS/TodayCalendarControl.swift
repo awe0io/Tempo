@@ -90,17 +90,22 @@ struct TodayCalendarControl: View {
     }
     .frame(maxWidth: .infinity, alignment: .top)
     // However it was opened or folded, from here or by the host: the glass
-    // grows and the weeks follow it in; the weeks go and then the glass
-    // folds back into the capsule.
+    // grows and the weeks follow it in; on folding the weeks start fading
+    // and the glass starts shrinking together.
+    //
+    // The pane goes one run-loop turn after the fade starts, not when it
+    // ends: a view being removed keeps the state it had, but an animation
+    // already running on it carries on. Waiting for the whole fade held the
+    // glass still while the dim and the top buttons were already moving,
+    // which read as a stall.
     .onChange(of: expanded) { _, open in
       if open {
         withTempoAnimation(TempoMotion.panel) { showsPane = true }
         withTempoAnimation(TempoMotion.reveal) { revealed = true }
       } else {
-        withAnimation(TempoMotion.adapted(TempoMotion.conceal), completionCriteria: .logicallyComplete) {
-          revealed = false
-        } completion: {
-          // Opened again while the weeks were leaving: keep the pane.
+        withTempoAnimation(TempoMotion.conceal) { revealed = false }
+        DispatchQueue.main.async {
+          // Opened again in the meantime: keep the pane.
           guard !expanded else { return }
           withTempoAnimation(TempoMotion.panel) { showsPane = false }
         }
@@ -152,9 +157,10 @@ struct TodayCalendarControl: View {
           .contentShape(Rectangle())
           .gesture(pageGesture)
       }
+      // Opacity and scale only: a blur over a month of buttons on top of
+      // the glass costs frames while the glass is morphing.
       .opacity(revealed ? 1 : 0)
       .scaleEffect(revealed || reduceMotion ? 1 : 0.94, anchor: .top)
-      .blur(radius: revealed || reduceMotion ? 0 : 6)
     }
     .padding(.horizontal, 8)
     .padding(.bottom, 10)
