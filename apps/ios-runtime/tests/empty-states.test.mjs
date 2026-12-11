@@ -61,5 +61,5 @@ test('every empty page is written in both languages', () => {
     const count = source.split(`'${key}':`).length - 1;
     assert.equal(count, 2, key);
   }
-  assert.match(source, /'empty\.searchTitle': '[^']*\{query\}/);
+  assert.equal([...source.matchAll(/'empty\.searchTitle': '[^']*\{query\}/g)].length, 2);
 });

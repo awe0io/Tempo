@@ -34,6 +34,16 @@ struct TodayCalendarControl: View {
   /// Whether the weeks inside the pane are shown; trails `expanded`.
   @State private var revealed = false
 
+  /// Starts in the state it is given, so a calendar open from the start
+  /// (the screenshots) never draws one frame of empty glass.
+  init(selected: Binding<Date>, expanded: Binding<Bool>) {
+    _selected = selected
+    _expanded = expanded
+    _month = State(initialValue: Self.firstOfMonth(selected.wrappedValue))
+    _showsPane = State(initialValue: expanded.wrappedValue)
+    _revealed = State(initialValue: expanded.wrappedValue)
+  }
+
   var body: some View {
     Group {
       if #available(iOS 26.0, *) {
@@ -171,7 +181,8 @@ struct TodayCalendarControl: View {
             .foregroundStyle(TempoPalette.quiet)
         }
         .foregroundStyle(TempoPalette.ink)
-        .frame(minWidth: 120, minHeight: capsuleHeight)
+        // 44pt to tap, standing out of the 40pt row like the arrows do.
+        .frame(minWidth: 120, minHeight: 44)
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
@@ -313,9 +324,7 @@ struct TodayCalendarControl: View {
   private func setExpanded(_ open: Bool) {
     // Back to the chosen day's month before the pane exists, so the grid
     // does not page while the pane is still growing.
-    if open {
-      withTransaction(\.disablesAnimations, true) { month = Self.firstOfMonth(selected) }
-    }
+    if open { month = Self.firstOfMonth(selected) }
     withTempoAnimation(TempoMotion.panel) { expanded = open }
   }
 
