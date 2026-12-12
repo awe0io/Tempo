@@ -16,6 +16,11 @@ on:
           - auto
           - ios
           - all
+      preview_pr:
+        description: 给这个 PR 打预览包（preview-label.yml 加标签时填）；空着就是普通运行
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -45,6 +50,9 @@ jobs:
       runtime_build: ${{ steps.resolve.outputs.runtime_build }}
       screenshots: ${{ steps.resolve.outputs.screenshots }}
       screenshots_run: ${{ steps.resolve.outputs.screenshots_run }}
+      # A pull request labelled “🚀 预览包”: its IPA goes out as prerelease pr-<number>.
+      preview: ${{ steps.resolve.outputs.preview }}
+      preview_pr: ${{ steps.resolve.outputs.preview_pr }}
       build_server: ${{ steps.resolve.outputs.build_server }}
     steps:
       - uses: actions/checkout@v7
@@ -58,6 +66,10 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
+          # The pull request a preview is for: one from this repository with
+          # the label (a fork's token can't publish), or the one a run by
+          # hand names (preview-label.yml, when the label is added).
+          PREVIEW_PR: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, '🚀 预览包')) && github.event.pull_request.number || inputs.preview_pr }}
         run: |
           set -euo pipefail
 
@@ -142,7 +154,9 @@ jobs:
           screenshots_run=""
           if [[ "$build_ios" == true ]]; then
             if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]] \
-              || [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" == refs/heads/* ]]; then
+              || [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" == refs/heads/* && -z "${PREVIEW_PR:-}" ]]; then
+              # (A preview run by hand only packages: its pull request's own
+              # run takes the screenshots.)
               screenshots=true
             elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
               head="$(git rev-parse -q --verify "${GITHUB_SHA}^2" || true)"
@@ -163,8 +177,12 @@ jobs:
               fi
             fi
           fi
+          preview=false
+          if [[ -n "${PREVIEW_PR:-}" && "$build_ios" == true && "$GITHUB_REF" != "refs/heads/main" ]]; then
+            preview=true
+          fi
           runtime_build=false
-          if [[ "$ship_ios" == true || "$apple_tests" == true || "$screenshots" == true ]]; then
+          if [[ "$ship_ios" == true || "$apple_tests" == true || "$screenshots" == true || "$preview" == true ]]; then
             runtime_build=true
           fi
 
@@ -250,6 +268,8 @@ jobs:
             echo "screenshots=$screenshots"
             echo "screenshots_run=$screenshots_run"
             echo "build_server=$build_server"
+            echo "preview=$preview"
+            echo "preview_pr=${PREVIEW_PR:-}"
           } >> "$GITHUB_OUTPUT"
           echo "Tempo v$version ($GITHUB_RUN_NUMBER): ios=$build_ios ipa=$ship_ios runtime=$runtime_build screenshots=$screenshots server=$build_server release=$should_release"
 
@@ -473,12 +493,15 @@ jobs:
 
   apple-ios:
     # The device build and IPA, only when the change reaches the app itself.
-    # Not on pull requests: their screenshots build the same app for the
-    # simulator, which is the compile check, and the IPA is for main.
+    # Not on pull requests (their screenshots build the same app for the
+    # simulator, which is the compile check, and the IPA is for main), unless
+    # the pull request asks for a preview.
+    # A preview also builds it on a pull request, JavaScript-only changes
+    # too (the IPA carries this commit's runtime).
     if: >-
       always() &&
-      github.event_name != 'pull_request' &&
-      needs.version.outputs.ship_ios == 'true' &&
+      ((github.event_name != 'pull_request' && needs.version.outputs.ship_ios == 'true') ||
+       needs.version.outputs.preview == 'true') &&
       needs.apple-runtime.result == 'success'
     needs: [version, apple-runtime]
     runs-on: macos-26
@@ -648,6 +671,103 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  preview:
+    # A pull request's preview: its IPA as prerelease pr-<number> (not a
+    # release, no version taken: the app's update check and the version
+    # logic only look at vX.Y.Z tags), linked in a comment on it, replaced
+    # on each push. preview-cleanup.yml deletes it when the pull request
+    # closes; the two share a concurrency group and take turns.
+    if: >-
+      always() &&
+      needs.version.outputs.preview == 'true' &&
+      needs.apple-ios.result == 'success'
+    needs: [version, apple-ios]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: preview-${{ needs.version.outputs.preview_pr }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ needs.version.outputs.preview_pr }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: tempo-${{ needs.version.outputs.version }}-ios
+          path: preview
+      - name: Turn off OTA updates in the preview
+        # The preview shares the production runtime version and channel:
+        # left on, it would download main's JavaScript on launch and stop
+        # showing this pull request's. Off, it runs the bundle it was built
+        # with. Sideloading re-signs the app, so editing it here is fine.
+        run: |
+          set -euo pipefail
+          ipa=$(ls preview/*.ipa)
+          work=$(mktemp -d)
+          plist="Payload/TEMPO.app/Frameworks/TempoRuntime.framework/Expo.plist"
+          unzip -q "$ipa" "$plist" -d "$work"
+          python3 - "$work/$plist" <<'PY'
+          import plistlib, sys
+          path = sys.argv[1]
+          with open(path, 'rb') as f:
+              data = f.read()
+          fmt = plistlib.FMT_BINARY if data.startswith(b'bplist') else plistlib.FMT_XML
+          config = plistlib.loads(data)
+          config['EXUpdatesEnabled'] = False
+          with open(path, 'wb') as f:
+              plistlib.dump(config, f, fmt=fmt)
+          PY
+          ipa=$(realpath "$ipa")
+          (cd "$work" && zip -q "$ipa" "$plist")
+          unzip -p "$ipa" "$plist" | python3 -c "import plistlib, sys; assert plistlib.loads(sys.stdin.buffer.read())['EXUpdatesEnabled'] is False"
+      - name: Publish the prerelease
+        run: |
+          set -euo pipefail
+          # Closed while this built: the cleanup has run or waits for this
+          # job, and a preview made now would outlive it. A newer push
+          # builds its own: this one would only overwrite it.
+          read -r state head < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.state) \(.head.sha)"')
+          if [ "$state" != open ] || [ "$head" != "$SHA" ]; then
+            echo "pull request #$PR is $state at ${head:0:7}, this build is ${SHA:0:7}: no preview"
+            echo "closed=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          ipa="preview/TEMPO-pr$PR-${SHA:0:7}-iOS-unsigned.ipa"
+          mv preview/*.ipa "$ipa"
+          tag="pr-$PR"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          fi
+          gh release create "$tag" "$ipa" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --title "PR #$PR 预览包" \
+            --notes "#$PR 在 ${SHA:0:7} 上的预览包（版本号写的是 $VERSION），不是正式版：App 里的更新检查看不到它。PR 关掉时这个预览包会删掉。" \
+            --prerelease \
+            --latest=false
+          url=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[0].url')
+          echo "url=$url" >> "$GITHUB_ENV"
+      - name: Link it in the pull request
+        if: env.closed != 'true'
+        run: |
+          set -euo pipefail
+          marker='<!-- preview-build -->'
+          body="$marker
+          📱 **预览包**（${SHA:0:7}）：$url
+
+          用 AltStore / SideStore 装上试；再推提交会换成新的。"
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" >/dev/null
+          fi
 
   ci-gate:
     # The one check that branch protection requires. Skipped jobs are fine;
