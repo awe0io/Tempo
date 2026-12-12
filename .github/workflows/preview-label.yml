@@ -1,0 +1,27 @@
+name: Preview label
+
+# Adding “🚀 预览包” to a pull request runs Build and Release by hand on its
+# branch with preview_pr set, which packages the IPA and publishes the
+# preview (build-release.yml, job preview). Not a `labeled` trigger on
+# Build and Release itself: any other label would start a run whose skipped
+# ci-gate could stand in for the real one. Later pushes to the labelled
+# pull request get their preview from the pull request's own run.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch:
+    name: Start the preview build
+    if: github.event.label.name == '🚀 预览包' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - run: gh workflow run build-release.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" -f platform=ios -f preview_pr="$PR"

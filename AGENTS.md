@@ -26,3 +26,6 @@
 - 截图只在 CI 里生成，PR 上不提交截图。改到 iOS 应用的 PR 会自动截一套（含空白页和展开的日历），在那一轮的运行产物 `ios-screenshots-<运行编号>` 里看，不用再手动触发分支构建。
 - 文档中英文要同步更新，`docs` 里 `npm run build` 会检查。
 - 看 CI 用 `gh run view`（`gh pr checks` 不支持 `--json`）。
+- 预览包（借鉴 T3 Code，用户定的）：PR 加标签 `🚀 预览包`，`preview-label.yml` 在 PR 分支上手动触发一轮 Build and Release（`preview_pr`），打未签名 IPA，发成预发布 `pr-<编号>`（不算正式版、不占版本号，App 的更新检查只认 `vX.Y.Z`，看不到它），链接贴在 PR 评论里；之后再推提交，PR 自己那轮就会换成新的。PR 关掉时 `preview-cleanup.yml` 删掉。动效、手感这类截图看不出的改动，先发预览包给用户试，用户说行了再合并。只改 JS 的 PR 也能打（IPA 里带这次的运行时）。
+- `pr-size.yml` 按改动行数（不算文档）给 PR 打 `size/XS`…`size/XL` 标签。
+- 发版、OTA、写回、PR 自动截图保持原样（用户定的：Tempo 只加预览包和大小标签）。
