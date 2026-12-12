@@ -700,13 +700,40 @@ jobs:
         with:
           name: tempo-${{ needs.version.outputs.version }}-ios
           path: preview
+      - name: Turn off OTA updates in the preview
+        # The preview shares the production runtime version and channel:
+        # left on, it would download main's JavaScript on launch and stop
+        # showing this pull request's. Off, it runs the bundle it was built
+        # with. Sideloading re-signs the app, so editing it here is fine.
+        run: |
+          set -euo pipefail
+          ipa=$(ls preview/*.ipa)
+          work=$(mktemp -d)
+          plist="Payload/TEMPO.app/Frameworks/TempoRuntime.framework/Expo.plist"
+          unzip -q "$ipa" "$plist" -d "$work"
+          python3 - "$work/$plist" <<'PY'
+          import plistlib, sys
+          path = sys.argv[1]
+          with open(path, 'rb') as f:
+              data = f.read()
+          fmt = plistlib.FMT_BINARY if data.startswith(b'bplist') else plistlib.FMT_XML
+          config = plistlib.loads(data)
+          config['EXUpdatesEnabled'] = False
+          with open(path, 'wb') as f:
+              plistlib.dump(config, f, fmt=fmt)
+          PY
+          ipa=$(realpath "$ipa")
+          (cd "$work" && zip -q "$ipa" "$plist")
+          unzip -p "$ipa" "$plist" | python3 -c "import plistlib, sys; assert plistlib.loads(sys.stdin.buffer.read())['EXUpdatesEnabled'] is False"
       - name: Publish the prerelease
         run: |
           set -euo pipefail
           # Closed while this built: the cleanup has run or waits for this
-          # job, and a preview made now would outlive it.
-          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)" != open ]; then
-            echo "pull request #$PR is closed: no preview"
+          # job, and a preview made now would outlive it. A newer push
+          # builds its own: this one would only overwrite it.
+          read -r state head < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.state) \(.head.sha)"')
+          if [ "$state" != open ] || [ "$head" != "$SHA" ]; then
+            echo "pull request #$PR is $state at ${head:0:7}, this build is ${SHA:0:7}: no preview"
             echo "closed=true" >> "$GITHUB_ENV"
             exit 0
           fi
