@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { durations, springTo, timeTo } from '../motion';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { durations, uiSpring, uiTiming, useReducedMotion } from '../motion';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTransitionProgress } from 'react-native-screens';
-import DragList, { type DragListRenderItemInfo } from 'react-native-draglist';
 
 import { FeatureHeader } from '../components/FeatureHeader';
 import { NativeMenuPicker, NativeSymbol } from '../components/NativeControls';
@@ -141,7 +144,7 @@ function DetailPage({ navigation, page, theme, snapshot, perform, message, setMe
   }, [navigation, transition.closing, transition.progress]);
   const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} syncConfigured={snapshot.sync?.configured ?? false} capabilities={snapshot.capabilities ?? []} preferences={snapshot.preferences} perform={perform} openSync={() => { setMessage(''); navigation.setParams({ page: 'sync' }); }} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
 
-  return <Screen theme={theme} backgroundColor={theme.background}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>{page === 'modules' ? <View style={styles.modulePage}>{content}</View> : <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>{content}{message ? <Text style={[styles.message, { color: theme.secondary }]}>{message}</Text> : null}</ScrollView>}</KeyboardAvoidingView></Screen>;
+  return <Screen theme={theme} backgroundColor={theme.background}>{page === 'modules' ? <View style={styles.modulePage}>{content}</View> : <KeyboardAwareScrollView style={styles.scroll} bottomOffset={24} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>{content}{message ? <Text style={[styles.message, { color: theme.secondary }]}>{message}</Text> : null}</KeyboardAwareScrollView>}</Screen>;
 }
 function SyncSettings({ theme, value, supportsPairing, perform, setMessage }: {
   theme: TempoTheme; value: TempoSnapshot['sync']; supportsPairing: boolean;
@@ -369,6 +372,9 @@ function CalendarSettings({ theme, value, perform }: any) { const save = (payloa
 function ModuleSettings({ theme, value, supportsSelectionFeedback, perform }: any) {
   const initial = normalizeModuleOrder(value);
   const [items, setItems] = useState<string[]>(initial);
+  const dragFrom = useSharedValue(-1);
+  const dragTarget = useSharedValue(-1);
+  const drag = useMemo(() => ({ from: dragFrom, target: dragTarget }), [dragFrom, dragTarget]);
 
   async function reorder(fromIndex: number, toIndex: number) {
     if (fromIndex === toIndex || fromIndex < 0 || fromIndex >= items.length) return;
@@ -390,116 +396,164 @@ function ModuleSettings({ theme, value, supportsSelectionFeedback, perform }: an
     }
   }
 
-  function renderItem({ item, index, onDragStart, onDragEnd, isActive }: DragListRenderItemInfo<string>) {
-    const actions = [
-      ...(index > 0 ? [{ name: 'decrement' as const, label: t('settings.moveUp') }] : []),
-      ...(index < items.length - 1 ? [{ name: 'increment' as const, label: t('settings.moveDown') }] : []),
-    ];
-    return <ModuleDragRow
-      theme={theme}
-      title={moduleTitle(item)}
-      index={index}
-      isActive={isActive}
-      onDragStart={() => {
-        if (supportsSelectionFeedback) void perform('feedback.selection').catch(() => undefined);
-        onDragStart();
-      }}
-      onDragEnd={onDragEnd}
-      showDivider={index < items.length - 1}
-      accessibilityRole="adjustable"
-      accessibilityLabel={moduleTitle(item)}
-      accessibilityHint={t('settings.modulesDragHint')}
-      accessibilityValue={{ text: t('settings.modulePosition', { position: index + 1, count: items.length }) }}
-      accessibilityActions={actions}
-      onAccessibilityAction={({ nativeEvent }) => {
-        if (nativeEvent.actionName === 'decrement') void reorder(index, index - 1);
-        if (nativeEvent.actionName === 'increment') void reorder(index, index + 1);
-      }}
-    />;
-  }
+  const reorderRef = useRef(reorder);
+  reorderRef.current = reorder;
+  const onReorder = useCallback((from: number, to: number) => { void reorderRef.current(from, to); }, []);
+  const onDragStart = useCallback(() => {
+    if (supportsSelectionFeedback) void perform('feedback.selection').catch(() => undefined);
+  }, [perform, supportsSelectionFeedback]);
 
   return <Section theme={theme} title={t('settings.modulesLimit')}>
-    <DragList
-      data={items}
-      keyExtractor={(item) => item}
-      renderItem={renderItem}
-      onReordered={reorder}
-      scrollEnabled={false}
-      showsVerticalScrollIndicator={false}
-      style={{ height: items.length * 56 }}
-    />
+    <ModuleDragContext.Provider value={drag}><View style={{ height: items.length * MODULE_ROW_HEIGHT }}>
+      {items.map((item, index) => <ModuleDragRow
+        key={item}
+        id={item}
+        order={items}
+        theme={theme}
+        title={moduleTitle(item)}
+        index={index}
+        onDragStart={onDragStart}
+        onReorder={onReorder}
+        showDivider={index < items.length - 1}
+        accessibilityActions={[
+          ...(index > 0 ? [{ name: 'decrement' as const, label: t('settings.moveUp') }] : []),
+          ...(index < items.length - 1 ? [{ name: 'increment' as const, label: t('settings.moveDown') }] : []),
+        ]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === 'decrement') void reorder(index, index - 1);
+          if (nativeEvent.actionName === 'increment') void reorder(index, index + 1);
+        }}
+        accessibilityValue={{ text: t('settings.modulePosition', { position: index + 1, count: items.length }) }}
+      />)}
+    </View></ModuleDragContext.Provider>
     <View style={[styles.moduleHint, { borderTopColor: theme.separator }]}>
       <NativeSymbol name="hand.draw" color={theme.secondary} size={16} />
       <Text style={[styles.moduleHintText, { color: theme.secondary }]}>{t('settings.modulesDragHint')}</Text>
     </View>
   </Section>;
 }
-function ModuleDragRow({ theme, title, index, isActive, onDragStart, onDragEnd, showDivider, ...accessibilityProps }: {
+
+const MODULE_ROW_HEIGHT = 56;
+
+// One row of the tab order. A long press lifts it; while it is held, the row
+// follows the finger and the others slide out of its way, all on the UI thread.
+// The order only changes in React when the finger lets go.
+function ModuleDragRow({ id, order, theme, title, index, onDragStart, onReorder, showDivider, accessibilityActions, onAccessibilityAction, accessibilityValue }: {
+  id: string;
+  order: string[];
   theme: TempoTheme;
   title: string;
   index: number;
-  isActive: boolean;
   onDragStart: () => void;
-  onDragEnd: () => void;
+  onReorder: (from: number, to: number) => void;
   showDivider: boolean;
-  accessibilityRole: 'adjustable';
-  accessibilityLabel: string;
-  accessibilityHint: string;
-  accessibilityValue: { text: string };
   accessibilityActions: { name: 'decrement' | 'increment'; label: string }[];
   onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => void;
+  accessibilityValue: { text: string };
 }) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const highlight = useRef(new Animated.Value(0)).current;
-  const dragging = useRef(false);
+  const reduced = useReducedMotion();
+  const count = order.length;
+  // Where this row sits, in rows, while a drag is in progress.
+  const slot = useSharedValue(index);
+  const dragY = useSharedValue(0);
+  const scale = useSharedValue(1);
+  const highlight = useSharedValue(0);
+  const [isActive, setActive] = useState(false);
+  const shared = useModuleDrag();
 
-  const animateScale = (toValue: number, pressed = false) => {
-    scale.stopAnimation();
-    if (pressed) {
-      timeTo(scale, toValue, durations.tap).start();
-    } else {
-      springTo(scale, toValue, 'snappy').start();
-    }
-  };
-
+  // A new order from React (a drop, a rollback or VoiceOver) moves the row home.
   useEffect(() => {
-    springTo(highlight, isActive ? 1 : 0).start();
-    animateScale(isActive ? 1.018 : 1);
-  }, [isActive]);
+    slot.value = uiSpring(index, 'standard', reduced);
+  }, [index, reduced, slot]);
 
-  const beginDrag = () => {
-    dragging.current = true;
-    animateScale(1.018);
+  // Rows that are not being dragged make way for the one that is.
+  useAnimatedReaction(() => shared.target.value, (target) => {
+    const from = shared.from.value;
+    if (from < 0 || from === index) return;
+    let next = index;
+    if (from < index && target >= index) next = index - 1;
+    if (from > index && target <= index) next = index + 1;
+    slot.value = uiSpring(next, 'standard', reduced);
+  }, [index, reduced]);
+
+  const lifted = useCallback(() => {
+    setActive(true);
     onDragStart();
-  };
-  const finishPress = () => {
-    if (dragging.current) {
-      dragging.current = false;
-      onDragEnd();
-    }
-    animateScale(isActive ? 1.018 : 1);
-  };
+  }, [onDragStart]);
+  const dropped = useCallback((from: number, to: number) => {
+    setActive(false);
+    onReorder(from, to);
+  }, [onReorder]);
 
-  return <Animated.View style={[styles.moduleItem, { transform: [{ scale }] }, isActive && styles.moduleItemActive]}>
-    <Animated.View pointerEvents="none" style={[styles.moduleHighlight, { backgroundColor: theme.accentSoft, opacity: highlight }]} />
-    <Pressable
-      {...accessibilityProps}
-      delayLongPress={230}
-      onPressIn={() => { if (!isActive) animateScale(.985, true); }}
-      onLongPress={beginDrag}
-      onPressOut={finishPress}
-      style={styles.modulePressable}
-    >
-      <View style={styles.moduleRow}>
-        <View style={[styles.moduleOrder, { backgroundColor: isActive ? theme.accentFill : theme.surfaceMuted }]}>
-          <Text style={[styles.moduleOrderText, { color: isActive ? theme.onAccent : theme.secondary }]}>{index + 1}</Text>
+  const pan = useMemo(() => Gesture.Pan()
+    .activateAfterLongPress(230)
+    .onBegin(() => { scale.value = uiTiming(.985, durations.tap, reduced); })
+    .onStart(() => {
+      shared.from.value = index;
+      shared.target.value = index;
+      scale.value = uiSpring(1.018, 'snappy', reduced);
+      highlight.value = uiSpring(1, 'standard', reduced);
+      scheduleOnRN(lifted);
+    })
+    .onUpdate((event) => {
+      const top = Math.max(0, Math.min((count - 1) * MODULE_ROW_HEIGHT, index * MODULE_ROW_HEIGHT + event.translationY));
+      dragY.value = top - index * MODULE_ROW_HEIGHT;
+      const target = Math.round(top / MODULE_ROW_HEIGHT);
+      if (target !== shared.target.value) shared.target.value = target;
+    })
+    .onEnd(() => {
+      const to = shared.target.value;
+      // Land in the new slot, then let React catch up with the order.
+      slot.value = to;
+      dragY.value = dragY.value - (to - index) * MODULE_ROW_HEIGHT;
+      dragY.value = uiSpring(0, 'standard', reduced);
+      shared.from.value = -1;
+      scheduleOnRN(dropped, index, to);
+    })
+    .onFinalize(() => {
+      scale.value = uiSpring(1, 'snappy', reduced);
+      highlight.value = uiSpring(0, 'standard', reduced);
+    }), [count, dragY, dropped, highlight, index, lifted, reduced, scale, shared, slot]);
+
+  const rowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: slot.value * MODULE_ROW_HEIGHT + dragY.value }, { scale: scale.value }],
+    zIndex: highlight.value > 0 ? 2 : 0,
+  }));
+  const highlightStyle = useAnimatedStyle(() => ({ opacity: highlight.value }));
+
+  return <GestureDetector gesture={pan}>
+    <Animated.View style={[styles.moduleItem, isActive && styles.moduleItemActive, rowStyle]}>
+      <Animated.View pointerEvents="none" style={[styles.moduleHighlight, { backgroundColor: theme.accentSoft }, highlightStyle]} />
+      <View
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={title}
+        accessibilityHint={t('settings.modulesDragHint')}
+        accessibilityValue={accessibilityValue}
+        accessibilityActions={accessibilityActions}
+        onAccessibilityAction={onAccessibilityAction}
+        style={styles.modulePressable}
+      >
+        <View style={styles.moduleRow}>
+          <View style={[styles.moduleOrder, { backgroundColor: isActive ? theme.accentFill : theme.surfaceMuted }]}>
+            <Text style={[styles.moduleOrderText, { color: isActive ? theme.onAccent : theme.secondary }]}>{index + 1}</Text>
+          </View>
+          <Text style={[styles.moduleTitle, { color: theme.text }]}>{title}</Text>
+          <NativeSymbol name="line.3.horizontal" color={isActive ? theme.accent : theme.tertiary} size={18} />
         </View>
-        <Text style={[styles.moduleTitle, { color: theme.text }]}>{title}</Text>
-        <NativeSymbol name="line.3.horizontal" color={isActive ? theme.accent : theme.tertiary} size={18} />
+        {showDivider ? <View style={[styles.moduleDivider, { backgroundColor: theme.separator }]} /> : null}
       </View>
-      {showDivider ? <View style={[styles.moduleDivider, { backgroundColor: theme.separator }]} /> : null}
-    </Pressable>
-  </Animated.View>;
+    </Animated.View>
+  </GestureDetector>;
+}
+
+// The drag in progress, shared by the rows of one list: which row was lifted
+// (-1 for none) and the slot it would land in now.
+const ModuleDragContext = createContext<{ from: SharedValue<number>; target: SharedValue<number> } | undefined>(undefined);
+function useModuleDrag() {
+  const value = useContext(ModuleDragContext);
+  if (!value) throw new Error('ModuleDragRow needs a ModuleDragContext');
+  return value;
 }
 function AboutSettings({ theme, value, perform, setMessage }: any) { const update = value?.update; const updateAction = async () => { if (update?.state === 'available') { await perform('update.download'); return; } setMessage(t('settings.checking')); await perform('update.check'); setMessage(t('settings.checkComplete')); }; return <><Section theme={theme}><Row theme={theme} title="Tempo" detail={t('settings.tagline')} /><Divider theme={theme} /><Row theme={theme} title={t('settings.currentVersion')} detail={`v${value?.version ?? t('common.notAvailable')} (${value?.build ?? t('common.notAvailable')})`} /><Divider theme={theme} /><Row theme={theme} title={t('settings.updateStatus')} detail={update?.state === 'available' ? t('settings.updateAvailable', { version: update.version }) : update?.state === 'current' ? t('settings.upToDate') : update?.message ?? t('settings.notChecked')} /></Section><Button theme={theme} icon={update?.state === 'available' ? 'arrow.down.circle' : 'arrow.clockwise'} title={update?.state === 'available' ? t('settings.downloadUpdate') : t('settings.checkUpdate')} onPress={updateAction} style={styles.pageButton} /></>; }
 function ChoiceRow({ theme, title, current, choices, unitKey, action }: { theme: TempoTheme; title: string; current: number; choices: number[]; unitKey: TranslationKey; action: (value: number) => unknown }) { return <View style={styles.choice}><Text style={[styles.choiceTitle, { color: theme.text }]}>{title}</Text><NativeMenuPicker title={title} value={current} options={choices} label={(value) => t(unitKey, { count: value })} color={theme.secondary} onChange={action} /></View>; }
@@ -517,4 +571,4 @@ const styles = StyleSheet.create({
   promptInput: { minHeight: 112, fontSize: 15, lineHeight: 21, paddingHorizontal: grouped.content, paddingTop: 14, paddingBottom: 14 },
   rowValue: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 8, maxWidth: '45%' },
   rowValueText: { fontSize: 17, lineHeight: 22, flexShrink: 1 },
-  pairingHint: { paddingHorizontal: grouped.content, paddingTop: 10, paddingBottom: 16 }, cardButton: { marginHorizontal: 12, marginTop: 12 }, pageButton: { marginHorizontal: grouped.inset, marginBottom: 20 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, choice: { minHeight: grouped.rowHeight, paddingHorizontal: grouped.content, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },  moduleItem: { minHeight: 56, marginHorizontal: 6, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });
+  pairingHint: { paddingHorizontal: grouped.content, paddingTop: 10, paddingBottom: 16 }, cardButton: { marginHorizontal: 12, marginTop: 12 }, pageButton: { marginHorizontal: grouped.inset, marginBottom: 20 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, choice: { minHeight: grouped.rowHeight, paddingHorizontal: grouped.content, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },  moduleItem: { position: 'absolute', top: 0, left: 6, right: 6, height: MODULE_ROW_HEIGHT, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });

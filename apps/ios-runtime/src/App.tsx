@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
@@ -38,6 +40,8 @@ export default function App(props: RuntimeProps) {
   }, [developerToolsVisible, foregroundOTA.checkNow]);
 
   return (
+    <GestureHandlerRootView style={styles.safeArea}>
+    <KeyboardProvider>
     <SafeAreaProvider style={[styles.safeArea, { backgroundColor: theme.background }]}>
       <StatusBar style={theme.dark ? 'light' : 'dark'} />
       {snapshot ? <RouteView tempo={tempo} /> : <View style={styles.loading}><ActivityIndicator color={theme.accent} /></View>}
@@ -46,6 +50,8 @@ export default function App(props: RuntimeProps) {
         <DeveloperToolsContent theme={theme} snapshot={snapshot} foregroundOTA={foregroundOTA} />
       </Sheet> : null}
     </SafeAreaProvider>
+    </KeyboardProvider>
+    </GestureHandlerRootView>
   );
 }
 

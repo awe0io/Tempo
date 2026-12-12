@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Keyboard, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SwipeListView } from 'react-native-swipe-list-view';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { AnimatedLegendList } from '@legendapp/list/reanimated';
 import { DatePicker, Host } from '@expo/ui/swift-ui';
 import { datePickerStyle, labelsHidden } from '@expo/ui/swift-ui/modifiers';
 
 import { NativeSymbol } from '../components/NativeControls';
 import { EmptyPage, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
+import { SwipeableRow, SwipeGroupProvider, useSwipeGroup } from '../components/SwipeableRow';
 import { formatDate, t } from '../i18n';
 import { tasksEmptyKind } from '../emptyStates';
 import { tempoNative } from '../native/TempoNative';
-import { animateNextLayout, prefersReducedMotion, springTo, timeTo } from '../motion';
+import { listItemEntering, listItemExiting, listItemLayout, prefersReducedMotion, uiSpring, uiTiming, useReducedMotion } from '../motion';
 import { addDays, compareTasks, dayKey, dayOffset, isOnDay, isOverdue, parseDayKey, sameDay, sameOptionalDay, startOfDay, startOfWeek } from '../taskDates';
 import { grouped, radius, type TempoTheme } from '../theme';
 import type { TaskPriority, TempoCommand, TempoSnapshot, TempoTask } from '../types';
@@ -31,6 +35,10 @@ type Props = {
 
 type SectionKey = 'main' | 'overdue' | 'completed';
 type TaskSection = { key: SectionKey; title: string; data: TempoTask[] };
+// The list is flat: each section is a header item followed by its rows.
+type ListItem =
+  | { type: 'header'; key: string; section: TaskSection; first: boolean }
+  | { type: 'task'; key: string; task: TempoTask; section: SectionKey; first: boolean; last: boolean };
 
 type AIPlanSuggestion = { title: string; dayOffset: number };
 type AIPlan = { summary: string; suggestions: AIPlanSuggestion[] };
@@ -38,6 +46,7 @@ type AIParsedTask = { title?: string; dayOffset?: number; priority?: string; not
 type AIBrief = { text: string; cached: boolean };
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const ROW_HEIGHT_ESTIMATE = 53;
 
 // A completed task stays in place briefly so the check registers before it sinks.
 const COMPLETION_HOLD_MS = 650;
@@ -141,11 +150,31 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
     return result.filter((section) => section.data.length > 0);
   }, [tasks, route, selectedDate, showCompleted, holding, normalizedQuery, viewingToday, todayKey]);
 
-  const shownByID = useMemo(() => {
-    const map = new Map<string, { task: TempoTask; section: SectionKey }>();
-    for (const section of sections) for (const task of section.data) map.set(task.id, { task, section: section.key });
-    return map;
+  const items = useMemo(() => {
+    const result: ListItem[] = [];
+    sections.forEach((section, sectionIndex) => {
+      result.push({ type: 'header', key: `header-${section.key}`, section, first: sectionIndex === 0 });
+      section.data.forEach((task, index) => result.push({
+        type: 'task', key: task.id, task, section: section.key, first: index === 0, last: index === section.data.length - 1,
+      }));
+    });
+    return result;
   }, [sections]);
+
+  // Rows that just arrived (added, restored, moved here) fade in; rows that
+  // only scrolled into view, or were there when the page opened, do not.
+  const seenIDs = useRef<Set<string> | undefined>(undefined);
+  const freshIDs = useMemo(() => {
+    const ids = new Set(items.filter((item) => item.type === 'task').map((item) => item.key));
+    const previous = seenIDs.current;
+    seenIDs.current = ids;
+    if (!previous) return new Set<string>();
+    return new Set([...ids].filter((id) => !previous.has(id)));
+  }, [items]);
+
+  const swipeGroup = useSwipeGroup();
+  // Rows read these besides their item, so the list re-renders them when they change.
+  const listExtra = useMemo(() => ({ theme, freshIDs, supportsSelectionFeedback }), [theme, freshIDs, supportsSelectionFeedback]);
 
   function openComposer(task?: TempoTask) {
     setEditing(task);
@@ -219,7 +248,6 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   }
 
   async function remove(task: TempoTask) {
-    animateNextLayout();
     setUndo(task);
     try {
       await perform('task.delete', { id: task.id });
@@ -235,7 +263,6 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
   }
 
   async function move(task: TempoTask, section: SectionKey) {
-    animateNextLayout();
     await perform('task.update', { id: task.id, scheduledAt: moveTarget(section).toISOString() });
   }
 
@@ -250,11 +277,11 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
     void move(task, section).then(() => { if (stays) closeRow(); }, closeRow);
   }
 
-  function release(id: string, animated: boolean) {
+  // The list springs the row to its new place on its own.
+  function release(id: string) {
     const timer = holdTimers.current.get(id);
     if (timer) clearTimeout(timer);
     holdTimers.current.delete(id);
-    if (animated) animateNextLayout();
     setHolding((current) => {
       if (!current.has(id)) return current;
       const next = new Set(current);
@@ -268,11 +295,11 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
       const existing = holdTimers.current.get(task.id);
       if (existing) clearTimeout(existing);
       setHolding((current) => new Set(current).add(task.id));
-      holdTimers.current.set(task.id, setTimeout(() => release(task.id, true), COMPLETION_HOLD_MS));
+      holdTimers.current.set(task.id, setTimeout(() => release(task.id), COMPLETION_HOLD_MS));
     }
     // Newer hosts give completion its own haptic; older ones only know selection.
     if (!nativeToggleFeedback && supportsSelectionFeedback) void perform('feedback.selection').catch(() => undefined);
-    void perform('task.toggle', { id: task.id }).catch(() => release(task.id, false));
+    void perform('task.toggle', { id: task.id }).catch(() => release(task.id));
   }
 
   const dateOptions = useMemo(() => {
@@ -306,112 +333,84 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
           accessibilityElementsHidden={listCovered}
           importantForAccessibility={listCovered ? 'no-hide-descendants' : 'auto'}
         >
-          <SwipeListView<TempoTask>
-            useSectionList
-            sections={sections}
-            stickySectionHeadersEnabled={false}
-            style={styles.flex}
-            directionalLockEnabled
-            keyExtractor={(item) => item.id}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            renderSectionHeader={({ section }) => (
-              <View style={[styles.groupHeader, section.key !== sections[0]?.key && styles.groupHeaderSpaced]}>
-                <Text style={[styles.groupTitle, { color: section.key === 'overdue' ? theme.danger : theme.text }]}>{section.title}</Text>
-                <Text style={[styles.groupCount, { color: theme.secondary }]}>{section.data.length}</Text>
-              </View>
-            )}
-            ListHeaderComponent={showBrief ? <DailyBrief theme={theme} day={todayKey} /> : null}
-            // Built only for an empty list, so the scan below costs nothing otherwise.
-            ListEmptyComponent={sections.length ? null : <View style={styles.empty}>
-              <EmptyPage
-                theme={theme}
-                kind={tasksEmptyKind({
-                  route,
-                  searching: !!normalizedQuery,
-                  dayOffset: route === 'today' ? dayOffset(selectedDate) : 0,
-                  // Counted the way the list picks its tasks.
-                  hiddenDone: showCompleted ? 0 : tasks.filter((task) => task.status === 'completed' && (route === 'inbox' ? !task.startAt : isOnDay(task, selectedDate))).length,
-                })}
-                query={query.trim()}
-                actions={{ newTask: () => openComposer(), showCompleted: () => setShowCompleted(true) }}
-              />
-            </View>}
-            renderItem={(data) => {
-              const { item, index } = data;
-              const section = (data as unknown as { section: TaskSection }).section;
-              return (
-                <TaskRow
+          <SwipeGroupProvider value={swipeGroup}>
+            <AnimatedLegendList<ListItem>
+              data={items}
+              recycleItems={false}
+              extraData={listExtra}
+              estimatedItemSize={ROW_HEIGHT_ESTIMATE}
+              getItemType={(item) => item.type}
+              keyExtractor={(item) => item.key}
+              itemLayoutAnimation={listItemLayout}
+              style={styles.flex}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
+              onScrollBeginDrag={swipeGroup.closeAll}
+              ListHeaderComponent={showBrief ? <DailyBrief theme={theme} day={todayKey} /> : null}
+              // Built only for an empty list, so the scan below costs nothing otherwise.
+              ListEmptyComponent={sections.length ? null : <View style={styles.empty}>
+                <EmptyPage
                   theme={theme}
-                  task={item}
-                  done={item.status === 'completed'}
-                  first={index === 0}
-                  last={index === section.data.length - 1}
-                  showDate={route !== 'today' || section.key === 'overdue'}
-                  overdue={section.key === 'overdue'}
-                  onOpen={() => openComposer(item)}
-                  onToggle={() => toggle(item)}
+                  kind={tasksEmptyKind({
+                    route,
+                    searching: !!normalizedQuery,
+                    dayOffset: route === 'today' ? dayOffset(selectedDate) : 0,
+                    // Counted the way the list picks its tasks.
+                    hiddenDone: showCompleted ? 0 : tasks.filter((task) => task.status === 'completed' && (route === 'inbox' ? !task.startAt : isOnDay(task, selectedDate))).length,
+                  })}
+                  query={query.trim()}
+                  actions={{ newTask: () => openComposer(), showCompleted: () => setShowCompleted(true) }}
                 />
-              );
-            }}
-            renderHiddenItem={(data, rowMap) => {
-              const { item, index } = data;
-              const section = (data as unknown as { section: TaskSection }).section;
-              const target = moveTarget(section.key);
-              return (
-                <TaskBehindRow
-                  theme={theme}
-                  first={index === 0}
-                  last={index === section.data.length - 1}
-                  moveLabel={relativeDayLabel(target) ?? shortDate(target)}
-                  onMove={() => {
-                    const row = rowMap[item.id];
-                    const run = () => moveSwiped(item, section.key, () => row?.closeRow());
-                    if (row) row.manuallySwipeRow(460, run); else run();
-                  }}
-                  onDelete={() => {
-                    const row = rowMap[item.id];
-                    if (row) row.manuallySwipeRow(-460, () => void remove(item));
-                    else void remove(item);
-                  }}
-                />
-              );
-            }}
-            leftOpenValue={76}
-            leftActivationValue={112}
-            leftActionValue={460}
-            stopLeftSwipe={132}
-            rightOpenValue={-76}
-            rightActivationValue={-112}
-            rightActionValue={-460}
-            stopRightSwipe={-132}
-            directionalDistanceChangeThreshold={6}
-            swipeToOpenPercent={38}
-            swipeToClosePercent={42}
-            swipeToOpenVelocityContribution={6}
-            friction={8}
-            tension={78}
-            restSpeedThreshold={0.5}
-            restDisplacementThreshold={0.5}
-            closeOnRowOpen
-            closeOnScroll
-            useNativeDriver
-            onLeftActionStatusChange={({ isActivated }) => {
-              if (isActivated && supportsSelectionFeedback) void perform('feedback.selection').catch(() => undefined);
-            }}
-            onRightActionStatusChange={({ isActivated }) => {
-              if (isActivated && supportsSelectionFeedback) void perform('feedback.selection').catch(() => undefined);
-            }}
-            onLeftAction={(rowKey, rowMap) => {
-              const entry = shownByID.get(rowKey);
-              if (entry) moveSwiped(entry.task, entry.section, () => rowMap[rowKey]?.closeRow());
-            }}
-            onRightAction={(rowKey) => {
-              const entry = shownByID.get(rowKey);
-              if (entry) void remove(entry.task);
-            }}
-            contentContainerStyle={[sections.length ? styles.listContent : styles.emptyContent, { paddingBottom: 49 + safeAreaInsets.bottom + 24 }]}
-          />
+              </View>}
+              renderItem={({ item }) => {
+                if (item.type === 'header') {
+                  const { section } = item;
+                  return <View accessibilityRole="header" style={[styles.groupHeader, !item.first && styles.groupHeaderSpaced]}>
+                    <Text style={[styles.groupTitle, { color: section.key === 'overdue' ? theme.danger : theme.text }]}>{section.title}</Text>
+                    <Text style={[styles.groupCount, { color: theme.secondary }]}>{section.data.length}</Text>
+                  </View>;
+                }
+                const { task, section } = item;
+                const target = moveTarget(section);
+                const moveLabel = relativeDayLabel(target) ?? shortDate(target);
+                return <Animated.View entering={freshIDs.has(task.id) ? listItemEntering : undefined} exiting={listItemExiting}>
+                  <SwipeableRow
+                    style={[item.first && styles.groupTop, item.last && styles.groupBottom]}
+                    onActivate={() => { if (supportsSelectionFeedback) void perform('feedback.selection').catch(() => undefined); }}
+                    onLeading={(close) => moveSwiped(task, section, close)}
+                    onTrailing={() => { void remove(task); }}
+                    renderBehind={(swipe) => <TaskBehindRow
+                      theme={theme}
+                      first={item.first}
+                      last={item.last}
+                      moveLabel={moveLabel}
+                      translation={swipe.translation}
+                      leadingActive={swipe.leadingActive}
+                      trailingActive={swipe.trailingActive}
+                      onMove={swipe.commitLeading}
+                      onDelete={swipe.commitTrailing}
+                    />}
+                  >
+                    <TaskRow
+                      theme={theme}
+                      task={task}
+                      done={task.status === 'completed'}
+                      first={item.first}
+                      last={item.last}
+                      showDate={route !== 'today' || section === 'overdue'}
+                      overdue={section === 'overdue'}
+                      moveLabel={moveLabel}
+                      onOpen={() => openComposer(task)}
+                      onToggle={() => toggle(task)}
+                      onMove={() => moveSwiped(task, section, () => undefined)}
+                      onDelete={() => { void remove(task); }}
+                    />
+                  </SwipeableRow>
+                </Animated.View>;
+              }}
+              contentContainerStyle={[sections.length ? styles.listContent : styles.emptyContent, { paddingBottom: 49 + safeAreaInsets.bottom + 24 }]}
+            />
+          </SwipeGroupProvider>
         </View>
 
         {undo ? <UndoBanner key={undo.id} task={undo} theme={theme} bottomInset={safeAreaInsets.bottom} onUndo={() => perform('task.restore', { id: undo.id })} onDismiss={() => setUndo(undefined)} /> : null}
@@ -646,36 +645,48 @@ function AIPlanner({ theme, selectedDate, perform, onClose }: {
   </ScrollView>;
 }
 
-function TaskRow({ task, theme, done, first, last, showDate = true, overdue = false, onOpen, onToggle, swipeAnimatedValue }: {
+function TaskRow({ task, theme, done, first, last, showDate = true, overdue = false, moveLabel, onOpen, onToggle, onMove, onDelete }: {
   task: TempoTask; theme: TempoTheme; done: boolean; first: boolean; last: boolean; showDate?: boolean; overdue?: boolean;
-  onOpen: () => void; onToggle: () => void; swipeAnimatedValue?: Animated.Value;
+  moveLabel: string; onOpen: () => void; onToggle: () => void; onMove: () => void; onDelete: () => void;
 }) {
-  const contentOpacity = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, 0, 76, 132], outputRange: [.9, .96, 1, .96, .9], extrapolate: 'clamp' }) ?? 1;
-  const contentScale = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, 0, 76, 132], outputRange: [.985, .993, 1, .993, .985], extrapolate: 'clamp' }) ?? 1;
   const date = task.startAt ?? task.deadlineAt;
   // Checking a task off pops the check, the beat before the row sinks.
-  const pop = useRef(new Animated.Value(1)).current;
+  const pop = useSharedValue(1);
   const wasDone = useRef(done);
   useEffect(() => {
     if (done && !wasDone.current && !prefersReducedMotion()) {
-      pop.setValue(.76);
-      springTo(pop, 1, 'snappy').start();
+      pop.value = withSequence(withTiming(.76, { duration: 0 }), uiSpring(1, 'snappy', false));
     }
     wasDone.current = done;
   }, [done, pop]);
+  const checkStyle = useAnimatedStyle(() => ({ transform: [{ scale: pop.value }] }));
   return (
-    <Animated.View style={[styles.taskRow, first && styles.groupTop, last && styles.groupBottom, { backgroundColor: theme.surface, opacity: contentOpacity, transform: [{ scale: contentScale }] }]}>
+    <View style={[styles.taskRow, first && styles.groupTop, last && styles.groupBottom, { backgroundColor: theme.surface }]}>
       <AnimatedPressable
         accessibilityRole="checkbox"
         accessibilityState={{ checked: done }}
         accessibilityLabel={`${done ? t('tasks.markOpen') : t('tasks.markComplete')}, ${task.title}`}
         onPress={onToggle}
         hitSlop={10}
-        style={[styles.checkbox, { borderColor: done ? theme.success : theme.tertiary, backgroundColor: done ? theme.success : 'transparent', transform: [{ scale: pop }] }]}
+        style={[styles.checkbox, { borderColor: done ? theme.success : theme.tertiary, backgroundColor: done ? theme.success : 'transparent' }, checkStyle]}
       >
         {done ? <NativeSymbol name="checkmark" color="#FFFFFF" size={11} containerSize={16} /> : null}
       </AnimatedPressable>
-      <Pressable onPress={onOpen} style={({ pressed }) => [styles.taskMain, pressed && { opacity: .58 }]}>
+      <Pressable
+        onPress={onOpen}
+        // The swipe actions, for VoiceOver's actions rotor.
+        accessibilityActions={[
+          { name: 'activate' },
+          { name: 'move', label: t('tasks.moveTo', { date: moveLabel }) },
+          { name: 'delete', label: t('tasks.delete') },
+        ]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === 'activate') onOpen();
+          if (nativeEvent.actionName === 'move') onMove();
+          if (nativeEvent.actionName === 'delete') onDelete();
+        }}
+        style={({ pressed }) => [styles.taskMain, pressed && { opacity: .58 }]}
+      >
         <View style={styles.taskText}>
           <View style={styles.titleLine}>
             {task.priority === 'high' ? <View style={[styles.priorityDot, { backgroundColor: done ? theme.tertiary : theme.danger }]} /> : null}
@@ -686,48 +697,69 @@ function TaskRow({ task, theme, done, first, last, showDate = true, overdue = fa
         {showDate && date ? <Text style={[styles.taskDate, { color: overdue ? theme.danger : theme.accent }]}>{relativeDayLabel(new Date(date)) ?? shortDate(new Date(date))}</Text> : null}
       </Pressable>
       {!last ? <View style={[styles.rowDivider, { backgroundColor: theme.separator }]} /> : null}
-    </Animated.View>
+    </View>
   );
 }
 
-function TaskBehindRow({ theme, first, last, moveLabel, leftActionActivated = false, rightActionActivated = false, swipeAnimatedValue, onMove, onDelete }: {
+function TaskBehindRow({ theme, first, last, moveLabel, leadingActive, trailingActive, translation, onMove, onDelete }: {
   theme: TempoTheme;
   first: boolean;
   last: boolean;
   moveLabel: string;
-  leftActionActivated?: boolean;
-  rightActionActivated?: boolean;
-  swipeAnimatedValue?: Animated.Value;
+  leadingActive: boolean;
+  trailingActive: boolean;
+  translation: SharedValue<number>;
   onMove: () => void;
   onDelete: () => void;
 }) {
-  const moveScale = swipeAnimatedValue?.interpolate({ inputRange: [0, 14, 76, 132], outputRange: [.68, .78, 1, 1.08], extrapolate: 'clamp' }) ?? 1;
-  const moveX = swipeAnimatedValue?.interpolate({ inputRange: [0, 10, 76, 132], outputRange: [-22, -16, 0, 0], extrapolate: 'clamp' }) ?? 0;
-  const moveOpacity = swipeAnimatedValue?.interpolate({ inputRange: [0, 12, 76], outputRange: [0, .36, 1], extrapolate: 'clamp' }) ?? 0;
-  const deleteScale = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, -14, 0], outputRange: [1.08, 1, .78, .68], extrapolate: 'clamp' }) ?? 1;
-  const deleteX = swipeAnimatedValue?.interpolate({ inputRange: [-132, -76, -10, 0], outputRange: [0, 0, 16, 22], extrapolate: 'clamp' }) ?? 0;
-  const deleteOpacity = swipeAnimatedValue?.interpolate({ inputRange: [-76, -12, 0], outputRange: [1, .36, 0], extrapolate: 'clamp' }) ?? 0;
+  // Each action grows in from its edge as the row slides away from it.
+  const moveStyle = useAnimatedStyle(() => {
+    const x = translation.value;
+    return {
+      opacity: interpolate(x, [0, 12, 76], [0, .36, 1], 'clamp'),
+      transform: [
+        { translateX: interpolate(x, [0, 10, 76, 132], [-22, -16, 0, 0], 'clamp') },
+        { scale: interpolate(x, [0, 14, 76, 132], [.68, .78, 1, 1.08], 'clamp') },
+      ],
+    };
+  });
+  const deleteStyle = useAnimatedStyle(() => {
+    const x = translation.value;
+    return {
+      opacity: interpolate(x, [-76, -12, 0], [1, .36, 0], 'clamp'),
+      transform: [
+        { translateX: interpolate(x, [-132, -76, -10, 0], [0, 0, 16, 22], 'clamp') },
+        { scale: interpolate(x, [-132, -76, -14, 0], [1.08, 1, .78, .68], 'clamp') },
+      ],
+    };
+  });
   return <View style={[styles.behind, first && styles.groupTop, last && styles.groupBottom]}>
-    <Animated.View style={[styles.actionBubble, { backgroundColor: leftActionActivated ? theme.accentFill : theme.surfaceMuted, borderColor: leftActionActivated ? theme.accentFill : theme.separator, opacity: moveOpacity, transform: [{ translateX: moveX }, { scale: moveScale }] }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t('tasks.moveTo', { date: moveLabel })} onPress={onMove} style={({ pressed }) => [styles.actionPressable, pressed && styles.actionPressed]}>
-        <NativeSymbol name="calendar" color={leftActionActivated ? theme.onAccent : theme.accent} size={14} containerSize={18} />
-        <Text numberOfLines={1} style={[styles.actionLabel, { color: leftActionActivated ? theme.onAccent : theme.accent }]}>{moveLabel}</Text>
+    <Animated.View style={[styles.actionBubble, { backgroundColor: leadingActive ? theme.accentFill : theme.surfaceMuted, borderColor: leadingActive ? theme.accentFill : theme.separator }, moveStyle]}>
+      <Pressable accessible={false} onPress={onMove} style={({ pressed }) => [styles.actionPressable, pressed && styles.actionPressed]}>
+        <NativeSymbol name="calendar" color={leadingActive ? theme.onAccent : theme.accent} size={14} containerSize={18} />
+        <Text numberOfLines={1} style={[styles.actionLabel, { color: leadingActive ? theme.onAccent : theme.accent }]}>{moveLabel}</Text>
       </Pressable>
     </Animated.View>
-    <Animated.View style={[styles.actionBubble, { backgroundColor: rightActionActivated ? theme.danger : theme.surfaceMuted, borderColor: rightActionActivated ? theme.danger : theme.separator, opacity: deleteOpacity, transform: [{ translateX: deleteX }, { scale: deleteScale }] }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t('tasks.delete')} onPress={onDelete} style={({ pressed }) => [styles.actionPressable, pressed && styles.actionPressed]}>
-        <NativeSymbol name="trash.fill" color={rightActionActivated ? '#FFFFFF' : theme.danger} size={14} containerSize={18} />
-        <Text style={[styles.actionLabel, { color: rightActionActivated ? '#FFFFFF' : theme.danger }]}>{rightActionActivated ? t('tasks.releaseToDelete') : t('tasks.delete')}</Text>
+    <Animated.View style={[styles.actionBubble, { backgroundColor: trailingActive ? theme.danger : theme.surfaceMuted, borderColor: trailingActive ? theme.danger : theme.separator }, deleteStyle]}>
+      <Pressable accessible={false} onPress={onDelete} style={({ pressed }) => [styles.actionPressable, pressed && styles.actionPressed]}>
+        <NativeSymbol name="trash.fill" color={trailingActive ? '#FFFFFF' : theme.danger} size={14} containerSize={18} />
+        <Text style={[styles.actionLabel, { color: trailingActive ? '#FFFFFF' : theme.danger }]}>{trailingActive ? t('tasks.releaseToDelete') : t('tasks.delete')}</Text>
       </Pressable>
     </Animated.View>
   </View>;
 }
 
 function UndoBanner({ task, theme, bottomInset, onUndo, onDismiss }: { task: TempoTask; theme: TempoTheme; bottomInset: number; onUndo: () => void; onDismiss: () => void }) {
-  const progress = useRef(new Animated.Value(0)).current;
-  const dragY = useRef(new Animated.Value(0)).current;
+  const reduced = useReducedMotion();
+  const progress = useSharedValue(0);
+  const dragY = useSharedValue(0);
   const closing = useRef(false);
   const dismissTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const finish = useCallback((completion?: () => void) => {
+    completion?.();
+    onDismiss();
+  }, [onDismiss]);
 
   function scheduleDismiss(delay = 3800) {
     if (dismissTimer.current) clearTimeout(dismissTimer.current);
@@ -738,64 +770,68 @@ function UndoBanner({ task, theme, bottomInset, onUndo, onDismiss }: { task: Tem
     if (closing.current) return;
     closing.current = true;
     if (dismissTimer.current) clearTimeout(dismissTimer.current);
-    Animated.parallel([
-      timeTo(progress, 0, dragged ? 150 : 180),
-      timeTo(dragY, dragged ? 92 : 0, dragged ? 150 : 180),
-    ]).start(({ finished }) => {
-      if (!finished) return;
-      completion?.();
-      onDismiss();
+    dragY.value = uiTiming(dragged ? 92 : 0, dragged ? 150 : 180, reduced);
+    progress.value = withTiming(0, { duration: dragged ? 150 : 180 }, (finished) => {
+      if (finished) scheduleOnRN(finish, completion);
     });
   }
 
-  const pan = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_, gesture) => gesture.dy > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.15,
-    onPanResponderGrant: () => {
-      if (dismissTimer.current) clearTimeout(dismissTimer.current);
-      dragY.stopAnimation();
-    },
-    onPanResponderMove: (_, gesture) => dragY.setValue(Math.max(0, gesture.dy)),
-    onPanResponderRelease: (_, gesture) => {
-      if (gesture.dy > 34 || gesture.vy > .5) {
-        close(undefined, true);
+  // Held in refs so the gesture, built once, always reaches the current closures.
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const scheduleRef = useRef(scheduleDismiss);
+  scheduleRef.current = scheduleDismiss;
+  const pause = useCallback(() => { if (dismissTimer.current) clearTimeout(dismissTimer.current); }, []);
+  const dismissDragged = useCallback(() => closeRef.current(undefined, true), []);
+  const resume = useCallback(() => scheduleRef.current(2600), []);
+
+  const pan = useMemo(() => Gesture.Pan()
+    // Downward only: the banner sits in the way of nothing else vertical.
+    .activeOffsetY(4)
+    .failOffsetX([-20, 20])
+    .onStart(() => { scheduleOnRN(pause); })
+    .onUpdate((event) => { dragY.value = Math.max(0, event.translationY); })
+    .onEnd((event) => {
+      if (event.translationY > 34 || event.velocityY > 500) {
+        scheduleOnRN(dismissDragged);
         return;
       }
-      springTo(dragY, 0).start();
-      scheduleDismiss(2600);
-    },
-    onPanResponderTerminate: () => {
-      springTo(dragY, 0).start();
-      scheduleDismiss(2600);
-    },
-  }), [dragY]);
+      dragY.value = uiSpring(0, 'standard', reduced, event.velocityY);
+      scheduleOnRN(resume);
+    }), [dismissDragged, dragY, pause, reduced, resume]);
 
   useEffect(() => {
-    springTo(progress, 1).start();
+    progress.value = uiSpring(1, 'standard', reduced);
     scheduleDismiss();
     return () => {
       if (dismissTimer.current) clearTimeout(dismissTimer.current);
     };
   }, [progress]);
 
+  const bannerStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      { translateY: interpolate(progress.value, [0, 1], [14, 0]) + dragY.value },
+      { scale: interpolate(progress.value, [0, 1], [.97, 1]) },
+    ],
+  }));
+
   return (
-    <Animated.View {...pan.panHandlers} style={[styles.undoBanner, {
-      bottom: 49 + bottomInset + 12,
-      backgroundColor: theme.surfaceElevated,
-      borderColor: theme.separator,
-      opacity: progress,
-      transform: [
-        { translateY: Animated.add(progress.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }), dragY) },
-        { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [.97, 1] }) },
-      ],
-    }]}>
-      <View style={styles.undoText}>
-        <Text style={[styles.undoTitle, { color: theme.text }]}>{t('tasks.deleted')}</Text>
-        <Text numberOfLines={1} style={[styles.undoTask, { color: theme.secondary }]}>{task.title}</Text>
-      </View>
-      <Pressable onPress={() => close(onUndo)} style={({ pressed }) => [styles.undoButton, pressed && { opacity: .52 }]}>
-        <Text style={[styles.undoButtonText, { color: theme.accent }]}>{t('tasks.undo')}</Text>
-      </Pressable>
-    </Animated.View>
+    <GestureDetector gesture={pan}>
+      <Animated.View style={[styles.undoBanner, {
+        bottom: 49 + bottomInset + 12,
+        backgroundColor: theme.surfaceElevated,
+        borderColor: theme.separator,
+      }, bannerStyle]}>
+        <View style={styles.undoText}>
+          <Text style={[styles.undoTitle, { color: theme.text }]}>{t('tasks.deleted')}</Text>
+          <Text numberOfLines={1} style={[styles.undoTask, { color: theme.secondary }]}>{task.title}</Text>
+        </View>
+        <Pressable onPress={() => close(onUndo)} style={({ pressed }) => [styles.undoButton, pressed && { opacity: .52 }]}>
+          <Text style={[styles.undoButtonText, { color: theme.accent }]}>{t('tasks.undo')}</Text>
+        </Pressable>
+      </Animated.View>
+    </GestureDetector>
   );
 }
 

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, LayoutAnimation, type LayoutAnimationConfig } from 'react-native';
+import { AccessibilityInfo, Animated, Easing } from 'react-native';
+import { Easing as UIEasing, FadeIn, FadeOut, LinearTransition, ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
 
 // One place for how things move. Every animation here runs on the UI thread
-// (native driver or LayoutAnimation), and every one gives way to Reduce
-// Motion: no bounce, no travel, just a short ease or a cross-fade.
+// (Reanimated or the native driver), and every one gives way to
+// Reduce Motion: no bounce, no travel, just a short ease or a cross-fade.
 
 /** Springs by role, matching the shell's SwiftUI animations. */
 export const springs = {
@@ -45,14 +46,6 @@ export function useReducedMotion() {
   return value;
 }
 
-/** Springs a native-driven value; under Reduce Motion, a short ease instead. */
-export function springTo(value: Animated.Value, toValue: number, role: SpringRole = 'standard') {
-  if (reduceMotion) {
-    return Animated.timing(value, { toValue, duration: durations.short, easing: Easing.out(Easing.quad), useNativeDriver: true });
-  }
-  return Animated.spring(value, { toValue, ...springs[role], useNativeDriver: true });
-}
-
 /** Eases a native-driven value; under Reduce Motion, at most a short ease. */
 export function timeTo(value: Animated.Value, toValue: number, duration: number = durations.standard, easing = Easing.out(Easing.cubic)) {
   return Animated.timing(value, {
@@ -63,21 +56,38 @@ export function timeTo(value: Animated.Value, toValue: number, duration: number 
   });
 }
 
-// Rows fade in and out while the others slide into place on a soft spring,
-// as UITableView does. Under Reduce Motion rows only fade.
-const listLayout: LayoutAnimationConfig = {
-  duration: 300,
-  create: { type: 'easeInEaseOut', property: 'opacity', duration: 200 },
-  update: { type: 'spring', springDamping: .86 },
-  delete: { type: 'easeInEaseOut', property: 'opacity', duration: 180 },
-};
-const fadeLayout: LayoutAnimationConfig = {
-  duration: 180,
-  create: { type: 'easeInEaseOut', property: 'opacity' },
-  delete: { type: 'easeInEaseOut', property: 'opacity' },
-};
+// Reanimated versions of the same roles, for gestures and lists that run on the
+// UI thread. They are worklets so a gesture can start them without a bridge hop.
 
-/** Animates the next layout change of a list: rows added, removed or moved. */
-export function animateNextLayout() {
-  LayoutAnimation.configureNext(reduceMotion ? fadeLayout : listLayout);
+/**
+ * Springs a shared value from a worklet. Pass `reduced` from `useReducedMotion`
+ * (read on the JS side, so it is a plain boolean inside the worklet); under
+ * Reduce Motion it becomes a short ease, as `timeTo` does.
+ */
+export function uiSpring(toValue: number, role: SpringRole, reduced: boolean, velocity = 0) {
+  'worklet';
+  if (reduced) return withTiming(toValue, { duration: durations.short, easing: UIEasing.out(UIEasing.quad) });
+  return withSpring(toValue, { ...springs[role], velocity, reduceMotion: ReduceMotion.Never });
 }
+
+/** Eases a shared value from a worklet, at most a short ease under Reduce Motion. */
+export function uiTiming(toValue: number, duration: number, reduced: boolean) {
+  'worklet';
+  return withTiming(toValue, { duration: reduced ? Math.min(duration, durations.short) : duration, easing: UIEasing.out(UIEasing.cubic) });
+}
+
+/**
+ * How list rows move when rows are added, removed or reordered: the others
+ * spring into place, as UITableView does. Under Reduce Motion they just jump,
+ * and rows arriving or leaving only fade.
+ */
+export const listItemLayout = LinearTransition.springify()
+  .stiffness(springs.standard.stiffness)
+  .damping(springs.standard.damping)
+  .mass(springs.standard.mass)
+  .reduceMotion(ReduceMotion.System);
+
+/** A row arriving in a list. Fades also under Reduce Motion. */
+export const listItemEntering = FadeIn.duration(200).reduceMotion(ReduceMotion.Never);
+/** A row leaving a list. Fades also under Reduce Motion. */
+export const listItemExiting = FadeOut.duration(180).reduceMotion(ReduceMotion.Never);
