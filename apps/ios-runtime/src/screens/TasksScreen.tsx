@@ -374,7 +374,11 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
                 const target = moveTarget(section);
                 const moveLabel = relativeDayLabel(target) ?? shortDate(target);
                 return <Animated.View entering={freshIDs.has(task.id) ? listItemEntering : undefined} exiting={listItemExiting}>
+                  {/* Keyed by section: a row moved to another section (an overdue
+                      task swiped to today) starts closed instead of keeping
+                      the fly-off it left with. */}
                   <SwipeableRow
+                    key={section}
                     style={[item.first && styles.groupTop, item.last && styles.groupBottom]}
                     onActivate={() => { if (supportsSelectionFeedback) void perform('feedback.selection').catch(() => undefined); }}
                     onLeading={(close) => moveSwiped(task, section, close)}
