@@ -240,7 +240,7 @@ Task planning lives under AI Assistant in Today's menu, and article summaries an
   - Controls answering a touch (a check, a pressed row): the snappy spring (stiffness 390 / damping 27).
   - Arriving and settling back (the undo banner, a released drag): standard (330 / 28).
   - Panels: gentle (240 / 26). The native calendar opens and folds with SwiftUI `.bouncy(0.42)`, its month fading in 0.06s behind on `.smooth(0.3)` and out on `.easeOut(0.12)` as the glass starts folding, pages with `.snappy(0.28)`, and the top controls change shape with `.smooth(0.28)`.
-- **On the UI thread:** only transforms and opacity move, on the native driver; no width or height animates frame by frame. Progress bars slide a full-length fill in from the left, and the timer ring is all rotations.
+- **On the UI thread:** only transforms and opacity move; no width or height animates frame by frame. Gestures that follow the finger (swiping a task, dragging to reorder, pulling the undo banner down) use Gesture Handler with Reanimated, so the finger, the snap back and the fly-off are all worked out on the UI thread and JS only hears when an action threshold is crossed and when the finger lets go; other animations use the native driver. Progress bars slide a full-length fill in from the left, and the timer ring is all rotations.
 - **List changes:** added and removed rows fade while the rest slide into place on a soft spring, as system lists do.
 - **Checking off:** the circle pops (0.76 → 1), the row waits 0.65s, then sinks.
 - **Timer ring:** each second's step sweeps on through that second, so the ring moves continuously; a new phase or a reset eases there over 360ms.
