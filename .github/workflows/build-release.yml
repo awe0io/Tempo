@@ -360,7 +360,7 @@ jobs:
   apple-runtime:
     if: needs.version.outputs.runtime_build == 'true'
     needs: version
-    runs-on: macos-26
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: apps/ios-runtime
@@ -504,7 +504,7 @@ jobs:
        needs.version.outputs.preview == 'true') &&
       needs.apple-runtime.result == 'success'
     needs: [version, apple-runtime]
-    runs-on: macos-26
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: apps/apple
@@ -581,7 +581,7 @@ jobs:
       needs.version.outputs.screenshots == 'true' &&
       needs.apple-runtime.result == 'success'
     needs: [version, apple-runtime]
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     permissions:
       contents: read
