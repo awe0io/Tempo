@@ -18,7 +18,7 @@ Pages using existing native components can be changed through OTA. Changing thos
 
 ## Startup and data
 
-The native launch screen is independent of business-data loading; app services and the content runtime mount afterward. The main interface fades in when content is ready, with a recovery entry retained for runtime timeouts.
+The native launch screen is independent of business-data loading; app services and the content runtime mount afterward. The main interface fades in when content is ready, with a recovery entry retained for runtime timeouts. The launch animation plays as Core Animation layer animations driven by the system render server, so it does not stall while the runtime mounts on the main thread.
 
 The Swift data layer is the single source of truth:
 
