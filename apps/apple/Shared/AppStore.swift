@@ -621,6 +621,6 @@ final class AppStore: ObservableObject {
       nextTodayTaskTitle: todayTasks.first?.title,
       todayTaskTitles: todayTasks.prefix(3).map(\.title)
     )
-    PomodoroNotifications.update(pomodoro)
+    PomodoroNotifications.update(pomodoro, now: estimatedNow)
   }
 }
