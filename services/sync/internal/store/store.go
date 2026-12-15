@@ -54,9 +54,10 @@ type pomodoroMetadata struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
-// RSS keeps the complete synchronized subscription/read-state document.
-// The client performs per-article reconciliation and the server applies the
-// same last-write-wins rule used for the singleton pomodoro state.
+// RSS keeps the synchronized subscription/read-state document. Its lists
+// (subscriptions, folders, articleStates) are merged item by item, each item
+// last-write-wins by its own updatedAt, so devices editing different feeds or
+// articles never overwrite each other. See mergeRSS.
 type RSS struct {
 	UpdatedAt time.Time
 	JSON      json.RawMessage
@@ -374,10 +375,15 @@ func (s *Store) MergeAll(incoming []Task, incomingPomodoro *Pomodoro, incomingRS
 			}
 		}
 	}
-	if incomingRSS != nil && (nextRSS == nil || incomingRSS.UpdatedAt.After(nextRSS.UpdatedAt)) {
-		copy := *incomingRSS
-		nextRSS = &copy
-		changed = true
+	if incomingRSS != nil {
+		if nextRSS == nil {
+			copy := *incomingRSS
+			nextRSS = &copy
+			changed = true
+		} else if merged, rssChanged := mergeRSS(*nextRSS, *incomingRSS); rssChanged {
+			nextRSS = &merged
+			changed = true
+		}
 	}
 
 	if changed {
