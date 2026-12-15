@@ -197,7 +197,7 @@ Return immediately when data changes:
 {"revision":1787905801124,"changed":true}
 ```
 
-If nothing changes within 25 seconds, return the current revision and `changed: false`. If `since` is greater than the current server revision (the server was restored from an older backup), return the current revision with `changed: true` immediately. This endpoint carries no user data. Clients call `/v1/sync` only when the returned revision differs from the one they recorded. The client long-poll timeout must exceed 25 seconds and must not stack the internal retries used for ordinary requests.
+If nothing changes within 25 seconds, return the current revision and `changed: false`. If `since` is greater than the current server revision (the server was restored from an older backup), still wait for the timeout or a change, then return the lower current revision with `changed: true` (not immediately, so older clients do not spin). This endpoint carries no user data. Clients call `/v1/sync` only when the returned revision differs from the one they recorded. The client long-poll timeout must exceed 25 seconds and must not stack the internal retries used for ordinary requests.
 
 A foreground device keeps one waiting request. A full sync every 60 seconds handles network changes and reconnection. Clients persist the last revision and retry failures with jittered backoff of 1, 2, 4, 8, and at most 16 seconds. Reverse-proxy read timeouts must exceed 25 seconds, and this endpoint must not be cached.
 

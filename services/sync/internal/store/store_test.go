@@ -432,20 +432,21 @@ func TestWaitForChangeWakesAfterMerge(t *testing.T) {
 	}
 }
 
-func TestWaitForChangeAnswersAtOnceWhenCallerIsAhead(t *testing.T) {
+func TestWaitForChangeReportsLowerRevisionToCallerAhead(t *testing.T) {
 	taskStore, err := Open(filepath.Join(t.TempDir(), "store.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A client that saw revision 50 before the store was restored from an
-	// older backup must not wait for the store to climb back to 50.
+	// older backup waits out the poll (so older clients cannot spin) and then
+	// learns the lower revision.
 	ahead := taskStore.Revision() + 50
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	started := time.Now()
 	revision := taskStore.WaitForChange(ctx, ahead)
-	if time.Since(started) > 500*time.Millisecond {
-		t.Fatal("WaitForChange blocked for a caller ahead of the store")
+	if time.Since(started) < 80*time.Millisecond {
+		t.Fatal("WaitForChange answered a caller ahead of the store at once")
 	}
 	if revision >= ahead {
 		t.Fatalf("revision = %d, want below %d", revision, ahead)

@@ -335,7 +335,13 @@ final class AppStore: ObservableObject {
     }
     let operation = Task { [weak self] in
       guard let self else { return false }
-      return await self.performSync()
+      var succeeded = await self.performSync()
+      // A full batch means more may be waiting. Drain them here so a manual
+      // sync with automatic sync off still uploads everything.
+      while succeeded, self.lastBatchWasFull, !self.dirtyTaskIDs.isEmpty, !Task.isCancelled {
+        succeeded = await self.performSync()
+      }
+      return succeeded
     }
     activeSync = operation
     let succeeded = await operation.value
@@ -347,6 +353,7 @@ final class AppStore: ObservableObject {
   /// large history sends everything; batching keeps each request well under the
   /// server's body and per-request limits, and the follow-up syncs send the rest.
   private static let maxTasksPerSync = 500
+  private var lastBatchWasFull = false
 
   private func performSync() async -> Bool {
     let sentTaskVersions = Dictionary(uniqueKeysWithValues: tasks
@@ -354,6 +361,7 @@ final class AppStore: ObservableObject {
       .prefix(Self.maxTasksPerSync)
       .map { ($0.id, $0.updatedAt) })
     let outgoingTasks = tasks.filter { sentTaskVersions[$0.id] != nil }
+    lastBatchWasFull = sentTaskVersions.count == Self.maxTasksPerSync
     let sentPomodoroVersion = pomodoroDirty ? pomodoro.updatedAt : nil
     let outgoingPomodoro = pomodoroDirty ? pomodoro : nil
 
@@ -427,6 +435,11 @@ final class AppStore: ObservableObject {
     for index in tasks.indices
     where dirtyTaskIDs.contains(tasks[index].id) && tasks[index].updatedAt > now {
       tasks[index].updatedAt = now
+      // A delete stamps deletedAt with the same fast clock, and the server
+      // rejects deletedAt later than updatedAt.
+      if let deletedAt = tasks[index].deletedAt, deletedAt > now {
+        tasks[index].deletedAt = now
+      }
       tasksChanged = true
     }
     if pomodoroDirty && pomodoro.updatedAt > now {
