@@ -8,6 +8,7 @@ struct TempoRuntimeScreen: View {
   @State private var runtimeReady = false
   @State private var startupTimedOut = false
   @State private var runtimeGeneration = UUID()
+  @State private var embeddedFallbackRequested = TempoRuntimeRecovery.resetPending
 
   var body: some View {
     ZStack(alignment: .top) {
@@ -84,6 +85,21 @@ struct TempoRuntimeScreen: View {
         }
         .buttonStyle(.borderedProminent)
         .tint(TempoPalette.accentFill)
+        // A downloaded update that never finishes starting can't be fixed by
+        // reloading it. Fall back to the pages built into this install.
+        if embeddedFallbackRequested {
+          Text("完全退出 Tempo 再打开，就会改用安装包自带的界面。")
+            .font(.system(size: 14))
+            .foregroundStyle(TempoPalette.quiet)
+            .multilineTextAlignment(.center)
+        } else {
+          Button("改用内置界面") {
+            TempoRuntimeRecovery.requestReset()
+            embeddedFallbackRequested = true
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+        }
       } else {
         ProgressView()
           .tint(TempoPalette.accent)

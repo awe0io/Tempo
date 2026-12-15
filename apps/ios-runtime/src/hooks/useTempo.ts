@@ -32,6 +32,14 @@ export function useTempo(routeOverride: TempoSnapshot['route'] | undefined, pale
       if (active) setError(messageOf(reason));
     });
     const offState = tempoNative.subscribe(acceptSnapshot);
+    const offTick = tempoNative.subscribeTicks((seconds) => {
+      if (!active) return;
+      setSnapshot((current) => (
+        current && current.displayedRemainingSeconds !== seconds
+          ? { ...current, displayedRemainingSeconds: seconds }
+          : current
+      ));
+    });
     const offCommand = tempoNative.subscribeCommands((value) => {
       if (!active) return;
       if (value.type === 'navigate' && value.route) {
@@ -45,6 +53,7 @@ export function useTempo(routeOverride: TempoSnapshot['route'] | undefined, pale
     return () => {
       active = false;
       offState();
+      offTick();
       offCommand();
     };
   }, []);

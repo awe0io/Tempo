@@ -6,6 +6,9 @@ struct TempoApp: App {
   @State private var services = TempoAppServices.shared
 
   init() {
+    // Before anything starts the runtime: drop downloaded updates if the
+    // person asked to fall back to the built-in pages last time.
+    TempoRuntimeRecovery.applyPendingReset()
     // The Live Activity's pause, resume and stop buttons run here, also when
     // the system starts the app in the background just for them.
     TempoTimerControl.handler = { action in
