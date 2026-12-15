@@ -650,10 +650,15 @@ struct TempoTimerAccessoryView: View {
 
   @ViewBuilder
   private func clock(_ pomodoro: PomodoroState) -> some View {
+    // The anchors are on the server's clock (estimatedNow); the text ticks on
+    // this device's, so shift them by the difference between the two.
+    let offset = store.estimatedNow.timeIntervalSinceNow
     Group {
       if pomodoro.status == .running, pomodoro.timerDirection == .countUp, let startedAt = pomodoro.startedAt {
-        Text(timerInterval: startedAt...Date.distantFuture, countsDown: false)
-      } else if pomodoro.status == .running, let endsAt = pomodoro.endsAt, endsAt > .now {
+        // Time counted before the last pause is kept in remainingSeconds.
+        let start = startedAt.addingTimeInterval(-offset - TimeInterval(max(0, pomodoro.remainingSeconds)))
+        Text(timerInterval: start...Date.distantFuture, countsDown: false)
+      } else if pomodoro.status == .running, let endsAt = pomodoro.endsAt?.addingTimeInterval(-offset), endsAt > .now {
         Text(timerInterval: Date.now...endsAt, countsDown: true)
       } else {
         Text(Self.clockText(pomodoro.status == .running ? 0 : pomodoro.remainingSeconds))
