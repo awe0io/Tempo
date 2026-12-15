@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
 
 FROM golang:1.27.0-alpine AS build
+# The runtime image is scratch: copy the CA roots so the AI proxy can verify
+# HTTPS endpoints.
+RUN apk add --no-cache ca-certificates
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -21,6 +24,7 @@ LABEL org.opencontainers.image.title="Tempo Sync" \
 COPY --from=build --chown=65532:65532 /out/data /data
 COPY --from=build --chown=65532:65532 /out/tempo-sync /tempo-sync
 COPY --from=build /src/licenses/go-qrcode-LICENSE.txt /licenses/go-qrcode.txt
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 ENV SYNC_ADDR=:8080 \
     SYNC_DATA_FILE=/data/store.json
 EXPOSE 8080

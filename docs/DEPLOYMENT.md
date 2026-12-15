@@ -100,7 +100,7 @@ location /v1/ {
     proxy_set_header X-Forwarded-Proto $scheme;
     client_max_body_size 2m;
     proxy_connect_timeout 5s;
-    proxy_read_timeout 40s;
+    proxy_read_timeout 70s; # /v1/ai 最长要等 AI 服务 50 秒
 }
 
 location = /health {
