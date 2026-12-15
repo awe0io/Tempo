@@ -43,6 +43,8 @@ Tool-button progress uses the `toolChrome` scope of `tempo.navigation-progress`,
 - There is no server release-signal connection or periodic OTA polling.
 - Available updates download automatically and apply on the next natural launch. Do not force-restart the app from a React root.
 - A failed download leaves existing content in use. `expo-updates` manages downloaded updates and recovery paths.
+- Updates are code-signed: the app embeds `apps/ios-runtime/certs/certificate.pem` and accepts only updates signed with its private key. The key lives in the repository secret `EXPO_UPDATES_PRIVATE_KEY`; `ios-ota.yml` signs every publish and refuses to publish without it. Losing the key means replacing the certificate and shipping a new IPA.
+- If the pages have not connected 8 seconds after launch, the loading screen offers "Reload" and "Use Built-in Pages". The latter deletes downloaded updates (`Application Support/.expo-internal`) on the next launch so the pages bundled with the install run. To fix a bad update for good, publish a known-good one with `ios-ota.yml` in recovery mode (the source ref must already include the signing certificate).
 
 Pure TypeScript, style, and asset changes retain the compatibility version. Incompatible native dependencies, required bridge protocols, or system capabilities require a compatibility-version change and a new IPA. Optional bridge additions also require a new IPA, but older packages must continue working through capability checks.
 
