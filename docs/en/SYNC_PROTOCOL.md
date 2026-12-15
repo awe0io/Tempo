@@ -155,11 +155,12 @@ Clients may omit `pomodoro` or `rss`. The server retains existing documents inst
 
 1. `id` is the permanent task identity.
 2. For the same `id`, compare UTC `updatedAt`; the newer complete task wins.
-3. On a timestamp tie, retain the server copy. If an active copy conflicts with a deletion tombstone, the tombstone wins.
+3. On a timestamp tie, retain the server copy. If an active copy conflicts with a deletion tombstone, the tombstone wins. Clients apply the same rule when merging tasks returned by the server.
 4. A non-null `deletedAt` marks soft deletion and must not be later than `updatedAt`.
 5. Preserve and return tombstones so old offline devices cannot resurrect deleted tasks.
-6. Reject `updatedAt` values more than five minutes ahead of server time.
+6. Reject `updatedAt` values more than five minutes ahead of server time (`400 future_updated_at`). Clients recalibrate their clock offset from the response's HTTP `Date` header, move future `updatedAt` values of pending records to the calibrated current time, and retry.
 7. Re-submitting the same snapshot is idempotent.
+8. Clients upload at most 500 pending tasks per request and send the rest in follow-up syncs, so changing servers or re-pairing never exceeds the body or per-request task limits.
 
 ### Pomodoro
 
@@ -196,11 +197,11 @@ Return immediately when data changes:
 {"revision":1787905801124,"changed":true}
 ```
 
-If nothing changes within 25 seconds, return the current revision and `changed: false`. This endpoint carries no user data. Clients call `/v1/sync` only when `changed` is true and the revision has advanced.
+If nothing changes within 25 seconds, return the current revision and `changed: false`. If `since` is greater than the current server revision (the server was restored from an older backup), return the current revision with `changed: true` immediately. This endpoint carries no user data. Clients call `/v1/sync` only when the returned revision differs from the one they recorded. The client long-poll timeout must exceed 25 seconds and must not stack the internal retries used for ordinary requests.
 
-A foreground device keeps one waiting request. Full sync every five minutes handles network changes and reconnection. Clients persist the last revision and retry failures with jittered backoff of 1, 2, 4, 8, and at most 16 seconds. Reverse-proxy read timeouts must exceed 25 seconds, and this endpoint must not be cached.
+A foreground device keeps one waiting request. A full sync every 60 seconds handles network changes and reconnection. Clients persist the last revision and retry failures with jittered backoff of 1, 2, 4, 8, and at most 16 seconds. Reverse-proxy read timeouts must exceed 25 seconds, and this endpoint must not be cached.
 
-`revision` is a persisted monotonic identifier within the current data directory, not a business timestamp. Do not compare it across different data directories. Normal restart does not move it backward; restoring an old backup or changing servers establishes a new baseline through the next full sync.
+`revision` is a persisted monotonic identifier within the current data directory, not a business timestamp. Do not compare it across different data directories. Normal restart does not move it backward; restoring an old backup or changing servers establishes a new baseline through the next full sync: when a full sync returns a revision lower than the recorded one, the client adopts it and marks every local task and the Pomodoro as pending so data the server lost is uploaded again.
 
 ## AI proxy
 

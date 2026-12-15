@@ -343,10 +343,16 @@ final class AppStore: ObservableObject {
     return succeeded
   }
 
+  /// Upper bound of tasks uploaded in one request. A device re-pairing with a
+  /// large history sends everything; batching keeps each request well under the
+  /// server's body and per-request limits, and the follow-up syncs send the rest.
+  private static let maxTasksPerSync = 500
+
   private func performSync() async -> Bool {
-    let sentTaskVersions = Dictionary(uniqueKeysWithValues: tasks.compactMap { task in
-      dirtyTaskIDs.contains(task.id) ? (task.id, task.updatedAt) : nil
-    })
+    let sentTaskVersions = Dictionary(uniqueKeysWithValues: tasks
+      .filter { dirtyTaskIDs.contains($0.id) }
+      .prefix(Self.maxTasksPerSync)
+      .map { ($0.id, $0.updatedAt) })
     let outgoingTasks = tasks.filter { sentTaskVersions[$0.id] != nil }
     let sentPomodoroVersion = pomodoroDirty ? pomodoro.updatedAt : nil
     let outgoingPomodoro = pomodoroDirty ? pomodoro : nil
@@ -380,7 +386,16 @@ final class AppStore: ObservableObject {
          localPomodoroBeforeMerge.updatedAt == sentPomodoroVersion {
         pomodoroDirty = false
       }
-      lastRevision = max(lastRevision, response.revision ?? 0)
+      if let revision = response.revision {
+        if revision < lastRevision {
+          // The server's history went backwards (restored from an older backup
+          // or reset). Anything this device knows that the server lost has to be
+          // uploaded again, so treat every local record as pending.
+          dirtyTaskIDs = Set(tasks.map(\.id))
+          pomodoroDirty = true
+        }
+        lastRevision = revision
+      }
       try persistAll()
       try persistSyncMetadata()
       displayedRemainingSeconds = pomodoro.remaining(at: estimatedNow)
@@ -391,10 +406,35 @@ final class AppStore: ObservableObject {
         scheduleSync(delay: .milliseconds(40))
       }
       return true
+    } catch SyncClientError.clockAhead(let serverTime) {
+      // Recalibrate against the server and pull this device's future-dated
+      // pending edits back to "now" so the next attempt is accepted.
+      serverOffset = serverTime.timeIntervalSinceNow
+      restampFutureDirtyRecords()
+      syncPhase = .syncing
+      scheduleSync(delay: .milliseconds(200))
+      return false
     } catch {
       syncPhase = .failed(error.localizedDescription)
       scheduleSync(delay: .seconds(8))
       return false
+    }
+  }
+
+  private func restampFutureDirtyRecords() {
+    let now = estimatedNow
+    var tasksChanged = false
+    for index in tasks.indices
+    where dirtyTaskIDs.contains(tasks[index].id) && tasks[index].updatedAt > now {
+      tasks[index].updatedAt = now
+      tasksChanged = true
+    }
+    if pomodoroDirty && pomodoro.updatedAt > now {
+      pomodoro.updatedAt = now
+      try? TempoFiles.save(pomodoro, name: "pomodoro.json")
+    }
+    if tasksChanged {
+      try? TempoFiles.save(tasks, name: "tasks.json")
     }
   }
 
@@ -445,7 +485,11 @@ final class AppStore: ObservableObject {
         merged[remote.id] = remote
         continue
       }
-      if remote.updatedAt >= local.updatedAt {
+      // Same rule as the server: newer wins, and on an equal timestamp a
+      // tombstone beats a live copy so a delete is never undone.
+      if remote.updatedAt > local.updatedAt
+        || (remote.updatedAt == local.updatedAt
+          && !(local.deletedAt != nil && remote.deletedAt == nil)) {
         merged[remote.id] = remote
       }
     }
@@ -482,16 +526,15 @@ final class AppStore: ObservableObject {
         )
         guard !Task.isCancelled, generation == changeFeedGeneration else { return }
         failureCount = 0
-        let isNewRevision = change.revision > lastRevision
-        if change.changed && isNewRevision {
+        // Any revision other than ours means there is something to fetch: a
+        // newer one is a change from another device, an older one means the
+        // server was restored or reset and performSync re-uploads local data.
+        if change.revision != lastRevision {
           let succeeded = await syncNow()
           if !succeeded {
             failureCount = 1
             try? await Task.sleep(for: .seconds(1))
           }
-        } else if isNewRevision {
-          lastRevision = change.revision
-          try? persistSyncMetadata()
         }
       } catch is CancellationError {
         return

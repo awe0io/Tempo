@@ -265,7 +265,7 @@ func (s *Server) changes(response http.ResponseWriter, request *http.Request) {
 	revision := s.store.WaitForChange(ctx, after)
 	writeJSON(response, http.StatusOK, changesResponse{
 		Revision: revision,
-		Changed:  revision > after,
+		Changed:  revision != after,
 	})
 }
 

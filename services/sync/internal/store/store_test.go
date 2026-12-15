@@ -432,6 +432,26 @@ func TestWaitForChangeWakesAfterMerge(t *testing.T) {
 	}
 }
 
+func TestWaitForChangeAnswersAtOnceWhenCallerIsAhead(t *testing.T) {
+	taskStore, err := Open(filepath.Join(t.TempDir(), "store.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A client that saw revision 50 before the store was restored from an
+	// older backup must not wait for the store to climb back to 50.
+	ahead := taskStore.Revision() + 50
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	started := time.Now()
+	revision := taskStore.WaitForChange(ctx, ahead)
+	if time.Since(started) > 500*time.Millisecond {
+		t.Fatal("WaitForChange blocked for a caller ahead of the store")
+	}
+	if revision >= ahead {
+		t.Fatalf("revision = %d, want below %d", revision, ahead)
+	}
+}
+
 func TestCapacityLimitsTaskCountAndJSONSize(t *testing.T) {
 	tasks := make(map[string]Task, maxStoredTasks+1)
 	for index := 0; index <= maxStoredTasks; index++ {
