@@ -139,6 +139,7 @@ final class RSSStore: ObservableObject {
   /// offline is uploaded on a later launch.
   private var cloudDirty = false
   private var localChangeCount = 0
+  private var pullPending = false
   private var cloudFailures = 0
   private var clockOffset: TimeInterval = 0
   private var syncObserver: AnyCancellable?
@@ -188,6 +189,9 @@ final class RSSStore: ObservableObject {
             self.cloudDirty = true
             self.persistSyncMetadata()
           }
+          // A request already in flight may have been answered before this
+          // change; pull once more after it instead of joining it.
+          if self.activeCloudSync != nil { self.pullPending = true }
           await self.syncNow()
         }
       }
@@ -365,8 +369,10 @@ final class RSSStore: ObservableObject {
     activeCloudSync = operation
     let succeeded = await operation.value
     activeCloudSync = nil
-    if succeeded && cloudDirty {
-      // Edited while the request was in flight: send that too.
+    if pullPending || (succeeded && cloudDirty) {
+      // Edited, or told of a newer server revision, while the request was in
+      // flight: sync again so neither waits for the next edit or launch.
+      pullPending = false
       scheduleCloudSync(delay: .milliseconds(180))
     }
     return succeeded
