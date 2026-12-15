@@ -105,19 +105,6 @@ jobs:
           version="$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([0-9]+\.[0-9]+\.[0-9]+)"?.*/\1/p' ../apple/project.yml | head -n 1)"
           test -n "$version"
           echo "TEMPO_APP_VERSION=$version" >> "$GITHUB_ENV"
-      - name: Write update signing key
-        if: env.EXPO_TOKEN != ''
-        shell: bash
-        env:
-          EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          # Apps reject unsigned updates once they carry the certificate, so
-          # never publish without the key.
-          test -n "$EXPO_UPDATES_PRIVATE_KEY" || { echo 'EXPO_UPDATES_PRIVATE_KEY is missing' >&2; exit 1; }
-          install -m 700 -d "$RUNNER_TEMP/ota-signing"
-          printf '%s\n' "$EXPO_UPDATES_PRIVATE_KEY" > "$RUNNER_TEMP/ota-signing/private-key.pem"
-          chmod 600 "$RUNNER_TEMP/ota-signing/private-key.pem"
       - name: Publish EAS Update
         if: env.EXPO_TOKEN != ''
         shell: bash
@@ -128,7 +115,6 @@ jobs:
             --channel "$channel" \
             --platform ios \
             --message "${GITHUB_SHA::12}" \
-            --private-key-path "$RUNNER_TEMP/ota-signing/private-key.pem" \
             --non-interactive
       - name: Explain unpublished validation
         if: env.EXPO_TOKEN == ''
@@ -168,20 +154,9 @@ jobs:
       - run: npm run export:ios
       - name: Publish known-good update
         shell: bash
-        env:
-          EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          test -n "$EXPO_UPDATES_PRIVATE_KEY" || { echo 'EXPO_UPDATES_PRIVATE_KEY is missing' >&2; exit 1; }
-          install -m 700 -d "$RUNNER_TEMP/ota-signing"
-          printf '%s\n' "$EXPO_UPDATES_PRIVATE_KEY" > "$RUNNER_TEMP/ota-signing/private-key.pem"
-          chmod 600 "$RUNNER_TEMP/ota-signing/private-key.pem"
-          # eas-cli signs only when app.config.js names the certificate. A ref
-          # from before signing would publish unsigned, which apps carrying
-          # the certificate reject: pick a newer known-good ref instead.
-          grep -q codeSigningCertificate app.config.js || { echo 'source_ref predates OTA code signing; choose a ref that has apps/ios-runtime/certs' >&2; exit 1; }
           npx --yes "eas-cli@${EAS_CLI_VERSION}" update \
-            --private-key-path "$RUNNER_TEMP/ota-signing/private-key.pem" \
             --channel "$CHANNEL" \
             --platform ios \
             --message "recovery-${{ inputs.source_ref }}-for-runtime-${RUNTIME_VERSION}" \
