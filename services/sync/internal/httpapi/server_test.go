@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/awe0io/Tempo/services/sync/internal/store"
 )
@@ -60,6 +61,24 @@ func TestBuildAIPromptBriefsTheDay(t *testing.T) {
 	}
 	if _, prompt, err := buildAIPrompt(aiInput{Mode: "daily_brief"}); err != nil || !strings.Contains(prompt, "今天没有任务") {
 		t.Fatalf("an empty day should still brief: %v %q", err, prompt)
+	}
+}
+
+func TestBuildAIPromptPlansAgainstTheDevicesDate(t *testing.T) {
+	_, prompt, err := buildAIPrompt(aiInput{Mode: "task_plan", Goal: "整理书房", Today: "2026-12-07 星期一"})
+	if err != nil || !strings.Contains(prompt, "今天日期：2026-12-07 星期一") {
+		t.Fatalf("prompt = %q, err = %v", prompt, err)
+	}
+}
+
+func TestTruncateUTF8KeepsWholeCharacters(t *testing.T) {
+	text := strings.Repeat("字", 10) // 3 bytes each
+	for limit := 0; limit <= len(text)+1; limit++ {
+		got := truncateUTF8(text, limit)
+		want := min(limit, len(text))
+		if len(got) > want || len(got) < want-2 || !utf8.ValidString(got) {
+			t.Fatalf("limit %d: got %d bytes, valid=%t", limit, len(got), utf8.ValidString(got))
+		}
 	}
 }
 

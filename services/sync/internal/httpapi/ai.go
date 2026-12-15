@@ -6,12 +6,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
-const maxAIContentBytes = 80 << 10
+const (
+	maxAIContentBytes = 80 << 10
+	maxAISummaryBytes = 60_000
+	// The upstream call may take up to aiUpstreamTimeout; the response needs a
+	// write deadline past it, longer than the server-wide WriteTimeout.
+	aiUpstreamTimeout = 50 * time.Second
+	aiWriteTimeout    = aiUpstreamTimeout + 15*time.Second
+)
 
 type aiService struct {
 	baseURL string
@@ -68,7 +77,7 @@ func newAIService(baseURL, apiKey, model string) *aiService {
 		baseURL: strings.TrimSpace(baseURL),
 		apiKey:  apiKey,
 		model:   strings.TrimSpace(model),
-		client:  &http.Client{Timeout: 50 * time.Second},
+		client:  &http.Client{Timeout: aiUpstreamTimeout},
 	}
 }
 
@@ -85,6 +94,9 @@ func (s *Server) aiRequest(response http.ResponseWriter, request *http.Request) 
 		writeError(response, http.StatusServiceUnavailable, "ai_not_configured", "AI service is not configured")
 		return
 	}
+	// Not every ResponseWriter supports deadlines (test recorders don't); the
+	// server-wide WriteTimeout still applies then.
+	_ = http.NewResponseController(response).SetWriteDeadline(time.Now().Add(aiWriteTimeout))
 
 	request.Body = http.MaxBytesReader(response, request.Body, maxAIContentBytes)
 	defer request.Body.Close()
@@ -107,6 +119,8 @@ func (s *Server) aiRequest(response http.ResponseWriter, request *http.Request) 
 	}
 	text, err := s.ai.complete(request, system, prompt)
 	if err != nil {
+		// Never log the prompt or the API key: mode and the upstream error only.
+		log.Printf("ai request failed mode=%q: %v", strings.TrimSpace(input.Mode), err)
 		writeError(response, http.StatusBadGateway, "ai_request_failed", "AI service is temporarily unavailable")
 		return
 	}
@@ -120,9 +134,7 @@ func buildAIPrompt(input aiInput) (string, string, error) {
 		if content == "" {
 			return "", "", errors.New("content is required")
 		}
-		if len(content) > 60_000 {
-			content = content[:60_000]
-		}
+		content = truncateUTF8(content, maxAISummaryBytes)
 		instruction := strings.TrimSpace(input.Prompt)
 		if instruction == "" {
 			instruction = "请用三段输出：一句话结论；3 个关键点；值得采取的一个行动。总计不超过 260 个汉字。"
@@ -138,7 +150,7 @@ func buildAIPrompt(input aiInput) (string, string, error) {
 		}
 		tasks, _ := json.Marshal(input.Tasks)
 		return "你是轻量任务规划助手。保持现实、少而明确，不制造冗余任务。必须只输出合法 JSON，不要代码块。",
-			fmt.Sprintf("用户目标：%s\n现有任务：%s\n今天日期：%s\n请返回 {\"summary\":\"一句简短建议\",\"suggestions\":[{\"title\":\"任务名\",\"dayOffset\":0}]}。dayOffset 为 0 到 14，最多 6 项；保留必要的原任务，可拆分过大的任务。", strings.TrimSpace(input.Goal), tasks, time.Now().Format("2006-01-02")), nil
+			fmt.Sprintf("用户目标：%s\n现有任务：%s\n今天日期：%s\n请返回 {\"summary\":\"一句简短建议\",\"suggestions\":[{\"title\":\"任务名\",\"dayOffset\":0}]}。dayOffset 为 0 到 14，最多 6 项；保留必要的原任务，可拆分过大的任务。", strings.TrimSpace(input.Goal), tasks, aiToday(input.Today)), nil
 	case "rss_translation":
 		content := strings.TrimSpace(input.Content)
 		var segments []string
@@ -196,6 +208,19 @@ func dailyBriefPrompt(tasks []aiTask, today string) string {
 		list = "（今天没有任务）"
 	}
 	return fmt.Sprintf("今天是 %s。今天的任务：\n%s\n\n用两句话、不超过 90 个汉字写今日简报：先说今天的整体情况（几件待办、有没有逾期），再建议先做哪一件以及原因。没有任务时给一句轻松的建议。", today, list)
+}
+
+// truncateUTF8 cuts s to at most maxBytes without splitting a multi-byte
+// character, so Chinese text never ends in an invalid byte sequence.
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 func aiToday(value string) string {
