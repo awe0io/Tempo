@@ -335,7 +335,27 @@ final class AppStore: ObservableObject {
     }
     let operation = Task { [weak self] in
       guard let self else { return false }
-      return await self.performSync()
+      var succeeded = await self.performSync()
+      var retriedClock = false
+      // A full batch or a server rollback leaves uploads waiting, and a
+      // clock-ahead rejection leaves corrected records to send. Finish here
+      // so a manual sync with automatic sync off still completes the job.
+      while !Task.isCancelled {
+        if self.clockCorrectedSinceLastSync, !retriedClock {
+          retriedClock = true
+          self.clockCorrectedSinceLastSync = false
+        } else if !(succeeded && self.needsAnotherSync) {
+          break
+        }
+        succeeded = await self.performSync()
+      }
+      if self.clockCorrectedSinceLastSync {
+        // Still rejected after correcting once: report it instead of
+        // showing "syncing" with nothing scheduled.
+        self.clockCorrectedSinceLastSync = false
+        self.syncPhase = .failed("本机时间与服务器相差过大，同步被拒绝")
+      }
+      return succeeded
     }
     activeSync = operation
     let succeeded = await operation.value
@@ -343,11 +363,35 @@ final class AppStore: ObservableObject {
     return succeeded
   }
 
+  /// Upper bound of tasks uploaded in one request. A device re-pairing with a
+  /// large history sends everything; batching keeps each request well under the
+  /// server's body and per-request limits, and the follow-up syncs send the rest.
+  private static let maxTasksPerSync = 500
+  private var lastBatchWasFull = false
+  private var serverRolledBack = false
+  private var clockCorrectedSinceLastSync = false
+  /// The running timer's anchors as this device last set them, with the
+  /// corrected time and monotonic uptime at that moment. A clock correction
+  /// uses it to tell whether those anchors were stamped on a wrong clock.
+  private struct LocalTimerAnchor {
+    var endsAt: Date?
+    var startedAt: Date?
+    var stampedAt: Date
+    var uptime: TimeInterval
+  }
+  private var localTimerAnchor: LocalTimerAnchor?
+  private var needsAnotherSync: Bool {
+    (lastBatchWasFull || serverRolledBack) && (!dirtyTaskIDs.isEmpty || pomodoroDirty)
+  }
+
   private func performSync() async -> Bool {
-    let sentTaskVersions = Dictionary(uniqueKeysWithValues: tasks.compactMap { task in
-      dirtyTaskIDs.contains(task.id) ? (task.id, task.updatedAt) : nil
-    })
+    let sentTaskVersions = Dictionary(uniqueKeysWithValues: tasks
+      .filter { dirtyTaskIDs.contains($0.id) }
+      .prefix(Self.maxTasksPerSync)
+      .map { ($0.id, $0.updatedAt) })
     let outgoingTasks = tasks.filter { sentTaskVersions[$0.id] != nil }
+    lastBatchWasFull = sentTaskVersions.count == Self.maxTasksPerSync
+    serverRolledBack = false
     let sentPomodoroVersion = pomodoroDirty ? pomodoro.updatedAt : nil
     let outgoingPomodoro = pomodoroDirty ? pomodoro : nil
 
@@ -380,7 +424,17 @@ final class AppStore: ObservableObject {
          localPomodoroBeforeMerge.updatedAt == sentPomodoroVersion {
         pomodoroDirty = false
       }
-      lastRevision = max(lastRevision, response.revision ?? 0)
+      if let revision = response.revision {
+        if revision < lastRevision {
+          // The server's history went backwards (restored from an older backup
+          // or reset). Anything this device knows that the server lost has to be
+          // uploaded again, so treat every local record as pending.
+          dirtyTaskIDs = Set(tasks.map(\.id))
+          pomodoroDirty = true
+          serverRolledBack = true
+        }
+        lastRevision = revision
+      }
       try persistAll()
       try persistSyncMetadata()
       displayedRemainingSeconds = pomodoro.remaining(at: estimatedNow)
@@ -391,10 +445,72 @@ final class AppStore: ObservableObject {
         scheduleSync(delay: .milliseconds(40))
       }
       return true
+    } catch SyncClientError.clockAhead(let serverTime) {
+      // Recalibrate against the server and pull this device's future-dated
+      // pending edits back to "now" so the next attempt is accepted.
+      serverOffset = serverTime.timeIntervalSinceNow
+      correctUnsentTimer(serverTime: serverTime)
+      restampFutureDirtyRecords()
+      clockCorrectedSinceLastSync = true
+      syncPhase = .syncing
+      scheduleSync(delay: .milliseconds(200))
+      return false
     } catch {
       syncPhase = .failed(error.localizedDescription)
       scheduleSync(delay: .seconds(8))
       return false
+    }
+  }
+
+  /// A timer started on a wrong clock has its anchors in that clock. Work out
+  /// how wrong the clock was when the anchors were set (server time now minus
+  /// the monotonic time since then) and move them by that much, so the phase
+  /// keeps its remaining or elapsed time. Anchors set on a then-correct clock
+  /// (the device clock jumped later), or taken from the server, stay as they are.
+  private func correctUnsentTimer(serverTime: Date) {
+    guard let anchor = localTimerAnchor,
+          pomodoroDirty,
+          pomodoro.status == .running,
+          pomodoro.endsAt == anchor.endsAt,
+          pomodoro.startedAt == anchor.startedAt
+    else { return }
+    let elapsed = ProcessInfo.processInfo.systemUptime - anchor.uptime
+    let serverTimeAtStamp = serverTime.addingTimeInterval(-elapsed)
+    let error = anchor.stampedAt.timeIntervalSince(serverTimeAtStamp)
+    // The Date header has one-second resolution, plus network latency.
+    guard abs(error) > 2 else { return }
+    pomodoro.endsAt = pomodoro.endsAt?.addingTimeInterval(-error)
+    pomodoro.startedAt = pomodoro.startedAt?.addingTimeInterval(-error)
+    localTimerAnchor = LocalTimerAnchor(
+      endsAt: pomodoro.endsAt,
+      startedAt: pomodoro.startedAt,
+      stampedAt: serverTimeAtStamp,
+      uptime: anchor.uptime
+    )
+    displayedRemainingSeconds = pomodoro.remaining(at: estimatedNow)
+    try? TempoFiles.save(pomodoro, name: "pomodoro.json")
+    refreshSystemSurfaces()
+  }
+
+  private func restampFutureDirtyRecords() {
+    let now = estimatedNow
+    var tasksChanged = false
+    for index in tasks.indices
+    where dirtyTaskIDs.contains(tasks[index].id) && tasks[index].updatedAt > now {
+      tasks[index].updatedAt = now
+      // A delete stamps deletedAt with the same fast clock, and the server
+      // rejects deletedAt later than updatedAt.
+      if let deletedAt = tasks[index].deletedAt, deletedAt > now {
+        tasks[index].deletedAt = now
+      }
+      tasksChanged = true
+    }
+    if pomodoroDirty && pomodoro.updatedAt > now {
+      pomodoro.updatedAt = now
+      try? TempoFiles.save(pomodoro, name: "pomodoro.json")
+    }
+    if tasksChanged {
+      try? TempoFiles.save(tasks, name: "tasks.json")
     }
   }
 
@@ -415,6 +531,14 @@ final class AppStore: ObservableObject {
 
   private func pomodoroChanged() {
     pomodoroDirty = true
+    if pomodoro.endsAt != localTimerAnchor?.endsAt || pomodoro.startedAt != localTimerAnchor?.startedAt {
+      localTimerAnchor = LocalTimerAnchor(
+        endsAt: pomodoro.endsAt,
+        startedAt: pomodoro.startedAt,
+        stampedAt: estimatedNow,
+        uptime: ProcessInfo.processInfo.systemUptime
+      )
+    }
     displayedRemainingSeconds = pomodoro.remaining(at: estimatedNow)
     try? TempoFiles.save(pomodoro, name: "pomodoro.json")
     try? persistSyncMetadata()
@@ -445,7 +569,11 @@ final class AppStore: ObservableObject {
         merged[remote.id] = remote
         continue
       }
-      if remote.updatedAt >= local.updatedAt {
+      // Same rule as the server: newer wins, and on an equal timestamp a
+      // tombstone beats a live copy so a delete is never undone.
+      if remote.updatedAt > local.updatedAt
+        || (remote.updatedAt == local.updatedAt
+          && !(local.deletedAt != nil && remote.deletedAt == nil)) {
         merged[remote.id] = remote
       }
     }
@@ -482,16 +610,15 @@ final class AppStore: ObservableObject {
         )
         guard !Task.isCancelled, generation == changeFeedGeneration else { return }
         failureCount = 0
-        let isNewRevision = change.revision > lastRevision
-        if change.changed && isNewRevision {
+        // Any revision other than ours means there is something to fetch: a
+        // newer one is a change from another device, an older one means the
+        // server was restored or reset and performSync re-uploads local data.
+        if change.revision != lastRevision {
           let succeeded = await syncNow()
           if !succeeded {
             failureCount = 1
             try? await Task.sleep(for: .seconds(1))
           }
-        } else if isNewRevision {
-          lastRevision = change.revision
-          try? persistSyncMetadata()
         }
       } catch is CancellationError {
         return

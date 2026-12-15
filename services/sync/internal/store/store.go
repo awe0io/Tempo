@@ -412,6 +412,10 @@ func (s *Store) MergeAll(incoming []Task, incomingPomodoro *Pomodoro, incomingRS
 
 // WaitForChange blocks without polling until the store revision advances or
 // the request context is cancelled. Each waiter shares one small signal channel.
+// A caller ahead of the store (restored from an older backup) still waits: an
+// older client re-polls at once on an answer it does not use, so answering
+// immediately would make it spin. The handler reports the lower revision
+// when the wait ends, and current clients resynchronize then.
 func (s *Store) WaitForChange(ctx context.Context, after uint64) uint64 {
 	s.mu.Lock()
 	if s.revision > after {

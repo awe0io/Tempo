@@ -24,18 +24,28 @@ enum SyncClientError: LocalizedError {
   case invalidConfiguration(String)
   case invalidResponse
   case server(Int, String)
+  /// The server rejected timestamps from this device's clock as too far in the
+  /// future. `serverTime` comes from the response's `Date` header so the caller
+  /// can recalibrate and re-stamp its pending changes.
+  case clockAhead(serverTime: Date)
 
   var errorDescription: String? {
     switch self {
     case .invalidConfiguration(let message): message
     case .invalidResponse: "服务器返回了无法识别的数据"
     case .server(let code, let message): "\(message)（HTTP \(code)）"
+    case .clockAhead: "本机时间比服务器快，正在校准后重试"
     }
   }
 }
 
 struct SyncClient {
+  /// How long `/v1/changes` may hold a request open before answering "no change".
+  /// The long-poll session must outlast it, or every idle wait ends in a timeout.
+  static let serverLongPollSeconds: TimeInterval = 25
+
   private let session: URLSession
+  private let longPollSession: URLSession
 
   init() {
     let configuration = URLSessionConfiguration.default
@@ -45,6 +55,14 @@ struct SyncClient {
     configuration.httpMaximumConnectionsPerHost = 2
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
     session = URLSession(configuration: configuration)
+
+    let longPoll = URLSessionConfiguration.default
+    longPoll.timeoutIntervalForRequest = Self.serverLongPollSeconds + 15
+    longPoll.timeoutIntervalForResource = Self.serverLongPollSeconds + 20
+    longPoll.waitsForConnectivity = false
+    longPoll.httpMaximumConnectionsPerHost = 1
+    longPoll.requestCachePolicy = .reloadIgnoringLocalCacheData
+    longPollSession = URLSession(configuration: longPoll)
   }
 
   func testConnection(settings: SyncSettings) async throws {
@@ -85,7 +103,9 @@ struct SyncClient {
       authenticated: true,
       queryItems: [URLQueryItem(name: "since", value: String(since))]
     )
-    let data = try await perform(request)
+    // One attempt only: the caller's change feed owns retry and backoff, and a
+    // long poll must not stack the short-request retries on top of it.
+    let data = try await performOnce(request, session: longPollSession)
     do {
       return try TempoCoding.decoder.decode(SyncChange.self, from: data)
     } catch {
@@ -126,32 +146,48 @@ struct SyncClient {
     return request
   }
 
+  private func performOnce(_ request: URLRequest, session: URLSession) async throws -> Data {
+    let (data, response) = try await session.data(for: request)
+    return try checked(data: data, response: response)
+  }
+
+  private func checked(data: Data, response: URLResponse) throws -> Data {
+    guard let response = response as? HTTPURLResponse else {
+      throw SyncClientError.invalidResponse
+    }
+    if 200..<300 ~= response.statusCode { return data }
+    if response.statusCode == 401 || response.statusCode == 403 {
+      throw SyncClientError.server(response.statusCode, "同步密钥无效或无权限")
+    }
+    if response.statusCode == 400,
+       Self.errorCode(in: data) == "future_updated_at",
+       let header = response.value(forHTTPHeaderField: "Date"),
+       let serverTime = Self.httpDate(header) {
+      throw SyncClientError.clockAhead(serverTime: serverTime)
+    }
+    let body = String(data: data, encoding: .utf8)?.prefix(160) ?? ""
+    let message = body.isEmpty ? "服务器请求失败" : String(body)
+    throw SyncClientError.server(response.statusCode, message)
+  }
+
   private func perform(_ request: URLRequest) async throws -> Data {
     var lastError: Error = SyncClientError.invalidResponse
     for attempt in 0..<3 {
       do {
         let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse else {
-          throw SyncClientError.invalidResponse
-        }
-        if 200..<300 ~= response.statusCode { return data }
-        if response.statusCode == 401 || response.statusCode == 403 {
-          throw SyncClientError.server(response.statusCode, "同步密钥无效或无权限")
-        }
-        let body = String(data: data, encoding: .utf8)?.prefix(160) ?? ""
-        let message = body.isEmpty ? "服务器请求失败" : String(body)
-        let serverError = SyncClientError.server(response.statusCode, message)
-        guard attempt < 2, response.statusCode == 429 || response.statusCode >= 500 else {
-          throw serverError
-        }
-        lastError = serverError
+        return try checked(data: data, response: response)
       } catch is CancellationError {
         throw CancellationError()
       } catch {
-        if let syncError = error as? SyncClientError,
-           case .server(let code, _) = syncError,
-           code < 500, code != 429 {
-          throw error
+        if let syncError = error as? SyncClientError {
+          switch syncError {
+          case .server(let code, _) where code < 500 && code != 429:
+            throw error
+          case .clockAhead, .invalidConfiguration:
+            throw error
+          default:
+            break
+          }
         }
         guard attempt < 2 else { throw error }
         lastError = error
@@ -159,6 +195,26 @@ struct SyncClient {
       try await Task.sleep(for: .milliseconds(attempt == 0 ? 250 : 700))
     }
     throw lastError
+  }
+
+  private static func errorCode(in data: Data) -> String? {
+    struct Envelope: Decodable {
+      struct Detail: Decodable { let code: String }
+      let error: Detail
+    }
+    return (try? JSONDecoder().decode(Envelope.self, from: data))?.error.code
+  }
+
+  private static let httpDateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(identifier: "GMT")
+    formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+    return formatter
+  }()
+
+  static func httpDate(_ value: String) -> Date? {
+    httpDateFormatter.date(from: value)
   }
 
   private func requireConfigured(_ settings: SyncSettings) throws {
