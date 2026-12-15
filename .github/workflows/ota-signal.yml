@@ -123,7 +123,8 @@ jobs:
           os.chmod(sync_env, 0o600)
           PY
           )"
-          ssh "${ssh_opts[@]}" "$target" "printf '%s' '$prepare_script' | base64 --decode > /tmp/prepare-tempo-services.py && sudo -n python3 /tmp/prepare-tempo-services.py"
+          # Fed on stdin: no root-run script is left in the shared /tmp.
+          ssh "${ssh_opts[@]}" "$target" "printf '%s' '$prepare_script' | base64 --decode | sudo -n python3 -"
 
       - name: Deploy sync service and remove obsolete OTA signal
         env:
@@ -189,14 +190,14 @@ jobs:
           backup = path.with_suffix(path.suffix + '.tempo-backup')
           shutil.copy2(path, backup)
           path.write_text(text, encoding='utf-8')
-          Path('/tmp/tempo-vhost-path').write_text(str(path), encoding='utf-8')
+          print(path)
           PY
           )"
-          ssh "${ssh_opts[@]}" "$target" "printf '%s' '$proxy_script' | base64 --decode > /tmp/install-tempo-proxy.py && sudo -n python3 /tmp/install-tempo-proxy.py"
-          ssh "${ssh_opts[@]}" "$target" '
+          vhost="$(ssh "${ssh_opts[@]}" "$target" "printf '%s' '$proxy_script' | base64 --decode | sudo -n python3 -" | tail -n 1)"
+          test -n "$vhost"
+          ssh "${ssh_opts[@]}" "$target" "vhost=$(printf '%q' "$vhost")"'
             set -euo pipefail
             container="$(docker ps --format "{{.Names}} {{.Image}}" | awk "tolower(\$0) ~ /openresty/ {print \$1; exit}")"
-            vhost="$(cat /tmp/tempo-vhost-path)"
             if ! docker exec "$container" openresty -t; then
               sudo -n cp "$vhost.tempo-backup" "$vhost"
               docker exec "$container" openresty -t
@@ -219,13 +220,30 @@ jobs:
           from pathlib import Path
 
           database = Path('/opt/1panel/db/agent.db')
+          compose_path = '/opt/1panel/docker/compose/tempo-services/docker-compose.yml'
+          domain = 'todo.darker.one'
+          site_dir = '/opt/1panel/www/sites/todo.darker.one/docs-live/current'
+
+          # Registration is a one-time setup. Check read-only first and leave
+          # 1Panel's live database alone when everything is already in place.
+          reader = sqlite3.connect(f'file:{database}?mode=ro', uri=True)
+          try:
+              compose_ok = reader.execute('select 1 from composes where name=? and path=?', ('tempo-services', compose_path)).fetchone()
+              stale = reader.execute("select 1 from composes where name in ('qingxu','tempo-ota-signal')").fetchone()
+              site = reader.execute('select id,site_dir from websites where primary_domain=?', (domain,)).fetchone()
+              domain_ok = site and reader.execute('select 1 from website_domains where website_id=? and domain=? and port=?', (site[0], domain, 443)).fetchone()
+          finally:
+              reader.close()
+          if compose_ok and not stale and site and site[1] == site_dir and domain_ok:
+              print('1Panel registration already in place; nothing to change')
+              raise SystemExit(0)
+
           backup_dir = Path('/opt/1panel/backup/tempo-services-registration')
           backup_dir.mkdir(parents=True, exist_ok=True)
           shutil.copy2(database, backup_dir / 'agent.db.before-registration')
           now = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S.%f%z')
           connection = sqlite3.connect(database)
           with connection:
-              compose_path = '/opt/1panel/docker/compose/tempo-services/docker-compose.yml'
               row = connection.execute('select id from composes where name=?', ('tempo-services',)).fetchone()
               if row:
                   connection.execute('update composes set updated_at=?,path=?,is_pinned=1 where id=?', (now, compose_path, row[0]))
@@ -233,7 +251,6 @@ jobs:
                   connection.execute('insert into composes(created_at,updated_at,name,path,is_pinned) values(?,?,?,?,1)', (now, now, 'tempo-services', compose_path))
               connection.execute("delete from composes where name in ('qingxu','tempo-ota-signal')")
 
-              domain = 'todo.darker.one'
               website = connection.execute('select id from websites where primary_domain=?', (domain,)).fetchone()
               if website:
                   website_id = website[0]
@@ -258,7 +275,7 @@ jobs:
           connection.close()
           PY
           )"
-          ssh "${ssh_opts[@]}" "$target" "printf '%s' '$register_script' | base64 --decode > /tmp/register-tempo-1panel.py && sudo -n python3 /tmp/register-tempo-1panel.py"
+          ssh "${ssh_opts[@]}" "$target" "printf '%s' '$register_script' | base64 --decode | sudo -n python3 -"
 
       - name: Verify production services
         run: |
