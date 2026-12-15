@@ -336,10 +336,24 @@ final class AppStore: ObservableObject {
     let operation = Task { [weak self] in
       guard let self else { return false }
       var succeeded = await self.performSync()
-      // A full batch or a server rollback leaves uploads waiting. Send them
-      // here so a manual sync with automatic sync off still finishes the job.
-      while succeeded, self.needsAnotherSync, !Task.isCancelled {
+      var retriedClock = false
+      // A full batch or a server rollback leaves uploads waiting, and a
+      // clock-ahead rejection leaves corrected records to send. Finish here
+      // so a manual sync with automatic sync off still completes the job.
+      while !Task.isCancelled {
+        if self.clockCorrectedSinceLastSync, !retriedClock {
+          retriedClock = true
+          self.clockCorrectedSinceLastSync = false
+        } else if !(succeeded && self.needsAnotherSync) {
+          break
+        }
         succeeded = await self.performSync()
+      }
+      if self.clockCorrectedSinceLastSync {
+        // Still rejected after correcting once: report it instead of
+        // showing "syncing" with nothing scheduled.
+        self.clockCorrectedSinceLastSync = false
+        self.syncPhase = .failed("本机时间与服务器相差过大，同步被拒绝")
       }
       return succeeded
     }
@@ -355,6 +369,17 @@ final class AppStore: ObservableObject {
   private static let maxTasksPerSync = 500
   private var lastBatchWasFull = false
   private var serverRolledBack = false
+  private var clockCorrectedSinceLastSync = false
+  /// The running timer's anchors as this device last set them, with the
+  /// corrected time and monotonic uptime at that moment. A clock correction
+  /// uses it to tell whether those anchors were stamped on a wrong clock.
+  private struct LocalTimerAnchor {
+    var endsAt: Date?
+    var startedAt: Date?
+    var stampedAt: Date
+    var uptime: TimeInterval
+  }
+  private var localTimerAnchor: LocalTimerAnchor?
   private var needsAnotherSync: Bool {
     (lastBatchWasFull || serverRolledBack) && (!dirtyTaskIDs.isEmpty || pomodoroDirty)
   }
@@ -423,10 +448,10 @@ final class AppStore: ObservableObject {
     } catch SyncClientError.clockAhead(let serverTime) {
       // Recalibrate against the server and pull this device's future-dated
       // pending edits back to "now" so the next attempt is accepted.
-      let correction = serverTime.timeIntervalSinceNow - serverOffset
-      serverOffset += correction
-      shiftUnsentTimer(by: correction)
+      serverOffset = serverTime.timeIntervalSinceNow
+      correctUnsentTimer(serverTime: serverTime)
       restampFutureDirtyRecords()
+      clockCorrectedSinceLastSync = true
       syncPhase = .syncing
       scheduleSync(delay: .milliseconds(200))
       return false
@@ -437,13 +462,31 @@ final class AppStore: ObservableObject {
     }
   }
 
-  /// A timer started on the uncorrected clock has its anchors in that clock.
-  /// Move them with the correction so the running phase keeps its remaining
-  /// (or elapsed) time instead of growing by the clock error.
-  private func shiftUnsentTimer(by correction: TimeInterval) {
-    guard pomodoroDirty, pomodoro.status == .running, correction != 0 else { return }
-    pomodoro.endsAt = pomodoro.endsAt?.addingTimeInterval(correction)
-    pomodoro.startedAt = pomodoro.startedAt?.addingTimeInterval(correction)
+  /// A timer started on a wrong clock has its anchors in that clock. Work out
+  /// how wrong the clock was when the anchors were set (server time now minus
+  /// the monotonic time since then) and move them by that much, so the phase
+  /// keeps its remaining or elapsed time. Anchors set on a then-correct clock
+  /// (the device clock jumped later), or taken from the server, stay as they are.
+  private func correctUnsentTimer(serverTime: Date) {
+    guard let anchor = localTimerAnchor,
+          pomodoroDirty,
+          pomodoro.status == .running,
+          pomodoro.endsAt == anchor.endsAt,
+          pomodoro.startedAt == anchor.startedAt
+    else { return }
+    let elapsed = ProcessInfo.processInfo.systemUptime - anchor.uptime
+    let serverTimeAtStamp = serverTime.addingTimeInterval(-elapsed)
+    let error = anchor.stampedAt.timeIntervalSince(serverTimeAtStamp)
+    // The Date header has one-second resolution, plus network latency.
+    guard abs(error) > 2 else { return }
+    pomodoro.endsAt = pomodoro.endsAt?.addingTimeInterval(-error)
+    pomodoro.startedAt = pomodoro.startedAt?.addingTimeInterval(-error)
+    localTimerAnchor = LocalTimerAnchor(
+      endsAt: pomodoro.endsAt,
+      startedAt: pomodoro.startedAt,
+      stampedAt: serverTimeAtStamp,
+      uptime: anchor.uptime
+    )
     displayedRemainingSeconds = pomodoro.remaining(at: estimatedNow)
     try? TempoFiles.save(pomodoro, name: "pomodoro.json")
     refreshSystemSurfaces()
@@ -488,6 +531,14 @@ final class AppStore: ObservableObject {
 
   private func pomodoroChanged() {
     pomodoroDirty = true
+    if pomodoro.endsAt != localTimerAnchor?.endsAt || pomodoro.startedAt != localTimerAnchor?.startedAt {
+      localTimerAnchor = LocalTimerAnchor(
+        endsAt: pomodoro.endsAt,
+        startedAt: pomodoro.startedAt,
+        stampedAt: estimatedNow,
+        uptime: ProcessInfo.processInfo.systemUptime
+      )
+    }
     displayedRemainingSeconds = pomodoro.remaining(at: estimatedNow)
     try? TempoFiles.save(pomodoro, name: "pomodoro.json")
     try? persistSyncMetadata()
