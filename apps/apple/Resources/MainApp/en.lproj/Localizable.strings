@@ -95,3 +95,9 @@
 "展开日历" = "Show Calendar";
 "收起日历" = "Hide Calendar";
 "有任务" = "Has Tasks";
+
+/* Pomodoro phase-end notification */
+"专注结束" = "Focus complete";
+"休息一下吧。" = "Time for a break.";
+"休息结束" = "Break is over";
+"准备开始下一个番茄。" = "Ready for the next focus.";

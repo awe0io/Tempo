@@ -2,6 +2,7 @@ import * as Brownfield from 'expo-brownfield';
 import { Platform } from 'react-native';
 
 import { t } from '../i18n';
+import { DEFAULT_TIMEOUT_MS, defaultTimeoutFor } from './timeouts';
 import type { TempoCommand, TempoSnapshot } from '../types';
 
 type NativeMessage = {
@@ -12,6 +13,7 @@ type NativeMessage = {
   error?: string;
   snapshot?: TempoSnapshot;
   command?: TempoCommand;
+  displayedRemainingSeconds?: number;
 };
 
 type PendingRequest = {
@@ -23,6 +25,7 @@ type PendingRequest = {
 const pendingRequests = new Map<string, PendingRequest>();
 const snapshotListeners = new Set<(snapshot: TempoSnapshot) => void>();
 const commandListeners = new Set<(command: TempoCommand) => void>();
+const tickListeners = new Set<(remainingSeconds: number) => void>();
 let nextRequestSequence = 0;
 
 Brownfield.addMessageListener((message: NativeMessage) => {
@@ -44,13 +47,19 @@ Brownfield.addMessageListener((message: NativeMessage) => {
     return;
   }
 
+  // The running timer's countdown, sent alone each second instead of a full
+  // snapshot (the shell only does this after "snapshot.tick" in tempo.ready).
+  if (message.type === 'tempo.tick' && typeof message.displayedRemainingSeconds === 'number') {
+    const seconds = message.displayedRemainingSeconds;
+    tickListeners.forEach((listener) => listener(seconds));
+    return;
+  }
+
   if (message.type === 'tempo.command' && message.command) {
     commandListeners.forEach((listener) => listener(message.command!));
   }
 });
 
-// Most actions answer at once; model calls pass a longer limit of their own.
-const DEFAULT_TIMEOUT_MS = 15_000;
 
 function request<T>(message: Record<string, unknown>, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
   const requestId = `tempo-${Date.now()}-${nextRequestSequence++}`;
@@ -73,7 +82,7 @@ export const tempoNative = {
 
   notifyReady() {
     // What this bundle can hand to the shell; an older shell ignores it.
-    Brownfield.sendMessage({ type: 'tempo.ready', features: ['today.nativeCalendar'] });
+    Brownfield.sendMessage({ type: 'tempo.ready', features: ['today.nativeCalendar', 'snapshot.tick'] });
   },
 
   setNavigationDepth(depth: number) {
@@ -93,12 +102,17 @@ export const tempoNative = {
   },
 
   perform(action: string, payload: Record<string, unknown> = {}, options: { timeoutMs?: number } = {}) {
-    return request<unknown>({ type: 'tempo.perform', action, payload }, options.timeoutMs);
+    return request<unknown>({ type: 'tempo.perform', action, payload }, options.timeoutMs ?? defaultTimeoutFor(action));
   },
 
   subscribe(listener: (snapshot: TempoSnapshot) => void) {
     snapshotListeners.add(listener);
     return () => snapshotListeners.delete(listener);
+  },
+
+  subscribeTicks(listener: (remainingSeconds: number) => void) {
+    tickListeners.add(listener);
+    return () => tickListeners.delete(listener);
   },
 
   subscribeCommands(listener: (command: TempoCommand) => void) {

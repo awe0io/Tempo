@@ -42,7 +42,20 @@ final class AppStore: ObservableObject {
   @Published var syncSettings = SyncSettings()
   @Published var aiSettings = AISettings()
   @Published private(set) var syncPhase: SyncPhase = .localOnly
-  @Published private(set) var displayedRemainingSeconds = 25 * 60
+  /// Not @Published: it changes every second while a timer runs, and a
+  /// published change would re-encode the whole runtime snapshot each time.
+  /// Observers use `remainingSecondsPublisher` instead.
+  private(set) var displayedRemainingSeconds = 25 * 60 {
+    didSet {
+      if displayedRemainingSeconds != oldValue {
+        remainingSecondsSubject.send(displayedRemainingSeconds)
+      }
+    }
+  }
+  private let remainingSecondsSubject = PassthroughSubject<Int, Never>()
+  var remainingSecondsPublisher: AnyPublisher<Int, Never> {
+    remainingSecondsSubject.eraseToAnyPublisher()
+  }
 
   private let client = SyncClient()
   private var clockTask: Task<Void, Never>?
@@ -516,6 +529,7 @@ final class AppStore: ObservableObject {
   }
 
   private func tick() {
+    // Only a changed value is published (see displayedRemainingSeconds).
     displayedRemainingSeconds = pomodoro.remaining(at: estimatedNow)
     if pomodoro.timerDirection == .countdown,
        pomodoro.status == .running,
@@ -533,10 +547,16 @@ final class AppStore: ObservableObject {
   }
 
   private func advancePomodoro() {
-    if pomodoro.mode == .focus {
+    let now = estimatedNow
+    // The phase ended when it was due, not when the app next woke up: a
+    // focus finished at 23:55 belongs to that day even if the app is opened
+    // the next morning, and the next phase starts from that moment.
+    let phaseEnd = min(pomodoro.endsAt ?? now, now)
+    let finishedFocus = pomodoro.mode == .focus
+    if finishedFocus {
       recordFocusSession(
         durationSeconds: pomodoro.duration(for: .focus),
-        endedAt: estimatedNow,
+        endedAt: phaseEnd,
         completed: true
       )
       pomodoro.completedFocusSessions += 1
@@ -546,12 +566,22 @@ final class AppStore: ObservableObject {
     } else {
       pomodoro.mode = .focus
     }
-    pomodoro.status = .running
     pomodoro.startedAt = nil
     pomodoro.remainingSeconds = pomodoro.duration(for: pomodoro.mode)
-    pomodoro.endsAt = estimatedNow.addingTimeInterval(TimeInterval(pomodoro.remainingSeconds))
+    let nextEnd = phaseEnd.addingTimeInterval(TimeInterval(pomodoro.remainingSeconds))
+    if nextEnd > now {
+      pomodoro.status = .running
+      pomodoro.endsAt = nextEnd
+    } else {
+      // The next phase would already be over too. Don't run (or record) a
+      // phase nobody was there for: wait, ready for the next focus.
+      pomodoro.mode = .focus
+      pomodoro.status = .idle
+      pomodoro.endsAt = nil
+      pomodoro.remainingSeconds = pomodoro.duration(for: .focus)
+    }
     pomodoro.phaseID = UUID().uuidString
-    pomodoro.updatedAt = estimatedNow
+    pomodoro.updatedAt = now
     pomodoroChanged()
   }
 
@@ -591,5 +621,6 @@ final class AppStore: ObservableObject {
       nextTodayTaskTitle: todayTasks.first?.title,
       todayTaskTitles: todayTasks.prefix(3).map(\.title)
     )
+    PomodoroNotifications.update(pomodoro)
   }
 }
