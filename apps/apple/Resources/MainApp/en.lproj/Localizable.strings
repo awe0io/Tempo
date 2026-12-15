@@ -45,6 +45,8 @@
 "界面运行时没有连接" = "The interface runtime is not connected";
 "已保留原生导航，可重新加载当前页面。" = "Native navigation is still available. Reload this page to try again.";
 "重新加载" = "Reload";
+"改用内置界面" = "Use Built-in Pages";
+"完全退出 Tempo 再打开，就会改用安装包自带的界面。" = "Quit Tempo completely and open it again to use the pages built into this install.";
 "正在载入" = "Loading";
 "搜索收集箱" = "Search Inbox";
 "搜索这一天" = "Search This Day";
