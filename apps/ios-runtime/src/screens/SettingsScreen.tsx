@@ -13,6 +13,7 @@ import { FeatureHeader } from '../components/FeatureHeader';
 import { NativeMenuPicker, NativeSymbol } from '../components/NativeControls';
 import { GroupedNavigationRow as SettingRow, tileTextInset } from '../components/GroupedNavigationRow';
 import { Button, Divider, Row, Screen, Section, ToggleRow, useChromeTopInset } from '../components/Primitives';
+import { bottomChromeHeight, TAB_BAR_HEIGHT } from '../bottomChrome';
 import { t, type TranslationKey } from '../i18n';
 import { tempoNative } from '../native/TempoNative';
 import { normalizeModuleOrder } from '../navigation';
@@ -76,7 +77,7 @@ export function SettingsScreen({ theme, snapshot, perform }: { theme: TempoTheme
 
 function SettingsHome({ theme, snapshot, perform, openPage }: { theme: TempoTheme; snapshot: TempoSnapshot; perform: <T>(action: string, payload?: Record<string, unknown>) => Promise<T>; openPage: (page: Page) => void }) {
   return <Screen theme={theme} backgroundColor={theme.background}>
-    <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView style={styles.scroll} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, { paddingBottom: 92 + bottomChromeHeight(snapshot) - TAB_BAR_HEIGHT }]}>
       <Section theme={theme}>
         <SettingRow theme={theme} icon="arrow.triangle.2.circlepath" tile="green" title={t('settings.sync')} onPress={() => openPage('sync')} /><Divider theme={theme} inset={tileTextInset} />
         <SettingRow theme={theme} icon="sparkles" tile="indigo" title={t('settings.ai')} onPress={() => openPage('ai')} right={<RowValue theme={theme} text={snapshot.ai?.configured ? t('settings.aiReady') : t('settings.aiNotConfigured')} />} /><Divider theme={theme} inset={tileTextInset} />

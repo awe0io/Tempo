@@ -629,6 +629,8 @@ struct TempoTimerAccessoryView: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel(pomodoro.mode.title + (running ? "" : "，" + TempoL10n.string("已暂停")))
+      // The label replaces the button's own text, so the time goes here.
+      .accessibilityValue(Self.clockText(pomodoro.remaining(at: store.estimatedNow)))
       .accessibilityHint(TempoL10n.string("打开番茄钟"))
 
       Button {
