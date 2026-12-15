@@ -10,8 +10,6 @@
 "查看当前番茄钟，并快速回到专注页面。" = "Check the active timer and return to Focus.";
 "今日总览" = "Today Overview";
 "在一个简洁组件中查看任务与实时专注状态。" = "See today's tasks and live focus status at a glance.";
-"天气与一言" = "Weather & Quote";
-"安静地查看天气与每日一句。" = "See the weather and daily quote at a glance.";
 "专注热力图" = "Focus Heatmap";
 
 /* Widget content */
@@ -20,8 +18,6 @@
 "还有 %d 项待办" = "%d tasks remaining";
 "今日 %d 项待办" = "%d tasks today";
 "给自己留一点轻松" = "Take a little time for yourself";
-"把今天真正重要的事做好。" = "Do what truly matters today.";
-"天气待刷新" = "Weather Not Updated";
 "实时计时中" = "Timer Running";
 "已暂停" = "Paused";
 "准备开始" = "Ready";

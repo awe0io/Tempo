@@ -75,18 +75,6 @@ struct OpenTempoWidgetIntent: AppIntent {
   }
 }
 
-private struct WidgetWeather: Decodable {
-  let cityName: String
-  let temperature: String
-  let text: String
-  let humidity: String
-}
-
-private struct WidgetQuote: Decodable {
-  let text: String
-  let source: String
-}
-
 private struct TempoEntry: TimelineEntry {
   var date: Date
   let todayTaskCount: Int
@@ -102,8 +90,6 @@ private struct TempoEntry: TimelineEntry {
   let todayCompleted: Int
   let dailyGoal: Int
   let focusHeatmap: [Int]
-  let weather: WidgetWeather?
-  let quote: WidgetQuote?
   let snapshotUpdatedAt: Date?
 
   var timer: TimerSnapshot {
@@ -255,8 +241,6 @@ private struct TempoProvider: TimelineProvider {
       todayCompleted: 2,
       dailyGoal: 4,
       focusHeatmap: Array(repeating: 0, count: 126),
-      weather: WidgetWeather(cityName: "上海", temperature: "23", text: "晴", humidity: "52"),
-      quote: WidgetQuote(text: "把今天真正重要的事做好。", source: "Tempo"),
       snapshotUpdatedAt: .now
     )
   }
@@ -283,8 +267,6 @@ private struct TempoProvider: TimelineProvider {
 
   private func entry() -> TempoEntry {
     let defaults = UserDefaults(suiteName: tempoAppGroup)
-    let weather = decode(WidgetWeather.self, data: defaults?.data(forKey: "qingxu.ambient.weather-cache.v1"))
-    let quote = decode(WidgetQuote.self, data: defaults?.data(forKey: "qingxu.ambient.quote-cache.v1"))
     return TempoEntry(
       date: .now,
       todayTaskCount: defaults?.integer(forKey: "todayTaskCount") ?? 0,
@@ -300,15 +282,8 @@ private struct TempoProvider: TimelineProvider {
       todayCompleted: defaults?.integer(forKey: "pomodoroTodayCompleted") ?? 0,
       dailyGoal: max(1, defaults?.integer(forKey: "pomodoroDailyGoal") ?? 4),
       focusHeatmap: defaults?.array(forKey: "focusHeatmapLevels") as? [Int] ?? [],
-      weather: weather,
-      quote: quote,
       snapshotUpdatedAt: defaults?.object(forKey: "widgetSnapshotUpdatedAt") as? Date
     )
-  }
-
-  private func decode<T: Decodable>(_ type: T.Type, data: Data?) -> T? {
-    guard let data else { return nil }
-    return try? JSONDecoder().decode(type, from: data)
   }
 }
 
@@ -559,47 +534,6 @@ private struct OverviewWidgetView: View {
             .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-      }
-    }
-    .widgetURL(URL(string: "qingxu://today"))
-  }
-}
-
-private struct AmbientWidgetView: View {
-  let entry: TempoEntry
-  @Environment(\.widgetFamily) private var family
-
-  var body: some View {
-    TempoWidgetSurface {
-      VStack(alignment: .leading, spacing: 9) {
-        HStack(alignment: .firstTextBaseline) {
-          if let weather = entry.weather {
-            Text("\(weather.temperature)°")
-              .font(.system(size: family == .systemMedium ? 34 : 30, weight: .medium, design: .rounded))
-              .monospacedDigit()
-            VStack(alignment: .leading, spacing: 1) {
-              Text(weather.text).font(.caption.weight(.semibold))
-              Text(weather.cityName).font(.caption2).foregroundStyle(.secondary)
-            }
-          } else {
-            Label("天气待刷新", systemImage: "cloud.sun")
-              .font(.caption.weight(.semibold))
-          }
-          Spacer()
-          Image(systemName: "quote.opening")
-            .font(.caption)
-            .foregroundStyle(TempoWidgetPalette.accent)
-        }
-        Spacer(minLength: 0)
-        Text(entry.quote?.text ?? tempoLocalized("把今天真正重要的事做好。"))
-          .font(family == .systemMedium ? .subheadline.weight(.medium) : .caption.weight(.medium))
-          .lineLimit(family == .systemMedium ? 2 : 3)
-        if let source = entry.quote?.source, !source.isEmpty {
-          Text("— \(source)")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        }
       }
     }
     .widgetURL(URL(string: "qingxu://today"))
@@ -932,20 +866,6 @@ struct TempoOverviewWidget: Widget {
   }
 }
 
-struct TempoAmbientWidget: Widget {
-  let kind = "QingxuAmbientWidget"
-
-  var body: some WidgetConfiguration {
-    StaticConfiguration(kind: kind, provider: TempoProvider()) { entry in
-      AmbientWidgetView(entry: entry)
-        .tempoWidgetBackground(TempoWidgetPalette.background)
-    }
-    .configurationDisplayName("天气与一言")
-    .description("安静地查看天气与每日一句。")
-    .supportedFamilies([.systemSmall, .systemMedium])
-  }
-}
-
 struct TempoHeatmapWidget: Widget {
   let kind = "QingxuHeatmapWidget"
 
@@ -967,7 +887,6 @@ struct TempoWidgetBundle: WidgetBundle {
     TempoTodayWidget()
     TempoFocusWidget()
     TempoOverviewWidget()
-    TempoAmbientWidget()
     TempoHeatmapWidget()
     TempoLiveActivity()
   }

@@ -104,10 +104,6 @@ export type TempoSnapshot = {
     unreadCount: number;
     phase: string;
   };
-  ambient?: {
-    quote?: { text: string; source: string; updatedAt: string };
-    weather?: { cityName: string; temperature: string; text: string; icon: string };
-  };
   preferences?: {
     appearance: 'system' | 'light' | 'dark';
     haptics: boolean;

@@ -121,7 +121,7 @@ struct TempoRuntimeScreen: View {
 private let chromeButtonSize: CGFloat = 44
 
 private struct TempoRuntimeChrome: View {
-  @StateObject private var ambientStore = TodayAmbientStore()
+  @EnvironmentObject private var store: AppStore
   @State private var searchExpanded = false
   @State private var searchText = ""
   @State private var retainedTool: AppTab?
@@ -180,10 +180,8 @@ private struct TempoRuntimeChrome: View {
           .tempoFloatingSurface()
           .accessibilityLabel(TempoL10n.string("返回工具"))
         }
-        if searchExpanded || route == .inbox || route == .rss {
+        if searchExpanded || route == .inbox || route == .today || route == .rss {
           searchControl
-        } else if route == .today {
-          weatherButton
         }
 
         Spacer()
@@ -191,8 +189,16 @@ private struct TempoRuntimeChrome: View {
         if route == .pomodoro {
           optionsMenu
         } else if route != .settings && route != .tools {
-          optionsMenu
-            .allowsHitTesting(!searchExpanded)
+          // Adding is the page's main action, so it gets its own button
+          // instead of hiding in the menu.
+          HStack(spacing: 10) {
+            if let add = addCommand {
+              chromeButton("plus", command: add)
+            }
+            optionsMenu
+          }
+          .allowsHitTesting(!searchExpanded)
+          .opacity(searchExpanded ? 0 : 1)
         }
       }
       .padding(.horizontal, 16)
@@ -266,44 +272,14 @@ private struct TempoRuntimeChrome: View {
     }
     .onChange(of: calendarDate) { _, _ in sendCalendar() }
     .onChange(of: calendarExpanded) { _, _ in sendCalendar() }
-    .task(id: route) {
-      guard route == .today else { return }
-      await ambientStore.load()
-    }
   }
 
-  private var weatherButton: some View {
-    Button {
-      Task { await ambientStore.load(force: true) }
-      TempoFeedback.impact()
-    } label: {
-      Group {
-        if ambientStore.isLoading {
-          ProgressView()
-            .controlSize(.small)
-        } else {
-          Image(systemName: runtimeWeatherSymbol(
-            ambientStore.weather?.icon ?? "",
-            text: ambientStore.weather?.text ?? ""
-          ))
-          .font(.system(size: 17, weight: .semibold))
-        }
-      }
-      .foregroundStyle(TempoPalette.ink)
-      .frame(width: chromeButtonSize, height: chromeButtonSize)
-      .contentShape(Circle())
+  private var addCommand: String? {
+    switch route {
+    case .inbox, .today: "newTask"
+    case .rss: "addFeed"
+    default: nil
     }
-    .buttonStyle(.plain)
-    .tempoFloatingSurface()
-    .accessibilityLabel(weatherAccessibilityLabel)
-    .accessibilityHint(TempoL10n.string("轻点刷新天气"))
-  }
-
-  private var weatherAccessibilityLabel: String {
-    guard let weather = ambientStore.weather else {
-      return TempoL10n.string(ambientStore.isLoading ? "正在获取天气" : "天气")
-    }
-    return "\(weather.cityName)，\(weather.text)，\(weather.temperature)°"
   }
 
   private var searchControl: some View {
@@ -405,14 +381,15 @@ private struct TempoRuntimeChrome: View {
     Menu {
       switch route {
       case .inbox:
-        commandButton("记到收集箱", symbol: "square.and.pencil", command: "newTask")
-        Divider()
         commandButton("显示已完成", symbol: "checkmark.circle", command: "showCompleted")
         commandButton("隐藏已完成", symbol: "circle", command: "hideCompleted")
       case .today:
-        commandButton("AI 助手", symbol: "sparkles", command: "aiAssistant")
-        Divider()
-        commandButton("安排任务", symbol: "calendar.badge.plus", command: "newTask")
+        // Hidden until AI is set up: an entry that only says "not configured"
+        // is a dead end.
+        if store.aiSettings.isConfigured(syncSettings: store.syncSettings) {
+          commandButton("AI 助手", symbol: "sparkles", command: "aiAssistant")
+          Divider()
+        }
         commandButton("回到今天", symbol: "calendar", command: "returnToday")
         Divider()
         commandButton("显示已完成", symbol: "checkmark.circle", command: "showCompleted")
@@ -421,7 +398,6 @@ private struct TempoRuntimeChrome: View {
         commandButton("专注统计", symbol: "chart.xyaxis.line", command: "statistics")
         commandButton("计时设置", symbol: "slider.horizontal.3", command: "timerSettings")
       case .rss:
-        commandButton("添加订阅", symbol: "plus.circle", command: "addFeed")
         commandButton("刷新全部", symbol: "arrow.clockwise", command: "refreshFeeds")
         Divider()
         commandButton("全部标为已读", symbol: "checkmark.circle", command: "markAllRead")
@@ -478,20 +454,11 @@ private struct TempoRuntimeChrome: View {
     case "search": "搜索"
     case "statistics": "专注统计"
     case "timerSettings": "计时设置"
+    case "newTask": "新建任务"
+    case "addFeed": "添加订阅"
     default: "更多"
     }
   }
-}
-
-private func runtimeWeatherSymbol(_ icon: String, text: String) -> String {
-  if text.contains("雷") { return "cloud.bolt.rain.fill" }
-  if text.contains("雨") { return "cloud.rain.fill" }
-  if text.contains("雪") { return "cloud.snow.fill" }
-  if text.contains("雾") || text.contains("霾") { return "cloud.fog.fill" }
-  if text.contains("阴") { return "cloud.fill" }
-  if text.contains("云") { return "cloud.sun.fill" }
-  if ["150", "151", "152", "153"].contains(icon) { return "moon.stars.fill" }
-  return "sun.max.fill"
 }
 
 private extension AppTab {

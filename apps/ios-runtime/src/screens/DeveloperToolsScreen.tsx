@@ -107,7 +107,7 @@ function snapProgress(progress: number) {
 function otaState(update: ReturnType<typeof Updates.useUpdates>, foregroundOTA: ForegroundOTAState) {
   if (!Updates.isEnabled) return { progress: 0, title: t('dev.otaUnavailable'), detail: t('dev.otaUnavailableDetail'), error: true, tone: 'danger' as StatusTone };
   if (foregroundOTA.stage === 'error') return { progress: foregroundOTA.progress, title: t('dev.downloadFailed'), detail: foregroundOTA.error ?? t('error.operationFailed'), error: true, tone: 'danger' as StatusTone };
-  if (foregroundOTA.stage === 'pending' || update.isUpdatePending) return { progress: .95, title: t('dev.readyToRestart'), detail: t('dev.readyToRestartDetail'), error: false, tone: 'warning' as StatusTone };
+  if (foregroundOTA.stage === 'pending' || update.isUpdatePending) return { progress: .95, title: t('dev.readyToRestart'), detail: t('dev.readyToRestartDetail'), error: false, tone: 'accent' as StatusTone };
   if (foregroundOTA.stage === 'downloading' || update.isDownloading) {
     const progress = foregroundOTA.stage === 'downloading' ? foregroundOTA.progress : .22 + Math.max(0, Math.min(1, update.downloadProgress ?? 0)) * .68;
     return { progress, title: t('dev.downloading'), detail: t('dev.downloadingDetail'), error: false, tone: 'accent' as StatusTone };

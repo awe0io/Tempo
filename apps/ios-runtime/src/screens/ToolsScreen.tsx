@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { NativeSymbolName } from '../components/NativeControls';
+import { NativeSymbol, type NativeSymbolName } from '../components/NativeControls';
 import { GroupedNavigationRow, tileTextInset } from '../components/GroupedNavigationRow';
 import { Divider, NativeChromeGap, Screen, Section } from '../components/Primitives';
 import { t } from '../i18n';
@@ -19,7 +19,7 @@ export function ToolsScreen({ theme, snapshot, perform }: {
   const insets = useSafeAreaInsets();
   const [opening, setOpening] = useState<Tool>();
   const timer = snapshot.pomodoro;
-  const tools: { id: Tool; icon: NativeSymbolName; tile: TileColor; title: string; detail: string; status?: string }[] = [
+  const tools: { id: Tool; icon: NativeSymbolName; tile: TileColor; title: string; detail: string; status?: string; statusColor?: string }[] = [
     {
       id: 'pomodoro',
       icon: 'timer',
@@ -27,6 +27,8 @@ export function ToolsScreen({ theme, snapshot, perform }: {
       title: t('settings.pomodoro'),
       detail: t('tools.focusDetail'),
       status: timer?.status === 'running' ? t('focus.running') : timer?.status === 'paused' ? t('focus.paused') : undefined,
+      // Blue while it runs; a paused timer is waiting, not in progress.
+      statusColor: timer?.status === 'running' ? theme.accent : theme.secondary,
     },
     {
       id: 'rss',
@@ -60,11 +62,15 @@ export function ToolsScreen({ theme, snapshot, perform }: {
             icon={tool.icon}
             tile={tool.tile}
             title={tool.title}
-            detail={tool.status ?? tool.detail}
+            detail={tool.detail}
             disabled={Boolean(opening)}
             busy={opening === tool.id}
             onPress={() => void openTool(tool.id)}
-            right={opening === tool.id ? <ActivityIndicator size="small" color={theme.accent} /> : undefined}
+            // The state sits at the end of the row, as in Settings: "Running ›".
+            right={opening === tool.id ? <ActivityIndicator size="small" color={theme.accent} /> : <View style={styles.trailing}>
+              {tool.status ? <Text numberOfLines={1} style={[styles.status, { color: tool.statusColor ?? theme.secondary }]}>{tool.status}</Text> : null}
+              <NativeSymbol name="chevron.right" color={theme.tertiary} size={13} containerSize={20} />
+            </View>}
           />
           {index < tools.length - 1 ? <Divider theme={theme} inset={tileTextInset} /> : null}
         </View>)}
@@ -76,4 +82,6 @@ export function ToolsScreen({ theme, snapshot, perform }: {
 const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingTop: 6 },
   directory: { width: '100%', maxWidth: 680, alignSelf: 'center' },
+  trailing: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 8, maxWidth: '45%' },
+  status: { fontSize: 17, lineHeight: 22, letterSpacing: -.2, flexShrink: 1 },
 });
