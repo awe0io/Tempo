@@ -396,6 +396,10 @@ final class TempoTabBarHost: UIViewController, UITabBarControllerDelegate, UIGes
 
   override func viewDidLoad() {
     super.viewDidLoad()
+    // In a regular width (iPad) UIKit puts the tabs at the top. This one
+    // lives in a band at the bottom, so it always gets the compact, bottom
+    // layout, as the standalone bar had.
+    tabs.traitOverrides.horizontalSizeClass = .compact
     addChild(tabs)
     tabs.view.backgroundColor = .clear
     tabs.view.frame = view.bounds
