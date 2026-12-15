@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeSymbol, type NativeSymbolName } from '../components/NativeControls';
 import { GroupedNavigationRow, tileTextInset } from '../components/GroupedNavigationRow';
 import { Divider, NativeChromeGap, Screen, Section } from '../components/Primitives';
+import { bottomChromeHeight } from '../bottomChrome';
 import { t } from '../i18n';
 import { spacing, type TempoTheme, type TileColor } from '../theme';
 import type { TempoSnapshot } from '../types';
@@ -54,7 +55,7 @@ export function ToolsScreen({ theme, snapshot, perform }: {
 
   return <Screen theme={theme}>
     <NativeChromeGap title={t('tools.title')} theme={theme} />
-    <ScrollView alwaysBounceVertical showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: 49 + insets.bottom + spacing.xl }]}>
+    <ScrollView alwaysBounceVertical showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: bottomChromeHeight(snapshot) + insets.bottom + spacing.xl }]}>
       <View style={styles.directory}><Section theme={theme}>
         {tools.map((tool, index) => <View key={tool.id}>
           <GroupedNavigationRow

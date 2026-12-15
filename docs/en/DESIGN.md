@@ -44,6 +44,8 @@ New native features are announced through `capabilities` in the snapshot. The co
 ## Information architecture
 
 - **Top level (tab bar):** Inbox, Today, Tools, Settings. Reorder them under Settings → Modules.
+- **The tab bar shrinks while scrolling** (iOS 26 and later): a system `UITabBarController` that shrinks to a small capsule as a page scrolls down and grows back as it scrolls up. The runtime is still one React Native view, lying underneath and never moved between tabs: each tab is an empty, see-through page, the controller covers only a band along the bottom, and touches that miss the bar go through to the runtime. The system decides by the page's content scroll view, which the shell finds by shape: the largest vertical scroll view on screen.
+- **The running timer hangs above the tab bar** (iOS 26 and later): while a timer runs or is paused, every page but the timer's own shows a glass strip above the bar with an icon, the phase, the time left and a pause / resume button. When the bar shrinks it joins the capsule's row and keeps only the icon, the time and the button. Tapping the rest of it opens the timer. Lists pad their bottom and the undo bar moves up by its height (capability `tabBar.timerAccessory`).
 - **Tools:** Pomodoro and RSS. They open from the same grouped list as Settings, with live status on the right, such as "Focus in progress" or "12 unread".
 - **Settings home** has three groups:
   - Sync, AI Assistant, Pomodoro
