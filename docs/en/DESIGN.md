@@ -191,6 +191,7 @@ Undated tasks live here. New tasks start without a date. It works like Today, wi
 - One compact row of filter chips at the top: all, unread, starred, folders, feeds. It scrolls sideways from edge to edge of the screen, never cut off at the cards' inset. Unselected chips are white like the cards; the selected one is light blue with blue text.
 - Each article is one row: feed and time, the title (bold with a blue dot while unread), and two lines of summary. With AI list summaries on, the summary becomes a ✦ one-line summary.
 - The reader opens in a sheet, puts the text first and closes by pulling it down: its header holds only the article's own actions (star, read, Safari, share), no close button. The "✦ AI Summary" and "✦ Translate Article" buttons show only once AI is set up. Web mode hides the site's navigation and footer.
+- **Manage Feeds:** from the top-right menu, or by tapping the "N sources · N folders ›" line at the top of the list, a sheet lists the feeds by folder, each row ending in a ⋯ menu (move to folder, delete feed). The ⋯ beside a folder's title renames or deletes it (its feeds stay); New Folder sits at the top right. The last group imports and exports OPML through the system file picker and share sheet, with the result or the error in its footer. An import adds the feeds without checking each one first, then refreshes them all once; a feed that fails shows the error in its row.
 
 ### Settings
 

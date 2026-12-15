@@ -146,6 +146,7 @@ export type TempoCommand = {
     | 'addFeed'
     | 'refreshFeeds'
     | 'markAllRead'
+    | 'manageFeeds'
     | 'openDeveloperTools'
     | 'calendar';
   query?: string;

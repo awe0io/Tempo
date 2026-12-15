@@ -6,6 +6,7 @@ import { NativeSymbol, type NativeSymbolName } from '../components/NativeControl
 import { EmptyPage, NativeChromeGap, Pill, PrimaryButton, Screen, Sheet } from '../components/Primitives';
 import { relativeTime, t } from '../i18n';
 import { rssEmptyKind } from '../emptyStates';
+import { RSSManageSheet } from './RSSManage';
 import { tempoNative } from '../native/TempoNative';
 import { grouped, radius, type TempoTheme } from '../theme';
 import type { RSSArticle, RSSFolder, RSSSubscription, TempoCommand } from '../types';
@@ -17,12 +18,14 @@ type Scope = { kind: 'feed' | 'folder'; id: string };
 // The host summarizes at most this many articles per request, one at a time.
 const LIST_SUMMARY_BATCH = 8;
 
-export function RSSScreen({ theme, articles, subscriptions, folders, phase, listSummaries, aiConfigured, command, consumeCommand, perform }: {
+export function RSSScreen({ theme, articles, subscriptions, folders, phase, listSummaries, aiConfigured, canManage, command, consumeCommand, perform }: {
   theme: TempoTheme; articles: RSSArticle[]; subscriptions: RSSSubscription[]; folders: RSSFolder[]; phase: string;
   /** Write a one-line AI summary for unread articles as they come into view. */
   listSummaries: boolean;
   /** Whether the reader offers AI summary and translation. */
   aiConfigured: boolean;
+  /** Whether the shell can move and delete feeds and folders, and do OPML. */
+  canManage: boolean;
   command?: TempoCommand; consumeCommand: (command: TempoCommand) => void; perform: Perform;
 }) {
   const [query, setQuery] = useState('');
@@ -31,6 +34,7 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
   const [scope, setScope] = useState<Scope>();
   const [article, setArticle] = useState<RSSArticle>();
   const [adding, setAdding] = useState(false);
+  const [managing, setManaging] = useState(false);
   const [url, setURL] = useState('');
   const [visibleIDs, setVisibleIDs] = useState<string[]>([]);
   const [summarizing, setSummarizing] = useState(false);
@@ -54,6 +58,7 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
       setSearchActive(command.active ?? false);
     }
     if (command?.type === 'addFeed') setAdding(true);
+    if (command?.type === 'manageFeeds' && canManage) setManaging(true);
     if (command?.type === 'refreshFeeds') void perform('rss.refresh');
     if (command?.type === 'markAllRead') {
       if (!scopedFeedIDs) void perform('rss.markAllRead');
@@ -111,10 +116,16 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
       contentContainerStyle={shown.length ? styles.articles : styles.empty}
       // With no feeds there is nothing to count or filter yet.
       ListHeaderComponent={subscriptions.length || articles.length ? <View style={styles.headerControls}>
-        <View style={styles.statusRow}>
+        <Pressable
+          accessibilityRole={canManage ? 'button' : undefined}
+          accessibilityHint={canManage ? t('rss.manage') : undefined}
+          disabled={!canManage}
+          onPress={() => setManaging(true)}
+          style={({ pressed }) => [styles.statusRow, pressed && { opacity: .5 }]}
+        >
           <Text numberOfLines={1} style={[styles.statusText, { color: theme.secondary }]}>{t('rss.sources', { count: subscriptions.length })}{folders.length ? ` · ${t('rss.folders', { count: folders.length })}` : ''}{unreadCount ? ` · ${t('rss.unread', { count: unreadCount })}` : ''}</Text>
-          {phase === 'refreshing' ? <ActivityIndicator size="small" color={theme.accent} /> : null}
-        </View>
+          {phase === 'refreshing' ? <ActivityIndicator size="small" color={theme.accent} /> : canManage ? <NativeSymbol name="chevron.right" color={theme.tertiary} size={11} containerSize={16} /> : null}
+        </Pressable>
         {/* The chips scroll from edge to edge of the screen, not of the list. */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroller} contentContainerStyle={styles.filters}>
           <FilterChip theme={theme} label={t('common.all')} selected={status === 'all' && !scope} onPress={() => { setStatus('all'); setScope(undefined); }} />
@@ -141,6 +152,7 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
       renderItem={({ item, index }) => <ArticleRow theme={theme} article={item} summarizing={summarizing && !item.aiSummary && requestedSummaries.current.has(item.id)} first={index === 0} last={index === shown.length - 1} onPress={async () => { const full = await perform<RSSArticle>('rss.article', { id: item.id }); setArticle(full); }} />}
     />
     <Sheet visible={!!article} onClose={() => setArticle(undefined)} theme={theme} snapPoints={['92%']}>{readerArticle ? <Reader theme={theme} article={readerArticle} aiConfigured={aiConfigured} perform={perform} onClose={() => setArticle(undefined)} /> : null}</Sheet>
+    {canManage ? <RSSManageSheet theme={theme} visible={managing} onClose={() => setManaging(false)} subscriptions={subscriptions} folders={folders} perform={perform} /> : null}
     <Sheet visible={adding} onClose={() => setAdding(false)} theme={theme} snapPoints={['48%', '82%']}><View style={styles.addBody}><Text style={[styles.sheetTitle, { color: theme.text }]}>{t('rss.addTitle')}</Text><TextInput autoCapitalize="none" keyboardType="url" value={url} onChangeText={setURL} placeholder="https://example.com/feed.xml" placeholderTextColor={theme.tertiary} style={[styles.urlInput, { color: theme.text, backgroundColor: theme.surfaceMuted }]} /><PrimaryButton theme={theme} label={t('rss.add')} disabled={!url.trim()} onPress={async () => { await perform('rss.add', { url: url.trim() }); setURL(''); setAdding(false); }} /></View></Sheet>
   </Screen>;
 }

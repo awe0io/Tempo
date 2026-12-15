@@ -90,3 +90,10 @@
 "展开日历" = "Show Calendar";
 "收起日历" = "Hide Calendar";
 "有任务" = "Has Tasks";
+
+/* RSS management */
+"管理订阅" = "Manage Feeds";
+"这个文件不是有效的 OPML" = "This file isn't valid OPML";
+"OPML 里没有订阅" = "The OPML file has no feeds";
+"现在无法打开文件" = "Can't open files right now";
+"文件太大，不像是订阅列表" = "The file is too large to be a feed list";
