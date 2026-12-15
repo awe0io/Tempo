@@ -185,8 +185,18 @@ function ReaderIcon({ theme, symbol, label, active = false, onPress }: { theme: 
 
 function Reader({ theme, article, perform, onClose }: { theme: TempoTheme; article: RSSArticle; perform: Perform; onClose: () => void }) {
   const web = useRef<WebView>(null); const [loading, setLoading] = useState(false); const [summary, setSummary] = useState('');
-  async function translate() { setLoading(true); web.current?.injectJavaScript(EXTRACT_SCRIPT); }
-  async function message(event: { nativeEvent: { data: string } }) { try { const data = JSON.parse(event.nativeEvent.data) as { type: string; segments: string[] }; if (data.type !== 'tempoTranslate') return; const translated = await perform<string[]>('rss.translate', { segments: data.segments }); web.current?.injectJavaScript(`window.__tempoApply(${JSON.stringify(translated)});true;`); } finally { setLoading(false); } }
+  // The page is any site a feed links to. Only the extraction we injected for
+  // the latest tap may start a (paid) translation, and only once.
+  const translationNonce = useRef<string | undefined>(undefined);
+  async function translate() { const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; translationNonce.current = nonce; setLoading(true); web.current?.injectJavaScript(extractScript(nonce)); }
+  async function message(event: { nativeEvent: { data: string } }) {
+    let data: { type?: string; nonce?: string; segments?: unknown };
+    try { data = JSON.parse(event.nativeEvent.data); } catch { return; }
+    if (data.type !== 'tempoTranslate' || !translationNonce.current || data.nonce !== translationNonce.current) return;
+    translationNonce.current = undefined;
+    const segments = Array.isArray(data.segments) ? data.segments.filter((value): value is string => typeof value === 'string').slice(0, 120) : [];
+    try { if (!segments.length) return; const translated = await perform<string[]>('rss.translate', { segments }); web.current?.injectJavaScript(`window.__tempoApply(${JSON.stringify(translated)});true;`); } finally { setLoading(false); }
+  }
   async function summarize() { setLoading(true); try { setSummary(await perform<string>('rss.summarize', { id: article.id })); } finally { setLoading(false); } }
   const appearanceScript = readerAppearanceScript(theme);
   return <View style={styles.reader}>
@@ -211,7 +221,9 @@ function readerAppearanceScript(theme: TempoTheme) {
   const mode = theme.dark ? 'dark' : 'light';
   return `(function(){var s=document.getElementById('tempo-reader-style')||document.createElement('style');s.id='tempo-reader-style';s.textContent=${JSON.stringify(`:root{color-scheme:${mode}}html,body{background:${theme.background}!important;color:${theme.text}!important}header,nav,footer,aside,.sidebar,.newsletter,.cookie,.social-share{display:none!important}body{max-width:760px;margin:auto;padding:20px;font:18px/1.75 -apple-system,BlinkMacSystemFont,sans-serif}main,article,.post,.entry-content,.article-content{background:transparent!important;color:${theme.text}!important}p,li,blockquote,h1,h2,h3,h4,h5,h6{color:inherit!important}a{color:${theme.accent}!important}img{max-width:100%;height:auto}`)};document.head.appendChild(s);document.documentElement.style.background=${JSON.stringify(theme.background)};document.body.style.background=${JSON.stringify(theme.background)};window.__tempoApply=function(v){var n=[].slice.call(document.querySelectorAll('article p,article li,main p,main li'));n.forEach(function(x,i){if(v[i])x.textContent=v[i]})}})();true;`;
 }
-const EXTRACT_SCRIPT = `(function(){var n=[].slice.call(document.querySelectorAll('article p,article li,main p,main li')).filter(function(x){return x.innerText.trim().length>2});window.ReactNativeWebView.postMessage(JSON.stringify({type:'tempoTranslate',segments:n.map(function(x){return x.innerText.trim()}).slice(0,120)}))})();true;`;
+function extractScript(nonce: string) {
+  return `(function(){var n=[].slice.call(document.querySelectorAll('article p,article li,main p,main li')).filter(function(x){return x.innerText.trim().length>2});window.ReactNativeWebView.postMessage(JSON.stringify({type:'tempoTranslate',nonce:${JSON.stringify(nonce)},segments:n.map(function(x){return x.innerText.trim()}).slice(0,120)}))})();true;`;
+}
 function stripHTML(value: string) { return value.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); }
 const styles = StyleSheet.create({
   flex: { flex: 1 },

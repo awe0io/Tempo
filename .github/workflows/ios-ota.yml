@@ -27,18 +27,23 @@ on:
           - preview
           - production
       source_ref:
-        description: 可用标签或提交 / Known-good ref（recovery）
+        description: 可用标签或提交 / Known-good ref（recovery，必填）
         required: false
-        default: v0.5.9
+        default: ""
         type: string
       runtime_version:
-        description: 目标运行时 / Target runtime（recovery）
+        description: 目标运行时 / Target runtime（recovery，必填，如 1.2.2）
         required: false
-        default: 0.6.0
+        default: ""
         type: string
 
 permissions:
   contents: read
+
+env:
+  # Pinned so a new eas-cli release can't change how a production update is
+  # published without a reviewed change here.
+  EAS_CLI_VERSION: 27.11.0
 
 concurrency:
   group: tempo-ios-ota-${{ github.ref }}-${{ inputs.mode || 'normal' }}-${{ inputs.runtime_version || 'current' }}
@@ -60,6 +65,7 @@ jobs:
           cache-dependency-path: apps/ios-runtime/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: node --test tests/*.test.mjs
       - name: Guard automatic update lifecycle
         shell: bash
         run: |
@@ -105,7 +111,7 @@ jobs:
         run: |
           channel="${{ github.event.inputs.channel }}"
           if [[ -z "$channel" ]]; then channel="production"; fi
-          npx --yes eas-cli@latest update \
+          npx --yes "eas-cli@${EAS_CLI_VERSION}" update \
             --channel "$channel" \
             --platform ios \
             --message "${GITHUB_SHA::12}" \
@@ -123,6 +129,7 @@ jobs:
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       RUNTIME_VERSION: ${{ inputs.runtime_version }}
+      SOURCE_REF: ${{ inputs.source_ref }}
       CHANNEL: ${{ inputs.channel }}
     steps:
       - uses: actions/checkout@v7
@@ -137,7 +144,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RUNTIME_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -n "$SOURCE_REF" || { echo 'source_ref is required for recovery' >&2; exit 1; }
+          [[ "$RUNTIME_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'runtime_version must look like 1.2.2' >&2; exit 1; }
           test -n "$EXPO_TOKEN"
           printf '%s\n' "$RUNTIME_VERSION" > runtime-version.txt
           echo "TEMPO_APP_VERSION=$RUNTIME_VERSION" >> "$GITHUB_ENV"
@@ -148,7 +156,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes eas-cli@latest update \
+          npx --yes "eas-cli@${EAS_CLI_VERSION}" update \
             --channel "$CHANNEL" \
             --platform ios \
             --message "recovery-${{ inputs.source_ref }}-for-runtime-${RUNTIME_VERSION}" \

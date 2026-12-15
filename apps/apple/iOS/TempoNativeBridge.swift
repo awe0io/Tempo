@@ -386,7 +386,12 @@ final class TempoNativeRegistry {
     case "calendar.festivals":
       return festivals(from: payload.string("from"), days: payload.int("days", fallback: 42))
     case "url.open":
-      guard let url = URL(string: payload.string("url")) else {
+      // Article links come from arbitrary feeds: open web pages only, never
+      // tel:, facetime: or another app's scheme.
+      guard let url = URL(string: payload.string("url")),
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https"
+      else {
         throw BridgeError.invalidPayload("链接无效")
       }
       await UIApplication.shared.open(url)

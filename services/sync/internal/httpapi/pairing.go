@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"net"
 	"net/http"
 	"sync"
@@ -55,6 +56,7 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request) {
 	p.expires = p.now().UTC().Add(pairingLifetime)
 	expires := p.expires
 	p.mu.Unlock()
+	log.Printf("pairing invitation created expires=%s", expires.Format(time.RFC3339))
 	writeJSON(w, http.StatusCreated, map[string]string{
 		"code": hex.EncodeToString(code[:]), "expiresAt": expires.Format(time.RFC3339),
 	})
@@ -83,6 +85,7 @@ func (s *Server) redeemPairing(w http.ResponseWriter, r *http.Request) {
 	}
 	code, err := hex.DecodeString(input.Code)
 	if err != nil || len(code) != 32 {
+		logPairingRedeem(r, "malformed")
 		writeError(w, http.StatusUnauthorized, "invalid_pairing", "pairing code is invalid or expired")
 		return
 	}
@@ -96,10 +99,27 @@ func (s *Server) redeemPairing(w http.ResponseWriter, r *http.Request) {
 	}
 	p.mu.Unlock()
 	if !valid {
+		logPairingRedeem(r, "rejected")
 		writeError(w, http.StatusUnauthorized, "invalid_pairing", "pairing code is invalid or expired")
 		return
 	}
+	logPairingRedeem(r, "accepted")
 	// The long-lived credential is exchanged only after explicit confirmation,
 	// over HTTPS; it never appears in the invitation, URL, QR code or logs.
 	writeJSON(w, http.StatusOK, map[string]string{"token": p.token})
+}
+
+// logPairingRedeem records who tried to redeem an invitation and the outcome,
+// so a device that joined (or kept guessing) can be told apart later. It never
+// logs the code or the token.
+func logPairingRedeem(r *http.Request, result string) {
+	source := r.RemoteAddr
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		source += " via " + forwarded
+	}
+	agent := r.UserAgent()
+	if len(agent) > 120 {
+		agent = agent[:120]
+	}
+	log.Printf("pairing redeem result=%s source=%q agent=%q", result, source, agent)
 }
