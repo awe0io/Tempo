@@ -9,6 +9,8 @@ struct RSSFolder: Codable, Identifiable, Hashable {
   var title: String
   var createdAt: Date
   var updatedAt: Date
+  /// Set on a deletion tombstone, which is synced so other devices drop it too.
+  var deletedAt: Date? = nil
 }
 
 struct RSSSubscription: Codable, Identifiable, Hashable {
@@ -22,6 +24,11 @@ struct RSSSubscription: Codable, Identifiable, Hashable {
   var iconURL: String?
   var lastError: String?
   var updatedAt: Date?
+  /// Set on a deletion tombstone, which is synced so other devices drop it too.
+  var deletedAt: Date? = nil
+
+  /// Merge time; subscriptions written before they had updatedAt use createdAt.
+  var syncTime: Date { updatedAt ?? createdAt }
 }
 
 struct RSSArticle: Codable, Identifiable, Hashable {
@@ -77,6 +84,20 @@ struct RSSSyncState: Codable, Equatable {
   var updatedAt: Date
 }
 
+private struct RSSSyncMetadata: Codable {
+  var dirty: Bool
+}
+
+extension Notification.Name {
+  /// Posted by AppStore when a sync observed a new server revision.
+  static let tempoSyncRevisionChanged = Notification.Name("TempoSyncRevisionChanged")
+}
+
+enum TempoSyncNotificationKey {
+  /// Bool: the server's revision went backwards (restored from a backup).
+  static let serverWentBack = "serverWentBack"
+}
+
 enum RSSStorePhase: Equatable {
   case idle
   case refreshing
@@ -110,7 +131,23 @@ final class RSSStore: ObservableObject {
   private let syncClient = SyncClient()
   private var syncStateUpdatedAt = Date.distantPast
   private var syncedArticleStates: [String: RSSArticleSyncState] = [:]
+  private var subscriptionTombstones: [RSSSubscription] = []
+  private var folderTombstones: [RSSFolder] = []
   private var pendingCloudSync: Task<Void, Never>?
+  private var activeCloudSync: Task<Bool, Never>?
+  /// Local edits not yet accepted by the server. Persisted, so an edit made
+  /// offline is uploaded on a later launch.
+  private var cloudDirty = false
+  private var localChangeCount = 0
+  private var cloudFailures = 0
+  private var clockOffset: TimeInterval = 0
+  private var syncObserver: AnyCancellable?
+
+  /// Synced article states kept on device and on the server: starred ones
+  /// always, then the most recently changed. Matches the server's bound.
+  private static let maxArticleStates = 5_000
+
+  private var estimatedNow: Date { Date().addingTimeInterval(clockOffset) }
 
   init() {
     subscriptions = TempoFiles.load(
@@ -121,14 +158,45 @@ final class RSSStore: ObservableObject {
     folders = TempoFiles.load([RSSFolder].self, name: "rss-folders.json") ?? []
     if let snapshot = TempoFiles.load(RSSSyncState.self, name: "rss-sync-state.json") {
       syncStateUpdatedAt = snapshot.updatedAt
-      syncedArticleStates = Dictionary(uniqueKeysWithValues: snapshot.articleStates.map { ($0.id, $0) })
-      if subscriptions.isEmpty { subscriptions = snapshot.subscriptions }
-      if folders.isEmpty { folders = snapshot.folders }
+      syncedArticleStates = Dictionary(
+        snapshot.articleStates.map { ($0.id, $0) },
+        uniquingKeysWith: { $0.updatedAt >= $1.updatedAt ? $0 : $1 }
+      )
+      subscriptionTombstones = snapshot.subscriptions.filter { $0.deletedAt != nil }
+      folderTombstones = snapshot.folders.filter { $0.deletedAt != nil }
+      if subscriptions.isEmpty { subscriptions = snapshot.subscriptions.filter { $0.deletedAt == nil } }
+      if folders.isEmpty { folders = snapshot.folders.filter { $0.deletedAt == nil } }
       applySyncedArticleStates()
     }
+    if let metadata = TempoFiles.load(RSSSyncMetadata.self, name: "rss-sync-meta.json") {
+      cloudDirty = metadata.dirty
+    } else {
+      // First launch with this version: upload once so the server merges
+      // whatever this device knows.
+      cloudDirty = syncStateUpdatedAt != .distantPast || !subscriptions.isEmpty
+    }
+    // Another device's change wakes the main store's change feed; follow it so
+    // feeds, folders and read states arrive without waiting for a relaunch.
+    syncObserver = NotificationCenter.default
+      .publisher(for: .tempoSyncRevisionChanged)
+      .sink { [weak self] notification in
+        let serverWentBack = notification.userInfo?[TempoSyncNotificationKey.serverWentBack] as? Bool ?? false
+        Task { @MainActor in
+          guard let self else { return }
+          if serverWentBack {
+            // The server lost data (restored backup): upload everything again.
+            self.cloudDirty = true
+            self.persistSyncMetadata()
+          }
+          await self.syncNow()
+        }
+      }
   }
 
-  deinit { pendingCloudSync?.cancel() }
+  deinit {
+    pendingCloudSync?.cancel()
+    activeCloudSync?.cancel()
+  }
 
   var unreadCount: Int { articles.lazy.filter { !$0.isRead }.count }
 
@@ -159,7 +227,7 @@ final class RSSStore: ObservableObject {
       guard !subscriptions.contains(where: { $0.feedURL == document.feedURL.absoluteString }) else {
         throw RSSFeatureError.duplicateFeed
       }
-      let now = Date()
+      let now = estimatedNow
       let subscription = RSSSubscription(
         id: UUID().uuidString,
         title: document.title,
@@ -252,6 +320,13 @@ final class RSSStore: ObservableObject {
   }
 
   func delete(_ subscription: RSSSubscription) {
+    let now = estimatedNow
+    var tombstone = subscription
+    tombstone.deletedAt = now
+    tombstone.updatedAt = now
+    tombstone.lastError = nil
+    subscriptionTombstones.removeAll { $0.id == subscription.id }
+    subscriptionTombstones.append(tombstone)
     subscriptions.removeAll { $0.id == subscription.id }
     articles.removeAll { $0.feedID == subscription.id }
     persist()
@@ -263,7 +338,7 @@ final class RSSStore: ObservableObject {
     guard !clean.isEmpty,
           !folders.contains(where: { $0.title.localizedCaseInsensitiveCompare(clean) == .orderedSame })
     else { return }
-    let now = Date()
+    let now = estimatedNow
     folders.append(RSSFolder(id: UUID().uuidString, title: clean, createdAt: now, updatedAt: now))
     folders.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     persist()
@@ -273,32 +348,78 @@ final class RSSStore: ObservableObject {
   func move(_ subscription: RSSSubscription, to folderID: String?) {
     guard let index = subscriptions.firstIndex(where: { $0.id == subscription.id }) else { return }
     subscriptions[index].folderID = folderID
-    subscriptions[index].updatedAt = .now
+    subscriptions[index].updatedAt = estimatedNow
     persist()
     cloudStateChanged()
   }
 
   @discardableResult
   func syncNow() async -> Bool {
+    if let activeCloudSync {
+      return await activeCloudSync.value
+    }
+    let operation = Task { [weak self] in
+      guard let self else { return false }
+      return await self.performCloudSync()
+    }
+    activeCloudSync = operation
+    let succeeded = await operation.value
+    activeCloudSync = nil
+    if succeeded && cloudDirty {
+      // Edited while the request was in flight: send that too.
+      scheduleCloudSync(delay: .milliseconds(180))
+    }
+    return succeeded
+  }
+
+  private func performCloudSync() async -> Bool {
     var settings = TempoFiles.load(SyncSettings.self, name: "sync.json") ?? SyncSettings()
     settings.token = SecureSyncToken.read()
     guard settings.autoSync, settings.isConfigured else { return false }
+    let sentChange = localChangeCount
+    let hasLocalState = syncStateUpdatedAt != .distantPast || !subscriptions.isEmpty
+    // Without local edits only pull: the server's copy already holds
+    // everything this device sent before.
+    let outgoing: RSSSyncState? = cloudDirty && hasLocalState ? makeSyncState() : nil
     do {
-      let outgoing: RSSSyncState? = syncStateUpdatedAt == .distantPast && subscriptions.isEmpty
-        ? nil
-        : makeSyncState()
       let response = try await syncClient.sync(
         settings: settings,
         tasks: [],
         pomodoro: nil,
         rss: outgoing
       )
-      if let remote = response.rss, remote.updatedAt > syncStateUpdatedAt {
-        applyRemoteSyncState(remote)
+      clockOffset = response.serverTime.timeIntervalSinceNow
+      if let remote = response.rss {
+        mergeRemoteSyncState(remote)
       }
+      if localChangeCount == sentChange {
+        cloudDirty = false
+      }
+      cloudFailures = 0
+      persistSyncMetadata()
       return true
-    } catch {
+    } catch is CancellationError {
       return false
+    } catch SyncClientError.clockAhead(let serverTime) {
+      clockOffset = serverTime.timeIntervalSinceNow
+      restampFutureSyncState()
+      scheduleCloudSync(delay: .milliseconds(200))
+      return false
+    } catch {
+      // Keep the edits pending and retry with backoff; they also go out with
+      // the next successful sync.
+      cloudFailures = min(cloudFailures + 1, 6)
+      scheduleCloudSync(delay: .seconds(5 * (1 << (cloudFailures - 1))))
+      return false
+    }
+  }
+
+  private func scheduleCloudSync(delay: Duration) {
+    pendingCloudSync?.cancel()
+    pendingCloudSync = Task { [weak self] in
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled else { return }
+      await self?.syncNow()
     }
   }
 
@@ -359,52 +480,166 @@ final class RSSStore: ObservableObject {
   }
 
   private func cloudStateChanged() {
-    syncStateUpdatedAt = .now
+    syncStateUpdatedAt = estimatedNow
     let snapshot = makeSyncState()
     syncedArticleStates = Dictionary(uniqueKeysWithValues: snapshot.articleStates.map { ($0.id, $0) })
     try? TempoFiles.save(snapshot, name: "rss-sync-state.json")
-    pendingCloudSync?.cancel()
-    pendingCloudSync = Task { [weak self] in
-      try? await Task.sleep(for: .milliseconds(180))
-      guard !Task.isCancelled else { return }
-      await self?.syncNow()
-    }
+    localChangeCount += 1
+    cloudDirty = true
+    persistSyncMetadata()
+    scheduleCloudSync(delay: .milliseconds(180))
   }
 
+  private func persistSyncMetadata() {
+    try? TempoFiles.save(RSSSyncMetadata(dirty: cloudDirty), name: "rss-sync-meta.json")
+  }
+
+  /// The synced document: every article state this device knows (including
+  /// articles it no longer caches), live subscriptions and folders, and their
+  /// deletion tombstones.
   private func makeSyncState() -> RSSSyncState {
-    let now = syncStateUpdatedAt == .distantPast ? Date() : syncStateUpdatedAt
-    let states = articles.map { article in
-      let previous = syncedArticleStates[article.id]
+    let now = syncStateUpdatedAt == .distantPast ? estimatedNow : syncStateUpdatedAt
+    var states = syncedArticleStates
+    for article in articles {
+      let previous = states[article.id]
+      let isDefault = !article.isRead && article.starredAt == nil
+        && article.readAt == nil && article.readingProgress == nil
+      // An article this device never touched has no state to share: stamping
+      // its unread default would overwrite a read state from another device.
+      if previous == nil && isDefault { continue }
       let stateChanged = previous?.isRead != article.isRead
         || previous?.starredAt != article.starredAt
         || previous?.readAt != article.readAt
         || previous?.readingProgress != article.readingProgress
-      return RSSArticleSyncState(
+      guard stateChanged else { continue }
+      states[article.id] = RSSArticleSyncState(
         id: article.id,
         isRead: article.isRead,
         starredAt: article.starredAt,
         readAt: article.readAt,
         readingProgress: article.readingProgress,
-        updatedAt: stateChanged ? now : (previous?.updatedAt ?? now)
+        updatedAt: now
       )
     }
     return RSSSyncState(
-      subscriptions: subscriptions,
-      folders: folders,
-      articleStates: states,
+      subscriptions: subscriptions + subscriptionTombstones,
+      folders: folders + folderTombstones,
+      articleStates: Self.bounded(Array(states.values)),
       updatedAt: now
     )
   }
 
-  private func applyRemoteSyncState(_ remote: RSSSyncState) {
-    subscriptions = remote.subscriptions
-    folders = remote.folders
+  private static func bounded(_ states: [RSSArticleSyncState]) -> [RSSArticleSyncState] {
+    guard states.count > maxArticleStates else { return states }
+    return Array(states.sorted { left, right in
+      if (left.starredAt != nil) != (right.starredAt != nil) { return left.starredAt != nil }
+      return left.updatedAt > right.updatedAt
+    }.prefix(maxArticleStates))
+  }
+
+  /// Merges the server's document item by item with the same rules as the
+  /// server: the newer updatedAt wins, and on a tie a tombstone beats a live
+  /// copy. Nothing only this device knows is dropped.
+  private func mergeRemoteSyncState(_ remote: RSSSyncState) {
+    let previousLiveIDs = Set(subscriptions.map(\.id))
+
+    var mergedSubscriptions = Dictionary(
+      (subscriptions + subscriptionTombstones).map { ($0.id, $0) },
+      uniquingKeysWith: { $0.syncTime >= $1.syncTime ? $0 : $1 }
+    )
+    for incoming in remote.subscriptions {
+      guard let local = mergedSubscriptions[incoming.id] else {
+        mergedSubscriptions[incoming.id] = incoming
+        continue
+      }
+      guard Self.remoteWins(
+        remoteTime: incoming.syncTime, remoteDeleted: incoming.deletedAt != nil,
+        localTime: local.syncTime, localDeleted: local.deletedAt != nil
+      ) else { continue }
+      var winner = incoming
+      if winner.deletedAt == nil && local.deletedAt == nil {
+        // Fetch status is this device's own.
+        winner.lastFetchedAt = local.lastFetchedAt
+        winner.lastError = local.lastError
+      }
+      mergedSubscriptions[incoming.id] = winner
+    }
+    subscriptions = mergedSubscriptions.values
+      .filter { $0.deletedAt == nil }
+      .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    subscriptionTombstones = mergedSubscriptions.values.filter { $0.deletedAt != nil }
+
+    var mergedFolders = Dictionary(
+      (folders + folderTombstones).map { ($0.id, $0) },
+      uniquingKeysWith: { $0.updatedAt >= $1.updatedAt ? $0 : $1 }
+    )
+    for incoming in remote.folders {
+      guard let local = mergedFolders[incoming.id] else {
+        mergedFolders[incoming.id] = incoming
+        continue
+      }
+      if Self.remoteWins(
+        remoteTime: incoming.updatedAt, remoteDeleted: incoming.deletedAt != nil,
+        localTime: local.updatedAt, localDeleted: local.deletedAt != nil
+      ) {
+        mergedFolders[incoming.id] = incoming
+      }
+    }
+    folders = mergedFolders.values
+      .filter { $0.deletedAt == nil }
+      .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    folderTombstones = mergedFolders.values.filter { $0.deletedAt != nil }
+
     for state in remote.articleStates {
       if let current = syncedArticleStates[state.id], current.updatedAt > state.updatedAt { continue }
       syncedArticleStates[state.id] = state
     }
-    syncStateUpdatedAt = remote.updatedAt
+    syncedArticleStates = Dictionary(
+      uniqueKeysWithValues: Self.bounded(Array(syncedArticleStates.values)).map { ($0.id, $0) }
+    )
+    syncStateUpdatedAt = max(syncStateUpdatedAt, remote.updatedAt)
+
+    let liveIDs = Set(subscriptions.map(\.id))
+    articles.removeAll { !liveIDs.contains($0.feedID) }
     applySyncedArticleStates()
+    persist()
+    try? TempoFiles.save(makeSyncState(), name: "rss-sync-state.json")
+    if !liveIDs.subtracting(previousLiveIDs).isEmpty {
+      // A feed added on another device: fetch its articles now.
+      Task { await refresh() }
+    }
+  }
+
+  private static func remoteWins(
+    remoteTime: Date, remoteDeleted: Bool,
+    localTime: Date, localDeleted: Bool
+  ) -> Bool {
+    if remoteTime != localTime { return remoteTime > localTime }
+    return remoteDeleted && !localDeleted
+  }
+
+  /// After the server rejected this device's clock as ahead, pull pending
+  /// future timestamps back to the corrected "now" so the retry is accepted.
+  private func restampFutureSyncState() {
+    let now = estimatedNow
+    if syncStateUpdatedAt > now { syncStateUpdatedAt = now }
+    for index in subscriptions.indices where subscriptions[index].syncTime > now {
+      subscriptions[index].updatedAt = now
+    }
+    for index in subscriptionTombstones.indices where subscriptionTombstones[index].syncTime > now {
+      subscriptionTombstones[index].updatedAt = now
+      subscriptionTombstones[index].deletedAt = now
+    }
+    for index in folders.indices where folders[index].updatedAt > now {
+      folders[index].updatedAt = now
+    }
+    for index in folderTombstones.indices where folderTombstones[index].updatedAt > now {
+      folderTombstones[index].updatedAt = now
+      folderTombstones[index].deletedAt = now
+    }
+    for (id, state) in syncedArticleStates where state.updatedAt > now {
+      syncedArticleStates[id]?.updatedAt = now
+    }
     persist()
     try? TempoFiles.save(makeSyncState(), name: "rss-sync-state.json")
   }

@@ -176,11 +176,15 @@ New fields remain backward compatible: if older clients omit them, the server pr
 
 ### RSS
 
-RSS is a singleton LWW document containing:
+RSS is a singleton document containing:
 
-- Subscription addresses and source metadata.
-- Source folders.
-- Each article's stable ID, read status, saved status, and reading progress.
+- Subscription addresses and source metadata (`subscriptions`).
+- Source folders (`folders`).
+- Each article's stable ID, read status, saved status, and reading progress (`articleStates`).
+
+All three lists merge item by item rather than as a whole document: for the same `id`, compare the item's own `updatedAt` (older subscriptions without `updatedAt` use `createdAt`) and the newer one wins. On a tie the server copy stays, but a deletion tombstone (with `deletedAt`) beats a live copy. Items only one side knows are kept, so two devices adding feeds or reading articles never overwrite each other; deleting a feed or folder syncs as a tombstone. The document `updatedAt` becomes the later of the two. `articleStates` keeps at most 5,000 entries: every starred one, then the most recently changed. Server and clients apply the same rules, and resubmitting does not advance the revision.
+
+Clients upload states only for articles the user touched (an article never opened, starred, or marked gets no state, so an "unread" default never overwrites a read state from another device), and they upload every article state they remember, including articles no longer cached on the device. Without local edits they only pull (`rss` omitted). When the main sync sees a new revision it tells RSS to pull; when the server revision goes backwards RSS uploads all of its state again.
 
 Article titles, summaries, HTML, and bodies are not uploaded to sync. Each device fetches source content independently and applies synced state using stable article IDs.
 

@@ -60,7 +60,7 @@ Creating, completing, and editing tasks therefore continue to work when the sync
 
 - **Tasks:** permanent identity by `id`, merged with last-write-wins using `updatedAt`; deletion tombstones win ties.
 - **Pomodoro:** a singleton LWW document. Running state uses an absolute UTC `endsAt`; `phaseID` distinguishes consecutive phases. `dailyFocusGoal` and `focusHistory` support shared goals and heatmaps. Response `serverTime` corrects device clock offsets.
-- **RSS:** a singleton LWW document containing subscriptions, folders, and article reading state. Article bodies are cached locally only.
+- **RSS:** a singleton document containing subscriptions, folders, and article reading state, merged item by item (each item newest `updatedAt` wins, deletions are tombstones). Article bodies are cached locally only.
 - **Change notifications:** foreground clients wait for revision changes at `/v1/changes`, then call `/v1/sync`.
 - **Fallback:** a full sync every five minutes supports reconnection; it does not replace change notifications.
 - **Recovery:** clients persist the last revision, resume from it after restart, and reconnect with jittered exponential backoff.

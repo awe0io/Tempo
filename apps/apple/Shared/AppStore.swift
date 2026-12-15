@@ -424,6 +424,8 @@ final class AppStore: ObservableObject {
          localPomodoroBeforeMerge.updatedAt == sentPomodoroVersion {
         pomodoroDirty = false
       }
+      let revisionChanged = response.revision.map { $0 != lastRevision } ?? false
+      let serverWentBack = response.revision.map { $0 < lastRevision } ?? false
       if let revision = response.revision {
         if revision < lastRevision {
           // The server's history went backwards (restored from an older backup
@@ -441,6 +443,14 @@ final class AppStore: ObservableObject {
       syncPhase = .synced(.now)
       lastAutomaticSync = .now
       refreshSystemSurfaces()
+      if revisionChanged {
+        // RSS syncs on its own; let it pull what another device changed.
+        NotificationCenter.default.post(
+          name: .tempoSyncRevisionChanged,
+          object: nil,
+          userInfo: [TempoSyncNotificationKey.serverWentBack: serverWentBack]
+        )
+      }
       if !dirtyTaskIDs.isEmpty || pomodoroDirty {
         scheduleSync(delay: .milliseconds(40))
       }
