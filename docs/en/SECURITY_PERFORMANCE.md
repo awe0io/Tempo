@@ -6,7 +6,7 @@ This audit covers Apple client navigation, sensitive configuration, sync, and la
 
 ### Reliable Keychain writes
 
-Previously, a write deleted the old credential before adding the replacement. If insertion failed, a working sync token, AI key, or weather key was lost. The revised process:
+Previously, a write deleted the old credential before adding the replacement. If insertion failed, a working sync token or AI key was lost. The revised process:
 
 1. Uses `SecItemUpdate` when an item exists.
 2. Uses `SecItemAdd` only when it does not exist.

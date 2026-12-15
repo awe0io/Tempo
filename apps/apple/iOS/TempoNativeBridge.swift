@@ -86,7 +86,6 @@ final class TempoNativeRegistry {
         "aiRSSListSummary": defaults.object(forKey: TempoPreferenceKey.aiRSSListSummary) as? Bool ?? true,
         "moduleOrder": TempoModuleOrder.encode(TempoModuleOrder.decode(defaults.string(forKey: TempoPreferenceKey.moduleOrder) ?? TempoModuleOrder.defaultValue)),
       ],
-      "ambient": ambientSnapshot(),
     ]
 
     if let store {
@@ -504,19 +503,6 @@ final class TempoNativeRegistry {
       "type": "tempo.snapshot",
       "snapshot": snapshot(),
     ])
-  }
-
-  private func ambientSnapshot() -> [String: Any] {
-    var value: [String: Any] = [:]
-    if let data = UserDefaults.standard.data(forKey: "qingxu.ambient.quote-cache.v1"),
-       let quote = try? JSONDecoder().decode(TempoQuoteSnapshot.self, from: data) {
-      value["quote"] = jsonObject(quote)
-    }
-    if let data = UserDefaults.standard.data(forKey: "qingxu.ambient.weather-cache.v1"),
-       let weather = try? JSONDecoder().decode(TempoWeatherSnapshot.self, from: data) {
-      value["weather"] = jsonObject(weather)
-    }
-    return value
   }
 
   private func articleSummary(_ article: RSSArticle) -> [String: Any] {

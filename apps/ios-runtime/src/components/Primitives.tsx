@@ -173,12 +173,17 @@ export function Pill({ theme, label, selected, onPress }: {
  * page's main action, or tinted with it for one beside it. Blue text on the
  * card's grey didn't read as something to press. While the promise `onPress`
  * returns is pending it shows a spinner and ignores further taps.
+ *
+ * Never as wide as the screen: a page gets a small capsule sized to its words,
+ * and a sheet's one submit button a regular capsule about 220pt wide, both
+ * centred.
  */
-export function Button({ theme, title, onPress, kind = 'filled', icon, busy = false, disabled = false, style }: {
+export function Button({ theme, title, onPress, kind = 'filled', size = 'small', icon, busy = false, disabled = false, style }: {
   theme: TempoTheme;
   title: string;
   onPress: () => unknown;
   kind?: 'filled' | 'tinted';
+  size?: 'small' | 'regular';
   icon?: NativeSymbolName;
   busy?: boolean;
   disabled?: boolean;
@@ -204,14 +209,15 @@ export function Button({ theme, title, onPress, kind = 'filled', icon, busy = fa
     onPress={press}
     style={({ pressed }) => [
       styles.button,
+      size === 'small' ? styles.buttonSmall : styles.buttonRegular,
       { backgroundColor: filled ? theme.accentFill : `${theme.accentFill}2E`, opacity: disabled ? .42 : pressed ? .78 : 1 },
       pressed && styles.buttonPressed,
       style,
     ]}
   >
-    {working ? <ActivityIndicator color={ink} /> : <>
-      {icon ? <NativeSymbol name={icon} color={ink} size={17} containerSize={22} /> : null}
-      <Text numberOfLines={1} style={[styles.buttonTitle, { color: ink }]}>{title}</Text>
+    {working ? <ActivityIndicator size="small" color={ink} /> : <>
+      {icon ? <NativeSymbol name={icon} color={ink} size={size === 'small' ? 15 : 17} containerSize={size === 'small' ? 20 : 22} /> : null}
+      <Text numberOfLines={1} style={[size === 'small' ? styles.buttonTitleSmall : styles.buttonTitle, { color: ink }]}>{title}</Text>
     </>}
   </Pressable>;
 }
@@ -219,7 +225,7 @@ export function Button({ theme, title, onPress, kind = 'filled', icon, busy = fa
 export function PrimaryButton({ theme, label, onPress, loading, disabled }: {
   theme: TempoTheme; label: string; onPress: () => unknown; loading?: boolean; disabled?: boolean;
 }) {
-  return <Button theme={theme} title={label} onPress={onPress} busy={loading} disabled={disabled} style={styles.primary} />;
+  return <Button theme={theme} title={label} onPress={onPress} size="regular" busy={loading} disabled={disabled} />;
 }
 
 export function Sheet({ visible, onClose, children, theme, snapPoints = ['58%', '92%'], initialIndex = 0 }: PropsWithChildren<{
@@ -261,10 +267,13 @@ const styles = StyleSheet.create({
   rowDetail: { fontSize: 13, lineHeight: 18, marginTop: 2 },
   pill: { height: 38, paddingHorizontal: spacing.lg, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   pillText: { fontSize: 15, fontWeight: '600' },
-  button: { minHeight: 50, borderRadius: radius.pill, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  button: { alignSelf: 'center', borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  // iOS small and regular system capsules.
+  buttonSmall: { minHeight: 34, paddingHorizontal: 14 },
+  buttonRegular: { minHeight: 44, minWidth: 220, maxWidth: 300, paddingHorizontal: 20 },
   buttonPressed: { transform: [{ scale: .98 }] },
   buttonTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -.2, flexShrink: 1 },
-  primary: { minHeight: 52, marginHorizontal: grouped.inset },
+  buttonTitleSmall: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -.2, flexShrink: 1 },
   sheet: { flex: 1 },
   // Centred a little above the middle, where the eye rests on an empty page.
   // A third of the free space above the content, two thirds below.

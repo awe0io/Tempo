@@ -71,8 +71,10 @@ Source: `apps/ios-runtime/src/theme.ts`, matched on the native side by `apps/app
 | accent | `#007AFF` | `#0A84FF` | System blue: selection, primary buttons, progress |
 | accentSoft | `#E5F1FF` | `#0B1D33` | Selected filter chips, tinted backgrounds |
 | success | `#34C759` | `#30D158` | Done, connected, switches |
-| warning | `#FF9500` | `#FF9F0A` | Not set up, streaks |
+| warning | `#FF9500` | `#FF9F0A` | Only fixed icon colors such as the streak flame and the star; never a state |
 | danger | `#FF3B30` | `#FF453A` | Delete, overdue, errors |
+
+States and values change color only to red, blue or green: red for trouble, failure or danger, blue for a reminder, waiting or work in progress ("Not set up", "Ready to restart"), green for working or done. Unknown and off are neutral gray.
 
 Settings tiles use system colors with a white glyph, as a 28pt square with 7pt corners:
 - blue `#007AFF`, green `#34C759`, indigo `#5856D6`, orange `#FF9500`
@@ -129,7 +131,7 @@ Content-layer components live in `apps/ios-runtime/src/components`:
 | `Section` + `Row` + `Divider` | Grouped cards and rows, with a trailing value, switch, or chevron |
 | `GroupedNavigationRow` | A navigation row with a colored tile, shared by Settings and Tools |
 | `ToggleRow` | A title with a switch, green when on |
-| `Button` | Capsule button, at least 50pt tall, either `filled` (accent) or `tinted` (18% accent). While the Promise from `onPress` is pending it shows a spinner and is disabled |
+| `Button` | Capsule button, never full width and always centred: a small capsule on a page (34pt tall, 15pt text), a regular one for a sheet's one submit button (`PrimaryButton`, 44pt tall, about 220pt wide). Either `filled` (accent) or `tinted` (18% accent). While the Promise from `onPress` is pending it shows a spinner and is disabled |
 | `Pill` | Quick choices such as date and priority; selected uses accentSoft with accent text |
 | `NativeMenuPicker` | A system menu picker that **replaces segmented controls** for single choices such as appearance, provider, and timer length |
 | `Sheet` | Bottom sheet sized by snap points, for example 72% / 94% |
@@ -188,21 +190,23 @@ Undated tasks live here. New tasks start without a date. It works like Today, wi
 
 - One compact row of filter chips at the top: all, unread, starred, folders, feeds. It scrolls sideways from edge to edge of the screen, never cut off at the cards' inset. Unselected chips are white like the cards; the selected one is light blue with blue text.
 - Each article is one row: feed and time, the title (bold with a blue dot while unread), and two lines of summary. With AI list summaries on, the summary becomes a ✦ one-line summary.
-- The reader opens in a sheet and puts the text first. AI summary and translation are two buttons. Web mode hides the site's navigation and footer.
+- The reader opens in a sheet, puts the text first and closes by pulling it down: its header holds only the article's own actions (star, read, Safari, share), no close button. The "✦ AI Summary" and "✦ Translate Article" buttons show only once AI is set up. Web mode hides the site's navigation and footer.
 
 ### Settings
 
-- **Sync:** one large Scan to Pair button, then the current connection (server, device name, status), the auto-sync switch, and Sync Now.
+- **Sync:** a small Scan to Pair capsule with one line of help in a card, then the current connection (server, device name, status), the auto-sync switch, and a small Sync Now capsule.
 - **AI Assistant**, top to bottom:
-  1. The header is a status card as wide as the groups below, tinted with the state's color: a colored dot and the state on the first line ("Ready · DeepSeek · model" or "Pair a sync server first"), one line on what it does on the second. The navigation bar already says "AI Assistant", so no title is repeated and there is no icon tile. No narrow centred capsule between wide cards: the top of the page would taper and widen.
+  1. The header is one plain white row, as in iOS Settings: "Status" on the left and the state at its end ("Ready · DeepSeek · model" in green, "Not set up" or "Pair a sync server first" in blue), with one line on what it does in the group's footer. No big card tinted with the state's color. The navigation bar already says "AI Assistant", so no title is repeated and there is no icon tile.
   2. Runs Automatically: switches for the daily brief and RSS list summaries.
   3. Model: provider menu, model, key, and a Test Connection row.
   4. Advanced: the summary prompt, folded away.
   5. A privacy footer.
-- **Pomodoro and Calendar:** values from menus, switches for what to show.
+- **Pomodoro:** menus for the focus, short break and long break lengths, the daily goal and the long break interval; a second group holds the Sound When Done switch.
+- **Haptics:** a switch on the Settings home page; off, the whole app stops vibrating.
+- **Calendar:** switches for what to show.
 - **Modules:** drag to reorder the tab bar.
 - **Developer Tools** (long-press or four-tap Settings in the tab bar):
-  - The header is the same full-width status card as AI Assistant: the title "Developer Tools" above it on the left (a sheet has no navigation bar), the OTA state on its first line, the version and source on the second.
+  - The header is the same Status row as AI Assistant: the title "Developer Tools" above it on the left (a sheet has no navigation bar), the OTA state at the row's end, the version and source in the footer.
   - Below it are three groups: OTA Updates, Sync and Local Data.
   - The progress bar appears only while an update downloads or after one fails.
   - It has no close button: swipe down to close it. The page doesn't bounce at the top, so a pull down goes to the sheet, which follows the finger as the pairing scanner does.

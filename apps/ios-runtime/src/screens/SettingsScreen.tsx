@@ -80,7 +80,7 @@ function SettingsHome({ theme, snapshot, perform, openPage }: { theme: TempoThem
       <Section theme={theme}>
         <SettingRow theme={theme} icon="arrow.triangle.2.circlepath" tile="green" title={t('settings.sync')} onPress={() => openPage('sync')} /><Divider theme={theme} inset={tileTextInset} />
         <SettingRow theme={theme} icon="sparkles" tile="indigo" title={t('settings.ai')} onPress={() => openPage('ai')} right={<RowValue theme={theme} text={snapshot.ai?.configured ? t('settings.aiReady') : t('settings.aiNotConfigured')} />} /><Divider theme={theme} inset={tileTextInset} />
-        <SettingRow theme={theme} icon="timer" tile="orange" title={t('settings.pomodoro')} onPress={() => openPage('focus')} />
+        <SettingRow theme={theme} icon="timer" tile="red" title={t('settings.pomodoro')} onPress={() => openPage('focus')} />
       </Section>
       <Section theme={theme}>
         {/* Picked right here from a menu: three choices don't need a page. */}
@@ -92,6 +92,7 @@ function SettingsHome({ theme, snapshot, perform, openPage }: { theme: TempoThem
           color={theme.secondary}
           onChange={(appearance) => perform('preferences.save', { appearance })}
         />} /><Divider theme={theme} inset={tileTextInset} />
+        <SettingRow theme={theme} icon="hand.tap.fill" tile="teal" title={t('settings.haptics')} right={<Switch value={snapshot.preferences?.haptics ?? true} onValueChange={(haptics) => { void perform('preferences.save', { haptics }).catch(() => undefined); }} trackColor={{ true: theme.success }} />} /><Divider theme={theme} inset={tileTextInset} />
         <SettingRow theme={theme} icon="calendar" tile="red" title={t('settings.calendar')} onPress={() => openPage('calendar')} /><Divider theme={theme} inset={tileTextInset} />
         <SettingRow theme={theme} icon="square.grid.2x2" tile="purple" title={t('settings.modules')} onPress={() => openPage('modules')} />
       </Section>
@@ -142,7 +143,7 @@ function DetailPage({ navigation, page, theme, snapshot, perform, message, setMe
       tempoNative.setNavigationDepth(0);
     };
   }, [navigation, transition.closing, transition.progress]);
-  const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} syncConfigured={snapshot.sync?.configured ?? false} capabilities={snapshot.capabilities ?? []} preferences={snapshot.preferences} perform={perform} openSync={() => { setMessage(''); navigation.setParams({ page: 'sync' }); }} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
+  const content = page === 'sync' ? <SyncSettings theme={theme} value={snapshot.sync} supportsPairing={snapshot.capabilities?.includes('sync.qrPairing') ?? false} perform={perform} setMessage={setMessage} /> : page === 'ai' ? <AISettings theme={theme} value={snapshot.ai} syncConfigured={snapshot.sync?.configured ?? false} capabilities={snapshot.capabilities ?? []} preferences={snapshot.preferences} perform={perform} openSync={() => { setMessage(''); navigation.setParams({ page: 'sync' }); }} /> : page === 'focus' ? <FocusSettings theme={theme} value={snapshot.pomodoro} preferences={snapshot.preferences} perform={perform} /> : page === 'calendar' ? <CalendarSettings theme={theme} value={snapshot.preferences} perform={perform} /> : page === 'modules' ? <ModuleSettings theme={theme} value={snapshot.preferences?.moduleOrder} supportsSelectionFeedback={snapshot.capabilities?.includes('feedback.selection') ?? false} perform={perform} /> : <AboutSettings theme={theme} value={snapshot.app} perform={perform} setMessage={setMessage} />;
 
   return <Screen theme={theme} backgroundColor={theme.background}>{page === 'modules' ? <View style={styles.modulePage}>{content}</View> : <KeyboardAwareScrollView style={styles.scroll} bottomOffset={24} alwaysBounceVertical contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>{content}{message ? <Text style={[styles.message, { color: theme.secondary }]}>{message}</Text> : null}</KeyboardAwareScrollView>}</Screen>;
 }
@@ -263,7 +264,7 @@ function AISettings({ theme, value, syncConfigured, capabilities, preferences, p
       tagline={t('settings.aiTagline')}
       status={configured ? `${t('settings.aiReady')} · ${status}` : status}
       statusLabel={`${configured ? t('settings.aiReady') : t('settings.aiNotConfigured')}, ${status}`}
-      tone={configured ? 'success' : 'warning'}
+      tone={configured ? 'success' : 'accent'}
     />
 
     {supportsBrief || supportsListSummary ? <>
@@ -359,14 +360,21 @@ function RowValue({ theme, text, chevron = true }: { theme: TempoTheme; text: st
 function providerLabel(item: AIProvider) {
   return item === 'selfHosted' ? t('settings.aiSelfHosted') : item === 'openAI' ? 'OpenAI' : item === 'deepSeek' ? 'DeepSeek' : t('settings.compatibleAPI');
 }
-function FocusSettings({ theme, value, perform }: any) {
-  return <Section theme={theme} title={t('settings.focusSection')}>
+function FocusSettings({ theme, value, preferences, perform }: any) {
+  return <><Section theme={theme} title={t('settings.focusSection')}>
     <ChoiceRow theme={theme} title={t('settings.focusDuration')} current={value?.focusMinutes ?? 25} choices={[25, 35, 45, 60]} unitKey="unit.minute" action={(focus: number) => perform('pomodoro.settings', { focus })} />
+    <Divider theme={theme} />
+    <ChoiceRow theme={theme} title={t('settings.shortBreakDuration')} current={value?.shortBreakMinutes ?? 5} choices={[3, 5, 10, 15]} unitKey="unit.minute" action={(shortBreak: number) => perform('pomodoro.settings', { shortBreak })} />
+    <Divider theme={theme} />
+    <ChoiceRow theme={theme} title={t('settings.longBreakDuration')} current={value?.longBreakMinutes ?? 15} choices={[10, 15, 20, 30]} unitKey="unit.minute" action={(longBreak: number) => perform('pomodoro.settings', { longBreak })} />
     <Divider theme={theme} />
     <ChoiceRow theme={theme} title={t('settings.dailyGoal')} current={value?.dailyFocusGoal ?? 4} choices={[2, 4, 6, 8]} unitKey="unit.item" action={(dailyFocusGoal: number) => perform('pomodoro.settings', { dailyFocusGoal })} />
     <Divider theme={theme} />
     <ChoiceRow theme={theme} title={t('settings.longBreakInterval')} current={value?.longBreakEvery ?? 4} choices={[2, 3, 4, 5]} unitKey="unit.time" action={(longBreakEvery: number) => perform('pomodoro.settings', { longBreakEvery })} />
-  </Section>;
+  </Section>
+  <Section theme={theme}>
+    <ToggleRow theme={theme} title={t('settings.completionSound')} detail={t('settings.completionSoundDetail')} value={preferences?.completionSound ?? true} onValueChange={(completionSound) => { void perform('preferences.save', { completionSound }).catch(() => undefined); }} />
+  </Section></>;
 }
 function CalendarSettings({ theme, value, perform }: any) { const save = (payload: Record<string, boolean>) => perform('preferences.save', payload); return <Section theme={theme}><ToggleRow theme={theme} title={t('settings.weekStartsMonday')} value={value?.weekStartsMonday ?? true} onValueChange={(weekStartsMonday) => save({ weekStartsMonday })} /><Divider theme={theme} /><ToggleRow theme={theme} title={t('settings.showFestivals')} value={value?.showFestivals ?? true} onValueChange={(showFestivals) => save({ showFestivals })} /><Divider theme={theme} /><ToggleRow theme={theme} title={t('settings.showTaskIndicators')} value={value?.showTaskIndicators ?? true} onValueChange={(showTaskIndicators) => save({ showTaskIndicators })} /></Section>; }
 function ModuleSettings({ theme, value, supportsSelectionFeedback, perform }: any) {
@@ -571,4 +579,4 @@ const styles = StyleSheet.create({
   promptInput: { minHeight: 112, fontSize: 15, lineHeight: 21, paddingHorizontal: grouped.content, paddingTop: 14, paddingBottom: 14 },
   rowValue: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 8, maxWidth: '45%' },
   rowValueText: { fontSize: 17, lineHeight: 22, flexShrink: 1 },
-  pairingHint: { paddingHorizontal: grouped.content, paddingTop: 10, paddingBottom: 16 }, cardButton: { marginHorizontal: 12, marginTop: 12 }, pageButton: { marginHorizontal: grouped.inset, marginBottom: 20 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, choice: { minHeight: grouped.rowHeight, paddingHorizontal: grouped.content, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },  moduleItem: { position: 'absolute', top: 0, left: 6, right: 6, height: MODULE_ROW_HEIGHT, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });
+  pairingHint: { paddingHorizontal: grouped.content, paddingTop: 10, paddingBottom: 16 }, cardButton: { alignSelf: 'flex-start', marginLeft: grouped.content, marginTop: 14 }, pageButton: { marginBottom: 20 }, pairingHintText: { fontSize: 13, lineHeight: 19 }, scroll: { flex: 1 }, content: { flexGrow: 1, paddingTop: 6, paddingBottom: 92 }, detailContent: { flexGrow: 1, paddingTop: 6, paddingBottom: 34 }, modulePage: { flex: 1, paddingTop: 6 }, message: { textAlign: 'center', fontSize: 13, lineHeight: 18, marginTop: 4, marginBottom: 12, paddingHorizontal: 24 }, choice: { minHeight: grouped.rowHeight, paddingHorizontal: grouped.content, flexDirection: 'row', alignItems: 'center', gap: 12 }, choiceTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 },  moduleItem: { position: 'absolute', top: 0, left: 6, right: 6, height: MODULE_ROW_HEIGHT, borderRadius: 14 }, moduleItemActive: { zIndex: 2, shadowColor: '#000000', shadowOpacity: .12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }, moduleHighlight: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14 }, modulePressable: { minHeight: 56, borderRadius: 14, overflow: 'hidden' }, moduleRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 3 }, moduleOrder: { width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, moduleOrderText: { fontSize: 13, lineHeight: 17, fontWeight: '600' }, moduleTitle: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '400', letterSpacing: -.2 }, moduleDivider: { position: 'absolute', left: 50, right: 11, bottom: 0, height: StyleSheet.hairlineWidth }, moduleHint: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13 }, moduleHintText: { flex: 1, fontSize: 13, lineHeight: 18, marginLeft: 2 }, });

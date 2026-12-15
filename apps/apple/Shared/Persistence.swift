@@ -58,22 +58,6 @@ enum SecureAIAPIKey {
   }
 }
 
-enum SecureWeatherAPIKey {
-  private static let account = "qingxu.weather.api-key.v1"
-
-  static func read() -> String {
-    KeychainSecret.read(account: account)
-  }
-
-  static func write(_ apiKey: String) throws {
-    try KeychainSecret.write(apiKey, account: account)
-  }
-
-  static func clear() {
-    KeychainSecret.clear(account: account)
-  }
-}
-
 private enum KeychainSecret {
   static func read(account: String) -> String {
     let query: [String: Any] = [
@@ -139,7 +123,6 @@ enum TempoInstallPrivacy {
     if !TempoFiles.hasPersistedInstallState {
       SecureSyncToken.clear()
       SecureAIAPIKey.clear()
-      SecureWeatherAPIKey.clear()
     }
     defaults.set(true, forKey: launchMarker)
   }

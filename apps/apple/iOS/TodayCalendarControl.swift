@@ -268,18 +268,23 @@ struct TodayCalendarControl: View {
           }
         // A ZStack, not a Group: an empty Group drops the frame, and days
         // without a mark would then sit lower than the days with one.
+        // A festival day keeps its task dot, in front of the name.
         ZStack {
-          if let festival {
-            Text(festival)
-              .font(.system(size: 9, weight: .medium))
-              .foregroundStyle(TempoPalette.quiet)
-              .lineLimit(1)
-              .minimumScaleFactor(0.8)
-          } else if marked {
-            Circle()
-              .fill(isSelected ? TempoPalette.accent : TempoPalette.quiet)
-              .frame(width: 4, height: 4)
+          HStack(spacing: 2) {
+            if marked {
+              Circle()
+                .fill(isSelected ? TempoPalette.accent : TempoPalette.quiet)
+                .frame(width: 4, height: 4)
+            }
+            if let festival {
+              Text(festival)
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(TempoPalette.quiet)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            }
           }
+          .padding(.horizontal, 2)
         }
         .frame(height: 11)
       }

@@ -17,10 +17,12 @@ type Scope = { kind: 'feed' | 'folder'; id: string };
 // The host summarizes at most this many articles per request, one at a time.
 const LIST_SUMMARY_BATCH = 8;
 
-export function RSSScreen({ theme, articles, subscriptions, folders, phase, listSummaries, command, consumeCommand, perform }: {
+export function RSSScreen({ theme, articles, subscriptions, folders, phase, listSummaries, aiConfigured, command, consumeCommand, perform }: {
   theme: TempoTheme; articles: RSSArticle[]; subscriptions: RSSSubscription[]; folders: RSSFolder[]; phase: string;
   /** Write a one-line AI summary for unread articles as they come into view. */
   listSummaries: boolean;
+  /** Whether the reader offers AI summary and translation. */
+  aiConfigured: boolean;
   command?: TempoCommand; consumeCommand: (command: TempoCommand) => void; perform: Perform;
 }) {
   const [query, setQuery] = useState('');
@@ -138,7 +140,7 @@ export function RSSScreen({ theme, articles, subscriptions, folders, phase, list
       </View>}
       renderItem={({ item, index }) => <ArticleRow theme={theme} article={item} summarizing={summarizing && !item.aiSummary && requestedSummaries.current.has(item.id)} first={index === 0} last={index === shown.length - 1} onPress={async () => { const full = await perform<RSSArticle>('rss.article', { id: item.id }); setArticle(full); }} />}
     />
-    <Sheet visible={!!article} onClose={() => setArticle(undefined)} theme={theme} snapPoints={['92%']}>{readerArticle ? <Reader theme={theme} article={readerArticle} perform={perform} onClose={() => setArticle(undefined)} /> : null}</Sheet>
+    <Sheet visible={!!article} onClose={() => setArticle(undefined)} theme={theme} snapPoints={['92%']}>{readerArticle ? <Reader theme={theme} article={readerArticle} aiConfigured={aiConfigured} perform={perform} onClose={() => setArticle(undefined)} /> : null}</Sheet>
     <Sheet visible={adding} onClose={() => setAdding(false)} theme={theme} snapPoints={['48%', '82%']}><View style={styles.addBody}><Text style={[styles.sheetTitle, { color: theme.text }]}>{t('rss.addTitle')}</Text><TextInput autoCapitalize="none" keyboardType="url" value={url} onChangeText={setURL} placeholder="https://example.com/feed.xml" placeholderTextColor={theme.tertiary} style={[styles.urlInput, { color: theme.text, backgroundColor: theme.surfaceMuted }]} /><PrimaryButton theme={theme} label={t('rss.add')} disabled={!url.trim()} onPress={async () => { await perform('rss.add', { url: url.trim() }); setURL(''); setAdding(false); }} /></View></Sheet>
   </Screen>;
 }
@@ -183,7 +185,7 @@ function ReaderIcon({ theme, symbol, label, active = false, onPress }: { theme: 
   </Pressable>;
 }
 
-function Reader({ theme, article, perform, onClose }: { theme: TempoTheme; article: RSSArticle; perform: Perform; onClose: () => void }) {
+function Reader({ theme, article, aiConfigured, perform, onClose }: { theme: TempoTheme; article: RSSArticle; aiConfigured: boolean; perform: Perform; onClose: () => void }) {
   const web = useRef<WebView>(null); const [loading, setLoading] = useState(false); const [summary, setSummary] = useState('');
   // The page is any site a feed links to. Only the extraction we injected for
   // the latest tap may start a (paid) translation, and only once.
@@ -199,20 +201,22 @@ function Reader({ theme, article, perform, onClose }: { theme: TempoTheme; artic
   }
   async function summarize() { setLoading(true); try { setSummary(await perform<string>('rss.summarize', { id: article.id })); } finally { setLoading(false); } }
   const appearanceScript = readerAppearanceScript(theme);
-  return <View style={styles.reader}>
+  // The sheet closes by pulling it down, like a system sheet, so the header
+  // carries only the article's own actions. VoiceOver closes it with the
+  // escape gesture.
+  return <View style={styles.reader} accessibilityViewIsModal onAccessibilityEscape={onClose}>
     <View style={styles.readerHeader}>
-      <ReaderIcon theme={theme} symbol="xmark" label={t('rss.close')} onPress={onClose} />
       <View style={styles.flex} />
       <ReaderIcon theme={theme} symbol={article.isStarred ? 'star.fill' : 'star'} label={article.isStarred ? t('rss.unstar') : t('rss.star')} active={article.isStarred} onPress={() => void perform('rss.toggleStar', { id: article.id }).catch(() => undefined)} />
       <ReaderIcon theme={theme} symbol={article.isRead ? 'envelope.badge' : 'envelope.open'} label={article.isRead ? t('rss.markUnread') : t('rss.markRead')} onPress={() => void perform('rss.toggleRead', { id: article.id }).catch(() => undefined)} />
       {article.link ? <ReaderIcon theme={theme} symbol="safari" label={t('rss.openInSafari')} onPress={() => void perform('url.open', { url: article.link }).catch(() => undefined)} /> : null}
       {article.link ? <ReaderIcon theme={theme} symbol="square.and.arrow.up" label={t('rss.share')} onPress={() => void Share.share({ url: article.link, message: article.title }).catch(() => undefined)} /> : null}
     </View>
-    <View style={styles.readerActions}>
-      <Pill theme={theme} label={t('rss.aiSummary')} onPress={() => void summarize()} />
-      <Pill theme={theme} label={t('rss.translate')} onPress={() => void translate()} />
+    {aiConfigured ? <View style={styles.readerActions}>
+      <Pill theme={theme} label={`✦ ${t('rss.aiSummary')}`} onPress={() => void summarize()} />
+      <Pill theme={theme} label={`✦ ${t('rss.translate')}`} onPress={() => void translate()} />
       {loading ? <ActivityIndicator color={theme.accent} /> : null}
-    </View>
+    </View> : null}
     {summary ? <View style={[styles.summaryBox, { backgroundColor: theme.surface }]}><Text style={[styles.summaryText, { color: theme.text }]}>{summary}</Text></View> : null}
     <WebView key={theme.dark ? 'dark' : 'light'} ref={web} source={article.link ? { uri: article.link } : { html: article.content ?? article.summary }} onMessage={message} injectedJavaScriptBeforeContentLoaded={appearanceScript} injectedJavaScript={appearanceScript} sharedCookiesEnabled allowsBackForwardNavigationGestures style={{ backgroundColor: theme.background }} />
   </View>;
