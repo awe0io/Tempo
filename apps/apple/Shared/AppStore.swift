@@ -336,9 +336,9 @@ final class AppStore: ObservableObject {
     let operation = Task { [weak self] in
       guard let self else { return false }
       var succeeded = await self.performSync()
-      // A full batch means more may be waiting. Drain them here so a manual
-      // sync with automatic sync off still uploads everything.
-      while succeeded, self.lastBatchWasFull, !self.dirtyTaskIDs.isEmpty, !Task.isCancelled {
+      // A full batch or a server rollback leaves uploads waiting. Send them
+      // here so a manual sync with automatic sync off still finishes the job.
+      while succeeded, self.needsAnotherSync, !Task.isCancelled {
         succeeded = await self.performSync()
       }
       return succeeded
@@ -354,6 +354,10 @@ final class AppStore: ObservableObject {
   /// server's body and per-request limits, and the follow-up syncs send the rest.
   private static let maxTasksPerSync = 500
   private var lastBatchWasFull = false
+  private var serverRolledBack = false
+  private var needsAnotherSync: Bool {
+    (lastBatchWasFull || serverRolledBack) && (!dirtyTaskIDs.isEmpty || pomodoroDirty)
+  }
 
   private func performSync() async -> Bool {
     let sentTaskVersions = Dictionary(uniqueKeysWithValues: tasks
@@ -362,6 +366,7 @@ final class AppStore: ObservableObject {
       .map { ($0.id, $0.updatedAt) })
     let outgoingTasks = tasks.filter { sentTaskVersions[$0.id] != nil }
     lastBatchWasFull = sentTaskVersions.count == Self.maxTasksPerSync
+    serverRolledBack = false
     let sentPomodoroVersion = pomodoroDirty ? pomodoro.updatedAt : nil
     let outgoingPomodoro = pomodoroDirty ? pomodoro : nil
 
@@ -401,6 +406,7 @@ final class AppStore: ObservableObject {
           // uploaded again, so treat every local record as pending.
           dirtyTaskIDs = Set(tasks.map(\.id))
           pomodoroDirty = true
+          serverRolledBack = true
         }
         lastRevision = revision
       }
@@ -417,7 +423,9 @@ final class AppStore: ObservableObject {
     } catch SyncClientError.clockAhead(let serverTime) {
       // Recalibrate against the server and pull this device's future-dated
       // pending edits back to "now" so the next attempt is accepted.
-      serverOffset = serverTime.timeIntervalSinceNow
+      let correction = serverTime.timeIntervalSinceNow - serverOffset
+      serverOffset += correction
+      shiftUnsentTimer(by: correction)
       restampFutureDirtyRecords()
       syncPhase = .syncing
       scheduleSync(delay: .milliseconds(200))
@@ -427,6 +435,18 @@ final class AppStore: ObservableObject {
       scheduleSync(delay: .seconds(8))
       return false
     }
+  }
+
+  /// A timer started on the uncorrected clock has its anchors in that clock.
+  /// Move them with the correction so the running phase keeps its remaining
+  /// (or elapsed) time instead of growing by the clock error.
+  private func shiftUnsentTimer(by correction: TimeInterval) {
+    guard pomodoroDirty, pomodoro.status == .running, correction != 0 else { return }
+    pomodoro.endsAt = pomodoro.endsAt?.addingTimeInterval(correction)
+    pomodoro.startedAt = pomodoro.startedAt?.addingTimeInterval(correction)
+    displayedRemainingSeconds = pomodoro.remaining(at: estimatedNow)
+    try? TempoFiles.save(pomodoro, name: "pomodoro.json")
+    refreshSystemSurfaces()
   }
 
   private func restampFutureDirtyRecords() {
