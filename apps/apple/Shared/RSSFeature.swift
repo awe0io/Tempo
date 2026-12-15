@@ -357,6 +357,97 @@ final class RSSStore: ObservableObject {
     cloudStateChanged()
   }
 
+  func renameFolder(id: String, title: String) {
+    let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !clean.isEmpty, let index = folders.firstIndex(where: { $0.id == id }) else { return }
+    folders[index].title = clean
+    folders[index].updatedAt = estimatedNow
+    folders.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    persist()
+    cloudStateChanged()
+  }
+
+  /// Deletes the folder only: its feeds stay, outside any folder.
+  func deleteFolder(id: String) {
+    guard let folder = folders.first(where: { $0.id == id }) else { return }
+    let now = estimatedNow
+    var tombstone = folder
+    tombstone.deletedAt = now
+    tombstone.updatedAt = now
+    folderTombstones.removeAll { $0.id == id }
+    folderTombstones.append(tombstone)
+    folders.removeAll { $0.id == id }
+    for index in subscriptions.indices where subscriptions[index].folderID == id {
+      subscriptions[index].folderID = nil
+      subscriptions[index].updatedAt = now
+    }
+    persist()
+    cloudStateChanged()
+  }
+
+  /// Adds the feeds an OPML file lists, and the folders they sit in, without
+  /// waiting for each feed to answer: a refresh afterwards fills them in, and
+  /// marks the ones that fail. Feeds already here are skipped.
+  func importOPML(_ data: Data) throws -> (added: Int, skipped: Int) {
+    let entries = try RSSOPML.parse(data)
+    let now = estimatedNow
+    var known = Set(subscriptions.map { Self.feedKey($0.feedURL) })
+    var added = 0
+    var skipped = 0
+    for entry in entries {
+      let normalized = entry.feedURL.contains("://") ? entry.feedURL : "https://\(entry.feedURL)"
+      guard let url = URL(string: normalized), let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https", url.host != nil,
+            known.insert(Self.feedKey(url.absoluteString)).inserted
+      else {
+        skipped += 1
+        continue
+      }
+      var folderID: String?
+      if let name = entry.folder?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+        if let existing = folders.first(where: { $0.title.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+          folderID = existing.id
+        } else {
+          let folder = RSSFolder(id: UUID().uuidString, title: name, createdAt: now, updatedAt: now)
+          folders.append(folder)
+          folderID = folder.id
+        }
+      }
+      subscriptions.append(RSSSubscription(
+        id: UUID().uuidString,
+        title: entry.title,
+        feedURL: url.absoluteString,
+        siteURL: entry.siteURL,
+        createdAt: now,
+        lastFetchedAt: nil,
+        folderID: folderID,
+        iconURL: entry.siteURL.flatMap { RSSStore.faviconURL(for: $0) },
+        lastError: nil,
+        updatedAt: now
+      ))
+      added += 1
+    }
+    guard added > 0 else { return (0, skipped) }
+    folders.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    subscriptions.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    persist()
+    cloudStateChanged()
+    return (added, skipped)
+  }
+
+  func exportOPML() -> Data {
+    RSSOPML.export(subscriptions: subscriptions, folders: folders)
+  }
+
+  /// Same feed whatever the scheme's case or a trailing slash.
+  private static func feedKey(_ address: String) -> String {
+    var key = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if key.hasPrefix("http://") { key.removeFirst("http://".count) }
+    if key.hasPrefix("https://") { key.removeFirst("https://".count) }
+    while key.hasSuffix("/") { key.removeLast() }
+    return key
+  }
+
   @discardableResult
   func syncNow() async -> Bool {
     if let activeCloudSync {

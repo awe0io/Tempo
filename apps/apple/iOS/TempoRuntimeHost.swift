@@ -401,6 +401,8 @@ private struct TempoRuntimeChrome: View {
         commandButton("刷新全部", symbol: "arrow.clockwise", command: "refreshFeeds")
         Divider()
         commandButton("全部标为已读", symbol: "checkmark.circle", command: "markAllRead")
+        Divider()
+        commandButton("管理订阅", symbol: "list.bullet", command: "manageFeeds")
       case .settings, .tools:
         EmptyView()
       }

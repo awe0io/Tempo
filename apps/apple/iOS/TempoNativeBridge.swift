@@ -79,7 +79,7 @@ final class TempoNativeRegistry {
       "capabilities": [
         "feedback.selection", "feedback.taskToggle", "navigation.tools", "navigation.toolChromeProgress",
         "sync.qrPairing", "calendar.festivals", "task.addPriority",
-        "ai.parseTask", "ai.brief", "rss.listSummary", "today.nativeCalendar",
+        "ai.parseTask", "ai.brief", "rss.listSummary", "today.nativeCalendar", "rss.manage",
       ],
       "preferences": [
         "appearance": appearance,
@@ -335,6 +335,32 @@ final class TempoNativeRegistry {
         throw BridgeError.notFound
       }
       rssStore?.delete(feed)
+      return ["ok": true]
+    case "rss.moveFeed":
+      guard let rssStore, let feed = rssStore.subscriptions.first(where: { $0.id == payload.string("id") }) else {
+        throw BridgeError.notFound
+      }
+      rssStore.move(feed, to: payload.optionalString("folderID"))
+      return ["ok": true]
+    case "rss.renameFolder":
+      rssStore?.renameFolder(id: payload.string("id"), title: payload.string("title"))
+      return ["ok": true]
+    case "rss.deleteFolder":
+      rssStore?.deleteFolder(id: payload.string("id"))
+      return ["ok": true]
+    case "rss.importOPML":
+      guard let rssStore else { throw BridgeError.notReady }
+      guard let url = try await TempoRSSFiles.shared.pickOPML() else { return ["cancelled": true] }
+      defer { try? FileManager.default.removeItem(at: url) }
+      // A subscription list is a few hundred KB at most.
+      let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+      guard size <= 5 * 1024 * 1024 else { throw TempoRSSFilesError.tooLarge }
+      let result = try rssStore.importOPML(try Data(contentsOf: url))
+      if result.added > 0 { Task { await rssStore.refresh() } }
+      return ["added": result.added, "skipped": result.skipped]
+    case "rss.exportOPML":
+      guard let rssStore else { throw BridgeError.notReady }
+      try TempoRSSFiles.shared.share(rssStore.exportOPML(), fileName: "Tempo.opml")
       return ["ok": true]
     case "rss.article":
       guard let article = article(payload.string("id")) else { throw BridgeError.notFound }
