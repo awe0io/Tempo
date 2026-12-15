@@ -444,3 +444,16 @@ private struct TempoRuntimeChrome: View {
     }
   }
 }
+
+private extension AppTab {
+  var runtimeRoute: String {
+    switch self {
+    case .inbox: "inbox"
+    case .today: "today"
+    case .pomodoro: "focus"
+    case .rss: "rss"
+    case .settings: "settings"
+    case .tools: "tools"
+    }
+  }
+}
