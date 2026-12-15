@@ -17,7 +17,7 @@ Back to: [Documentation home](index.md) · [Design guidelines](DESIGN.md) · [Ar
 | --- | --- |
 | Tasks | Today, optional Inbox, projects, notes, start and due dates, completion, restoration, deletion, and rescheduling |
 | Calendar | Week view, continuous expansion to month view, date selection, and holidays |
-| Focus | Pomodoro countdown, count-up timer, custom durations and daily goals, automatic break cycles, annual heatmap, and focus statistics |
+| Focus | Pomodoro countdown, count-up timer, custom durations and daily goals, automatic break cycles, phase-end local notifications, annual heatmap, and focus statistics |
 | Sync | Automatic sync of tasks, Pomodoro, and RSS reading state; low-latency foreground change notifications and reconnection fallback |
 | RSS | Source folders, unread and saved articles, search, offline cache, article view, translation, and AI summaries |
 | AI | Self-hosted proxy or direct compatible API; RSS summaries and translation, lightweight task planning, and connection tests |

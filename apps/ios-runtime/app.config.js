@@ -57,6 +57,13 @@ module.exports = {
       requestHeaders: {
         'expo-channel-name': 'production',
       },
+      // Apps built with this certificate accept only updates signed with its
+      // private key (the EXPO_UPDATES_PRIVATE_KEY secret; see docs/DEPLOYMENT.md).
+      codeSigningCertificate: './certs/certificate.pem',
+      codeSigningMetadata: {
+        keyid: 'main',
+        alg: 'rsa-v1_5-sha256',
+      },
     },
     runtimeVersion,
     extra: {

@@ -22,6 +22,9 @@ final class TempoNativeRegistry {
   private var subscriptions = Set<AnyCancellable>()
   private var revision = 0
   private var pendingEmission: Task<Void, Never>?
+  /// The running bundle applies "tempo.tick" (just the countdown) on its own;
+  /// an older bundle only reads full snapshots.
+  private var runtimeAcceptsTicks = false
   private var messageListenerID: String?
   /// One-line AI summaries for the article list, by article ID.
   private lazy var listSummaries: [String: String] = TempoFiles.load([String: String].self, name: Self.listSummaryFile) ?? [:]
@@ -47,6 +50,9 @@ final class TempoNativeRegistry {
 
     store.objectWillChange
       .sink { [weak self] _ in self?.scheduleEmission() }
+      .store(in: &subscriptions)
+    store.remainingSecondsPublisher
+      .sink { [weak self] seconds in self?.emitRemainingSeconds(seconds) }
       .store(in: &subscriptions)
     rssStore.objectWillChange
       .sink { [weak self] _ in self?.scheduleEmission() }
@@ -438,10 +444,12 @@ final class TempoNativeRegistry {
   private func handleMessage(_ message: [String: Any?]) async {
     guard let type = message["type"] as? String else { return }
     if type == "tempo.ready" {
+      let features = message["features"] as? [String] ?? []
+      runtimeAcceptsTicks = features.contains("snapshot.tick")
       NotificationCenter.default.post(
         name: .tempoRuntimeReady,
         object: nil,
-        userInfo: ["features": message["features"] as? [String] ?? []]
+        userInfo: ["features": features]
       )
       return
     }
@@ -521,6 +529,17 @@ final class TempoNativeRegistry {
       guard !Task.isCancelled else { return }
       self?.emitSnapshot()
     }
+  }
+
+  private func emitRemainingSeconds(_ seconds: Int) {
+    guard runtimeAcceptsTicks else {
+      scheduleEmission()
+      return
+    }
+    BrownfieldMessaging.sendMessage([
+      "type": "tempo.tick",
+      "displayedRemainingSeconds": seconds,
+    ])
   }
 
   private func emitSnapshot() {

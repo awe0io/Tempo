@@ -10,7 +10,21 @@ enum TempoFiles {
   static func load<T: Decodable>(_ type: T.Type, name: String) -> T? {
     let url = root.appendingPathComponent(name)
     guard let data = try? Data(contentsOf: url) else { return nil }
-    return try? TempoCoding.decoder.decode(type, from: data)
+    do {
+      return try TempoCoding.decoder.decode(type, from: data)
+    } catch {
+      // The caller starts empty and the next save overwrites this file. Keep
+      // the unreadable bytes beside it so the data can still be recovered.
+      preserveUnreadable(url)
+      return nil
+    }
+  }
+
+  private static func preserveUnreadable(_ url: URL) {
+    let stamp = Int(Date().timeIntervalSince1970)
+    let backup = url.deletingLastPathComponent()
+      .appendingPathComponent("\(url.lastPathComponent).unreadable-\(stamp)")
+    try? FileManager.default.copyItem(at: url, to: backup)
   }
 
   static func save<T: Encodable>(_ value: T, name: String) throws {
