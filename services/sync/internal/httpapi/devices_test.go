@@ -80,6 +80,27 @@ func (d deviceTestServer) register(token string) (*httptest.ResponseRecorder, ma
 	return response, output
 }
 
+func (d deviceTestServer) sharedTokenUsers() []string {
+	d.t.Helper()
+	response := d.do(http.MethodGet, "/v1/devices", testToken, "127.0.0.1:5000", "")
+	if response.Code != http.StatusOK {
+		d.t.Fatalf("device list: %d %s", response.Code, response.Body)
+	}
+	var listing struct {
+		SharedTokenUsers []struct {
+			Name string `json:"name"`
+		} `json:"sharedTokenUsers"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &listing); err != nil {
+		d.t.Fatal(err)
+	}
+	names := make([]string, 0, len(listing.SharedTokenUsers))
+	for _, user := range listing.SharedTokenUsers {
+		names = append(names, user.Name)
+	}
+	return names
+}
+
 // A device paired before per-device credentials still holds SYNC_TOKEN. Its
 // sync answer says "shared"; it exchanges the token for its own credential.
 func TestSharedTokenDeviceMigratesToOwnCredential(t *testing.T) {
@@ -91,8 +112,15 @@ func TestSharedTokenDeviceMigratesToOwnCredential(t *testing.T) {
 	if response.Code != http.StatusCreated || !tokenPattern.MatchString(output["token"]) || output["deviceId"] == "" {
 		t.Fatalf("register: %d %s", response.Code, response.Body)
 	}
+	if users := d.sharedTokenUsers(); len(users) != 1 || users[0] != "old-iphone" {
+		t.Fatalf("shared token users before migration = %v", users)
+	}
 	if got := d.syncAs(output["token"], "old-iphone").Credential; got != "device" {
 		t.Fatalf("credential after migration = %q", got)
+	}
+	// Its first sync with its own credential takes it off the shared list.
+	if users := d.sharedTokenUsers(); len(users) != 0 {
+		t.Fatalf("shared token users after migration = %v", users)
 	}
 	// A retry with the same installation key returns the same credential.
 	first := d.do(http.MethodPost, "/v1/devices/register", testToken, "", `{"name":"iPad","key":"install-9"}`)

@@ -209,6 +209,7 @@ func (s *Server) sync(response http.ResponseWriter, request *http.Request) {
 		s.noteSharedUse(input.DeviceID)
 	} else {
 		s.devices.Rename(caller.deviceID, input.DeviceID)
+		s.forgetSharedUse(input.DeviceID)
 	}
 
 	tasks := make([]store.Task, 0, len(input.Tasks))
@@ -455,7 +456,9 @@ func localServerRequest(request *http.Request) bool {
 }
 
 // noteSharedUse remembers which devices still sync with SYNC_TOKEN, so the
-// administrator can see when it is safe to turn shared access off.
+// administrator can see when it is safe to turn shared access off. Devices
+// are keyed by the name they report; forgetSharedUse drops a name once a sync
+// under it uses a device credential.
 func (s *Server) noteSharedUse(deviceName string) {
 	s.sharedMu.Lock()
 	defer s.sharedMu.Unlock()
@@ -465,6 +468,15 @@ func (s *Server) noteSharedUse(deviceName string) {
 	if len(s.sharedUsers) < 200 {
 		s.sharedUsers[deviceName] = time.Now().UTC()
 	}
+}
+
+// forgetSharedUse removes a device from the shared-token list after it syncs
+// with its own credential. If another device still uses SYNC_TOKEN under the
+// same name, its next sync adds the name back.
+func (s *Server) forgetSharedUse(deviceName string) {
+	s.sharedMu.Lock()
+	defer s.sharedMu.Unlock()
+	delete(s.sharedUsers, deviceName)
 }
 
 func (s *Server) writeDecodeError(response http.ResponseWriter, err error) {
