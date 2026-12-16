@@ -105,6 +105,23 @@ tar -C data -czf "tempo-sync-$(date +%F-%H%M%S).tar.gz" store.json
 docker compose start sync
 ```
 
+## Restore
+
+```bash
+docker compose stop sync
+tar -C data -xzf /safe/path/tempo-sync-DATE.tar.gz
+sudo chown -R 65532:65532 data
+sudo chmod 700 data
+sudo chmod 600 data/store.json
+docker compose run --rm sync rotate-store-id
+docker compose up -d
+curl -fsS http://127.0.0.1:8080/health
+```
+
+Keep a copy of the current `store.json` before restoring. Never let two sync containers write the same directory.
+
+`rotate-store-id` gives the restored data a new store ID. On their next sync clients see the ID change and upload their local data again, bringing back tasks, deletions, and read states newer than the backup. When only `store.json` is restored the server also notices at startup and changes the ID (see the [sync protocol](SYNC_PROTOCOL.md#real-time-change-notifications)), but a whole-volume snapshot restore cannot be detected, so the restore procedure always runs this step.
+
 Protect `.env`, `store.json`, and backups as sensitive data. The current server is single-user and the data file is not end-to-end encrypted from the host administrator.
 
 ## Troubleshooting

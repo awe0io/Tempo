@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -193,9 +194,37 @@ func TestChangesRequiresAuthenticationAndReturnsCurrentRevision(t *testing.T) {
 		t.Fatalf("unauthorized status = %d", response.Code)
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/v1/changes?since=0", nil)
+	synced := performSync(handler, []byte(`{"deviceId":"ios","tasks":[{"id":"a","updatedAt":"2026-08-28T08:00:00Z"}]}`))
+	if synced.Code != http.StatusOK {
+		t.Fatalf("sync status = %d, body = %s", synced.Code, synced.Body)
+	}
+	var syncOutput syncResponse
+	if err := json.Unmarshal(synced.Body.Bytes(), &syncOutput); err != nil {
+		t.Fatal(err)
+	}
+	if syncOutput.StoreID == "" {
+		t.Fatal("sync response has no storeId")
+	}
+
+	output := getChanges(t, handler, "/v1/changes?since=0")
+	if !output.Changed || output.Revision == 0 || output.StoreID != syncOutput.StoreID {
+		t.Fatalf("unexpected changes response: %#v", output)
+	}
+
+	// A client following another store's history is answered at once, even
+	// when its revision would otherwise make it wait.
+	started := time.Now()
+	output = getChanges(t, handler, fmt.Sprintf("/v1/changes?since=%d&store=0123456789abcdef0123456789abcdef", output.Revision))
+	if !output.Changed || output.StoreID != syncOutput.StoreID || time.Since(started) > 5*time.Second {
+		t.Fatalf("store mismatch not answered at once: %#v", output)
+	}
+}
+
+func getChanges(t *testing.T, handler http.Handler, target string) changesResponse {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodGet, target, nil)
 	request.Header.Set("Authorization", "Bearer "+testToken)
-	response = httptest.NewRecorder()
+	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body)
@@ -204,9 +233,7 @@ func TestChangesRequiresAuthenticationAndReturnsCurrentRevision(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &output); err != nil {
 		t.Fatal(err)
 	}
-	if !output.Changed || output.Revision == 0 {
-		t.Fatalf("unexpected changes response: %#v", output)
-	}
+	return output
 }
 
 func TestSyncRejectsOversizedBody(t *testing.T) {

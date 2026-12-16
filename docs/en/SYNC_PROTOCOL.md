@@ -140,7 +140,8 @@ The response contains the complete merged server state:
     "updatedAt": "2026-08-28T08:30:00.000Z"
   },
   "serverTime": "2026-08-28T08:30:01.123Z",
-  "revision": 1787905801123
+  "revision": 1787905801123,
+  "storeId": "3f1c2a9be0d84e7f9a6b5c4d3e2f1a0b"
 }
 ```
 
@@ -184,28 +185,32 @@ RSS is a singleton document containing:
 
 All three lists merge item by item rather than as a whole document: for the same `id`, compare the item's own `updatedAt` (older subscriptions without `updatedAt` use `createdAt`) and the newer one wins. On a tie the server copy stays, but a deletion tombstone (with `deletedAt`) beats a live copy. Items only one side knows are kept, so two devices adding feeds or reading articles never overwrite each other; deleting a feed or folder syncs as a tombstone. The document `updatedAt` becomes the later of the two. `articleStates` keeps at most 5,000 entries: every starred one, then the most recently changed. Server and clients apply the same rules, and resubmitting does not advance the revision.
 
-Clients upload states only for articles the user touched (an article never opened, starred, or marked gets no state, so an "unread" default never overwrites a read state from another device), and they upload every article state they remember, including articles no longer cached on the device. Without local edits they only pull (`rss` omitted). When the main sync sees a new revision it tells RSS to pull; when the server revision goes backwards RSS uploads all of its state again.
+Clients upload states only for articles the user touched (an article never opened, starred, or marked gets no state, so an "unread" default never overwrites a read state from another device), and they upload every article state they remember, including articles no longer cached on the device. Without local edits they only pull (`rss` omitted). When the main sync sees a new revision it tells RSS to pull; when the server revision goes backwards or its store ID changes, RSS uploads all of its state again.
 
 Article titles, summaries, HTML, and bodies are not uploaded to sync. Each device fetches source content independently and applies synced state using stable article IDs.
 
 ## Real-time change notifications
 
 ```http
-GET /v1/changes?since=1787905801123
+GET /v1/changes?since=1787905801123&store=3f1c2a9be0d84e7f9a6b5c4d3e2f1a0b
 Authorization: Bearer <SYNC_TOKEN>
 ```
 
 Return immediately when data changes:
 
 ```json
-{"revision":1787905801124,"changed":true}
+{"revision":1787905801124,"changed":true,"storeId":"3f1c2a9be0d84e7f9a6b5c4d3e2f1a0b"}
 ```
 
-If nothing changes within 25 seconds, return the current revision and `changed: false`. If `since` is greater than the current server revision (the server was restored from an older backup), still wait for the timeout or a change, then return the lower current revision with `changed: true` (not immediately, so older clients do not spin). This endpoint carries no user data. Clients call `/v1/sync` only when the returned revision differs from the one they recorded. The client long-poll timeout must exceed 25 seconds and must not stack the internal retries used for ordinary requests.
+If nothing changes within 25 seconds, return the current revision and `changed: false`. `store` is optional and carries the store ID the client recorded; when it differs from the server's current ID, return the current revision with `changed: true` at once. Without `store`, if `since` is greater than the current server revision (the server was restored from an older backup), still wait for the timeout or a change, then return the lower current revision with `changed: true` (not immediately, so older clients do not spin). This endpoint carries no user data. Clients call `/v1/sync` only when the returned revision differs from the one they recorded. The client long-poll timeout must exceed 25 seconds and must not stack the internal retries used for ordinary requests.
 
 A foreground device keeps one waiting request. A full sync every 60 seconds handles network changes and reconnection. Clients persist the last revision and retry failures with jittered backoff of 1, 2, 4, 8, and at most 16 seconds. Reverse-proxy read timeouts must exceed 25 seconds, and this endpoint must not be cached.
 
-`revision` is a persisted monotonic identifier within the current data directory, not a business timestamp. Do not compare it across different data directories. Normal restart does not move it backward; restoring an old backup or changing servers establishes a new baseline through the next full sync: when a full sync returns a revision lower than the recorded one, the client adopts it and marks every local task and the Pomodoro as pending so data the server lost is uploaded again.
+`revision` is a persisted monotonic identifier, not a business timestamp, and is only comparable within one `storeId`. Normal restart does not move it backward.
+
+`storeId` is a random 32-character hex value naming one continuous history of the data file; it is kept in `store.json`. Every time the server writes the data file it records the store ID, revision, and SHA-256 of that write in `.store.json.head` in the same directory. If the data file does not match it at startup (a backup was restored, the file was edited by hand, or the head is missing), the server picks a new store ID, keeps the file's revision, and logs it. Restoring only `store.json` as in the [deployment guide](DEPLOYMENT.md#restore) leaves the old head in place, which no longer matches, so the ID always changes; a whole-volume snapshot brings the head back too, so the restore procedure ends with an explicit `tempo-sync rotate-store-id`.
+
+Clients persist the last revision and store ID. When a full sync returns a different store ID, or (for servers that return none) a revision lower than the recorded one, the server has lost data: the client adopts the new revision and ID, marks every local task and the Pomodoro as pending, and has RSS upload all of its state again, so data the server lost comes back. The first store ID a client sees is only recorded, not a reason to upload again. Changing servers clears the recorded revision and store ID. Older clients compare revisions only: after a restore the server reports the backup's (lower) revision, so an older client notices if it syncs before the server has written past its recorded revision.
 
 ## AI proxy
 

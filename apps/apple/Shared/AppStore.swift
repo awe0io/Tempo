@@ -33,6 +33,9 @@ private struct SyncMetadata: Codable {
   var revision: UInt64
   var dirtyTaskIDs: Set<String>
   var pomodoroDirty: Bool
+  /// The server store this revision belongs to; nil until a server that
+  /// reports one answers.
+  var storeID: String?
 }
 
 @MainActor
@@ -64,6 +67,7 @@ final class AppStore: ObservableObject {
   private var serverOffset: TimeInterval = 0
   private var lastAutomaticSync = Date()
   private var lastRevision: UInt64 = 0
+  private var lastStoreID: String?
   private var changeFeedGeneration = 0
   private var dirtyTaskIDs: Set<String> = []
   private var pomodoroDirty = false
@@ -79,6 +83,7 @@ final class AppStore: ObservableObject {
     aiSettings.apiKey = SecureAIAPIKey.read()
     if let metadata = TempoFiles.load(SyncMetadata.self, name: "sync-state.json") {
       lastRevision = metadata.revision
+      lastStoreID = metadata.storeID
       dirtyTaskIDs = metadata.dirtyTaskIDs
       pomodoroDirty = metadata.pomodoroDirty
     } else {
@@ -308,6 +313,7 @@ final class AppStore: ObservableObject {
     syncSettings = settings
     if serverChanged {
       lastRevision = 0
+      lastStoreID = nil
       dirtyTaskIDs = Set(tasks.map(\.id))
       pomodoroDirty = true
       try persistSyncMetadata()
@@ -437,18 +443,24 @@ final class AppStore: ObservableObject {
          localPomodoroBeforeMerge.updatedAt == sentPomodoroVersion {
         pomodoroDirty = false
       }
-      let revisionChanged = response.revision.map { $0 != lastRevision } ?? false
-      let serverWentBack = response.revision.map { $0 < lastRevision } ?? false
+      // A different store ID means the server's data was restored or
+      // replaced; a lower revision means the same for servers without one.
+      // The first ID a device sees is only recorded.
+      let storeChanged = response.storeId.map { id in lastStoreID.map { $0 != id } ?? false } ?? false
+      let revisionChanged = storeChanged || (response.revision.map { $0 != lastRevision } ?? false)
+      let serverWentBack = storeChanged || (response.revision.map { $0 < lastRevision } ?? false)
+      if serverWentBack {
+        // Anything this device knows that the server lost has to be uploaded
+        // again, so treat every local record as pending.
+        dirtyTaskIDs = Set(tasks.map(\.id))
+        pomodoroDirty = true
+        serverRolledBack = true
+      }
       if let revision = response.revision {
-        if revision < lastRevision {
-          // The server's history went backwards (restored from an older backup
-          // or reset). Anything this device knows that the server lost has to be
-          // uploaded again, so treat every local record as pending.
-          dirtyTaskIDs = Set(tasks.map(\.id))
-          pomodoroDirty = true
-          serverRolledBack = true
-        }
         lastRevision = revision
+      }
+      if let storeID = response.storeId {
+        lastStoreID = storeID
       }
       try persistAll()
       try persistSyncMetadata()
@@ -579,7 +591,8 @@ final class AppStore: ObservableObject {
       SyncMetadata(
         revision: lastRevision,
         dirtyTaskIDs: dirtyTaskIDs,
-        pomodoroDirty: pomodoroDirty
+        pomodoroDirty: pomodoroDirty,
+        storeID: lastStoreID
       ),
       name: "sync-state.json"
     )
@@ -629,14 +642,17 @@ final class AppStore: ObservableObject {
       do {
         let change = try await client.waitForChanges(
           settings: syncSettings,
-          since: lastRevision
+          since: lastRevision,
+          storeID: lastStoreID
         )
         guard !Task.isCancelled, generation == changeFeedGeneration else { return }
         failureCount = 0
         // Any revision other than ours means there is something to fetch: a
-        // newer one is a change from another device, an older one means the
-        // server was restored or reset and performSync re-uploads local data.
-        if change.revision != lastRevision {
+        // newer one is a change from another device, an older one (or another
+        // store ID) means the server was restored or reset and performSync
+        // re-uploads local data.
+        let storeChanged = change.storeId.map { id in lastStoreID.map { $0 != id } ?? false } ?? false
+        if change.revision != lastRevision || storeChanged {
           let succeeded = await syncNow()
           if !succeeded {
             failureCount = 1

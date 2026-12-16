@@ -26,6 +26,16 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "rotate-store-id" {
+		// Run with the service stopped, as the last step of restoring a backup.
+		dataFile := envOrDefault("SYNC_DATA_FILE", "./data/store.json")
+		storeID, err := store.RotateIdentity(dataFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("新的 store ID / New store ID: %s\n客户端下次同步会重新上传本机数据。/ Clients upload their data again on their next sync.\n", storeID)
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		if err := healthcheck(); err != nil {
 			log.Print(err)

@@ -202,11 +202,14 @@ tar -C data -xzf /安全路径/tempo-sync-日期.tar.gz
 sudo chown -R 65532:65532 data
 sudo chmod 700 data
 sudo chmod 600 data/store.json
+docker compose run --rm sync rotate-store-id
 docker compose up -d
 curl -fsS http://127.0.0.1:8080/health
 ```
 
 恢复前建议先保留当前 `store.json` 副本。不要让两个同步容器同时写同一目录。
+
+`rotate-store-id` 给恢复出来的数据换一个新的 store ID，客户端下次同步时发现 ID 变了，会把本机数据重新上传一遍，补回备份之后才有的任务、删除和阅读状态。只恢复 `store.json` 时服务端启动也会自己发现并换 ID（见[同步协议](SYNC_PROTOCOL.md#实时变更通知)），但用整卷快照恢复时检测不到，所以恢复流程固定执行这一步。
 
 ## 安全清单
 
