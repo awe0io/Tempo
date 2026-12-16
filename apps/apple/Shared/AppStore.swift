@@ -396,6 +396,8 @@ final class AppStore: ObservableObject {
   /// keeps a re-upload; one that does not is reported instead of retried in
   /// a loop.
   private var settleRetriedIDs: Set<String> = []
+  /// Moving off the shared SYNC_TOKEN is tried once per launch.
+  private var credentialMigrationTried = false
   private var clockCorrectedSinceLastSync = false
   /// The running timer's anchors as this device last set them, with the
   /// corrected time and monotonic uptime at that moment. A clock correction
@@ -485,6 +487,9 @@ final class AppStore: ObservableObject {
           userInfo: [TempoSyncNotificationKey.serverWentBack: serverWentBack]
         )
       }
+      if response.credential == "shared" {
+        await adoptDeviceCredential()
+      }
       let settled = await settleTasksMissingFromServer(serverIDs: Set(response.tasks.map(\.id)))
       if !dirtyTaskIDs.isEmpty || pomodoroDirty {
         scheduleSync(delay: .milliseconds(40))
@@ -508,6 +513,26 @@ final class AppStore: ObservableObject {
       syncPhase = .failed(error.localizedDescription)
       scheduleSync(delay: .seconds(8))
       return false
+    }
+  }
+
+  /// Devices paired before per-device credentials still hold the server's
+  /// shared SYNC_TOKEN. Exchange it for this device's own credential, so the
+  /// server can revoke this device alone. The sync state stays as it is: same
+  /// server, same data, only the credential changes. A failure leaves the
+  /// shared token in place for the next launch.
+  private func adoptDeviceCredential() async {
+    guard !credentialMigrationTried else { return }
+    credentialMigrationTried = true
+    let previous = syncSettings
+    guard let token = try? await client.registerDevice(settings: previous) else { return }
+    // Settings may have changed while the request was out.
+    guard syncSettings == previous else { return }
+    do {
+      try SecureSyncToken.write(token)
+      syncSettings.token = token
+    } catch {
+      try? SecureSyncToken.write(previous.token)
     }
   }
 

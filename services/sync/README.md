@@ -78,6 +78,8 @@ go run ./cmd/sync-server
 | `SYNC_DATA_FILE` | `./data/store.json` | 数据文件路径 |
 | `SYNC_MAX_BODY_BYTES` | `2097152` | 同步请求体上限 |
 | `SYNC_TOMBSTONE_RETENTION_DAYS` | `180` | 删除墓碑保留天数，0 为永久，最少 30 |
+| `SYNC_DISABLE_SHARED_TOKEN` | `false` | 为 `true` 时应用只能用设备凭据同步 |
+| `SYNC_DEVICES_FILE` | 数据目录下 `devices.json` | 设备凭据登记文件 |
 | `SYNC_CORS_ORIGINS` | 空 | 可选浏览器 Origin，多个值用逗号分隔 |
 | `AI_BASE_URL` | OpenAI Chat Completions | 可选 AI 上游地址 |
 | `AI_API_KEY` | 空 | 留空时 `/v1/ai` 返回未配置 |

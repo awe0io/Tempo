@@ -41,6 +41,8 @@ The repository also includes [`deploy/tempo-services`](https://github.com/awe0io
 | `SYNC_DATA_DIR` | `./data` | Persistent data directory |
 | `SYNC_MAX_BODY_BYTES` | `2097152` | Maximum sync request size |
 | `SYNC_TOMBSTONE_RETENTION_DAYS` | `180` | Days a deleted task is kept before it is purged (see [tombstone purge](SYNC_PROTOCOL.md#tombstone-purge)); `0` keeps them forever, minimum 30 |
+| `SYNC_DISABLE_SHARED_TOKEN` | `false` | When `true`, apps can no longer sync with `SYNC_TOKEN`, only with their own device credentials (see [device credentials](SYNC_PROTOCOL.md#device-credentials)); turn it on once every device has switched |
+| `SYNC_DEVICES_FILE` | `devices.json` next to `store.json` | Device credential registry; not part of the sync data backup |
 | `GOMEMLIMIT` | `48MiB` | Go runtime soft memory limit |
 | `AI_BASE_URL` | OpenAI-compatible endpoint | Optional server-side AI endpoint |
 | `AI_API_KEY` | empty | Leave empty to disable the AI proxy |
@@ -123,6 +125,8 @@ Keep a copy of the current `store.json` before restoring. Never let two sync con
 
 `rotate-store-id` gives the restored data a new store ID. On their next sync clients see the ID change and upload their local data again, bringing back tasks, deletions, and read states newer than the backup. When only `store.json` is restored the server also notices at startup and changes the ID (see the [sync protocol](SYNC_PROTOCOL.md#real-time-change-notifications)), but a whole-volume snapshot restore cannot be detected, so the restore procedure always runs this step.
 
+Device credentials are registered in `devices.json` in the same directory. It is not in the backup and a data restore leaves it alone, so revoked devices do not come back. A whole-volume snapshot restore brings back the old `devices.json` too: check with `docker compose exec sync /tempo-sync devices` and revoke again any device revoked after the snapshot, or rotate `SYNC_TOKEN` and pair every device again (see [QR pairing](PAIRING.md#revoke-a-device)).
+
 Protect `.env`, `store.json`, and backups as sensitive data. The current server is single-user and the data file is not end-to-end encrypted from the host administrator.
 
 ## Troubleshooting
@@ -135,7 +139,7 @@ curl -i http://127.0.0.1:8080/health
 curl -i https://your-domain.example/health
 ```
 
-- `401`: the client token and server token differ.
+- `401`: the client credential is invalid; `device_revoked` means the device was revoked and `shared_token_disabled` that the shared token is off. Pair the device again.
 - `413`: raise both `SYNC_MAX_BODY_BYTES` and the proxy body limit.
 - `502`: check the container, listener, and loopback address.
 - Noticeable delay: keep `/v1/changes` uncached and set the proxy read timeout above 25 seconds.

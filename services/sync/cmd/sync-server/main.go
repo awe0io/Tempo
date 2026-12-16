@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/awe0io/Tempo/services/sync/internal/devices"
 	"github.com/awe0io/Tempo/services/sync/internal/httpapi"
 	"github.com/awe0io/Tempo/services/sync/internal/store"
 )
@@ -28,6 +30,12 @@ const (
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "pair" {
 		if err := runPair(os.Args[2:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "devices" {
+		if err := runDevices(os.Args[2:], os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -65,13 +73,19 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("open sync store: %w", err)
 	}
+	registry, err := devices.Open(config.devicesFile, config.token, store.WriteFileAtomic)
+	if err != nil {
+		return fmt.Errorf("open device registry: %w", err)
+	}
 	api, err := httpapi.New(httpapi.Config{
-		Token:          config.token,
-		AllowedOrigins: config.allowedOrigins,
-		MaxBodyBytes:   config.maxBodyBytes,
-		AIBaseURL:      config.aiBaseURL,
-		AIAPIKey:       config.aiAPIKey,
-		AIModel:        config.aiModel,
+		Token:              config.token,
+		Devices:            registry,
+		DisableSharedToken: config.disableSharedToken,
+		AllowedOrigins:     config.allowedOrigins,
+		MaxBodyBytes:       config.maxBodyBytes,
+		AIBaseURL:          config.aiBaseURL,
+		AIAPIKey:           config.aiAPIKey,
+		AIModel:            config.aiModel,
 	}, taskStore)
 	if err != nil {
 		return fmt.Errorf("configure API: %w", err)
@@ -114,11 +128,14 @@ func run() error {
 }
 
 type appConfig struct {
-	address        string
-	dataFile       string
-	token          string
-	allowedOrigins []string
-	maxBodyBytes   int64
+	address     string
+	dataFile    string
+	devicesFile string
+	token       string
+	// disableSharedToken: apps may no longer sync with SYNC_TOKEN itself.
+	disableSharedToken bool
+	allowedOrigins     []string
+	maxBodyBytes       int64
 	// tombstoneRetention: how long deleted tasks are remembered; 0 = forever.
 	tombstoneRetention time.Duration
 	aiBaseURL          string
@@ -149,6 +166,14 @@ func loadConfig() (appConfig, error) {
 			return appConfig{}, errors.New("SYNC_MAX_BODY_BYTES must be a positive integer")
 		}
 		config.maxBodyBytes = limit
+	}
+	config.devicesFile = envOrDefault("SYNC_DEVICES_FILE", filepath.Join(filepath.Dir(config.dataFile), "devices.json"))
+	if raw := strings.TrimSpace(os.Getenv("SYNC_DISABLE_SHARED_TOKEN")); raw != "" {
+		disabled, err := strconv.ParseBool(raw)
+		if err != nil {
+			return appConfig{}, errors.New("SYNC_DISABLE_SHARED_TOKEN must be true or false")
+		}
+		config.disableSharedToken = disabled
 	}
 	if rawDays := strings.TrimSpace(os.Getenv("SYNC_TOMBSTONE_RETENTION_DAYS")); rawDays != "" {
 		days, err := strconv.Atoi(rawDays)

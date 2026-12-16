@@ -7,12 +7,24 @@
 - `POST /v1/pairing/create`：需要现有管理员 Bearer 密钥，仅接受无代理转发头的本机回环连接；由服务器 CLI 调用，不向应用提供生成入口。
 - 创建结果为随机 256-bit `code` 与 `expiresAt`。5 分钟有效，内存中只保存一份活动邀请的 SHA-256 摘要；新邀请撤销旧邀请，重启也使邀请失效。
 - `POST /v1/pairing/redeem`：请求体仅含 `code`；无需预先持有同步密钥。匹配、消费在同一互斥锁内完成，并发请求只有一次可成功。
-- 成功兑换返回 `token`，响应禁止缓存。无效、过期、重复使用均返回 `401`，错误不回显输入。客户端通过 HTTPS 交换，拒绝重定向并在验证后才保存到 Keychain。
+- 成功兑换为这台设备发放自己的凭据，返回 `token` 和 `deviceId`（见[设备凭据](#设备凭据)），响应禁止缓存。无效、过期、重复使用均返回 `401`，错误不回显输入。客户端通过 HTTPS 交换，拒绝重定向并在验证后才保存到 Keychain。
 - 二维码内容为 JSON，字段仅包含 `type: tempo-sync-pair`、`v: 1`、HTTPS 根地址 `server` 和临时 `code`；不包含长期密钥，不使用查询参数传递凭据。
 
-本扩展不修改现有同步文档，也不轮换既有 `SYNC_TOKEN`。已配对设备仍共享该密钥；若需撤销既有设备，需要轮换密钥并重新配对全部设备，不能把邀请失效误认为设备凭据已撤销。
+配对不修改同步数据。邀请失效不等于设备凭据被停用；停用设备见下一节。
 
 操作说明见 [扫码配对](PAIRING.md)。
+
+## 设备凭据
+
+每台设备有自己的同步凭据，可以单独停用。
+
+- **凭据**：`HMAC-SHA256(SYNC_TOKEN, "tempo-device-v1" | 设备 id | 随机数)` 的十六进制，64 个字符，和原来的同步密钥格式相同，所以已发布的客户端能直接使用。服务端在 `devices.json`（默认放在 `store.json` 同目录，可用 `SYNC_DEVICES_FILE` 指定）里只记设备 id、随机数、名称、创建时间和停用时间，不保存凭据本身。设备名称取自设备同步时上报的 `deviceId`。
+- **发放**：扫码配对时，`/v1/pairing/redeem` 为这台设备发一份新凭据，返回 `{"token":"…","deviceId":"…"}`（值都是字符串），不再返回 `SYNC_TOKEN`。
+- **从共享密钥迁移**：以前配对的设备持有的是 `SYNC_TOKEN` 本身。用它同步时，`/v1/sync` 返回 `"credential":"shared"`（用自己的凭据时是 `"device"`）。新版客户端随后调用 `POST /v1/devices/register`（用共享密钥鉴权，请求体 `{"name":"设备名"}`），拿到自己的凭据后存进 Keychain，同步状态不变。已经在用设备凭据时调用返回 `409 already_device_credential`。服务端会记下自本次启动以来还在用共享密钥的设备。
+- **停用共享密钥**：所有设备都换成自己的凭据后，设置 `SYNC_DISABLE_SHARED_TOKEN=true`。之后 `SYNC_TOKEN` 只能在服务器本机回环上使用（配对、设备管理命令），应用用它会返回 `401 shared_token_disabled`。
+- **停用设备**：`GET /v1/devices` 列出设备，`POST /v1/devices/revoke {"id":"…"}` 停用一台。两者都只接受服务器本机回环上的 `SYNC_TOKEN`，由 `tempo-sync devices` 命令调用。停用立即生效，记录一直保留，被停用的凭据之后返回 `401 device_revoked`，其他设备不受影响。
+- **备份不会让停用的设备复活**：停用记录在 `devices.json`，同步数据在 `store.json`，两个文件分开。文档的备份只打包 `store.json`，恢复也只替换它，所以恢复数据不会改动任何凭据。整卷快照会把旧的 `devices.json` 一起带回来，这时可以再执行一次停用，也可以轮换 `SYNC_TOKEN`：所有设备凭据都由它派生，而它只在环境变量里、不在任何数据备份里，换掉后所有凭据一起失效，再让设备重新配对即可。
+
 
 本文描述当前服务端已经实现并由自动化测试覆盖的 HTTP/JSON 协议。示例基址为 `https://todo.darker.one`；自托管时替换为自己的 HTTPS 域名。
 
@@ -21,7 +33,7 @@
 ## 约定
 
 - 生产环境只使用 HTTPS。
-- `/v1/*` 使用 `Authorization: Bearer <SYNC_TOKEN>`，一次性配对码兑换接口除外。
+- `/v1/*` 使用 `Authorization: Bearer <设备凭据>`（迁移期间也接受 `SYNC_TOKEN`），一次性配对码兑换接口除外。
 - `SYNC_TOKEN` 必须是 64 个十六进制字符，即 256-bit 随机值。
 - JSON 编码为 UTF-8；接口响应包含 `Cache-Control: no-store`。
 - 时间使用 UTC RFC 3339，客户端应优先生成带毫秒或更高精度的值。
@@ -39,6 +51,9 @@
 | `POST` | `/v1/ai` | 是 | 可选 RSS 摘要、翻译、任务规划、一句话添加任务和今日简报代理 |
 | `POST` | `/v1/pairing/create` | 是，且仅本机 | 服务器终端生成一次性邀请 |
 | `POST` | `/v1/pairing/redeem` | 临时配对码 | 兑换设备连接凭据，不修改同步数据 |
+| `POST` | `/v1/devices/register` | 共享 `SYNC_TOKEN` | 用共享密钥换这台设备自己的凭据 |
+| `GET` | `/v1/devices` | `SYNC_TOKEN`，且仅本机 | 列出设备 |
+| `POST` | `/v1/devices/revoke` | `SYNC_TOKEN`，且仅本机 | 停用一台设备 |
 
 ## 健康检查
 
@@ -347,7 +362,7 @@ AI 成功响应统一为：
 | HTTP 状态 | 常见原因 |
 | --- | --- |
 | `400` | 非法 JSON、时间、任务、修订号或 AI 参数 |
-| `401` | Bearer 密钥缺失或错误 |
+| `401` | Bearer 凭据缺失或错误；`device_revoked` 表示设备已被停用，`shared_token_disabled` 表示共享密钥已停用 |
 | `403` | 浏览器 Origin 不在允许列表 |
 | `405` | HTTP 方法不受支持 |
 | `413` | 请求体超过限制 |

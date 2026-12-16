@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
-	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -21,12 +20,11 @@ type pairingState struct {
 	mu      sync.Mutex
 	hash    [sha256.Size]byte
 	expires time.Time
-	token   string
 	now     func() time.Time
 }
 
-func newPairingState(token string) *pairingState {
-	return &pairingState{token: token, now: time.Now}
+func newPairingState() *pairingState {
+	return &pairingState{now: time.Now}
 }
 
 func (s *Server) createPairing(w http.ResponseWriter, r *http.Request) {
@@ -35,14 +33,8 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "only POST is allowed")
 		return
 	}
-	if !s.requireAuthorization(w, r) {
-		return
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	ip := net.ParseIP(host)
 	// This endpoint is for the server CLI, never an app or reverse-proxied client.
-	if err != nil || ip == nil || !ip.IsLoopback() || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != "" {
-		writeError(w, http.StatusForbidden, "server_only", "generate pairing codes from the server terminal")
+	if !s.requireLocalAdmin(w, r) {
 		return
 	}
 	var code [32]byte
@@ -103,10 +95,19 @@ func (s *Server) redeemPairing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid_pairing", "pairing code is invalid or expired")
 		return
 	}
-	logPairingRedeem(r, "accepted")
-	// The long-lived credential is exchanged only after explicit confirmation,
-	// over HTTPS; it never appears in the invitation, URL, QR code or logs.
-	writeJSON(w, http.StatusOK, map[string]string{"token": p.token})
+	// Each pairing issues the device its own credential, which can be
+	// revoked alone. It is exchanged only after explicit confirmation, over
+	// HTTPS; it never appears in the invitation, URL, QR code or logs. Its
+	// name comes from the device's first sync.
+	device, token, err := s.devices.Register("")
+	if err != nil {
+		log.Printf("register paired device: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "pairing_unavailable", "could not issue a device credential")
+		return
+	}
+	logPairingRedeem(r, "accepted device="+device.ID)
+	// Values stay strings: shipped clients decode this as [String: String].
+	writeJSON(w, http.StatusOK, map[string]string{"token": token, "deviceId": device.ID})
 }
 
 // logPairingRedeem records who tried to redeem an invitation and the outcome,

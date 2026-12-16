@@ -7,12 +7,24 @@ Sync continues to use the existing Bearer token. New devices can exchange a serv
 - `POST /v1/pairing/create` requires the existing administrator Bearer token and accepts only local loopback connections without proxy forwarding headers. The server CLI calls it; apps cannot generate invitations.
 - Creation returns a random 256-bit `code` and `expiresAt`. Invitations last five minutes. Memory retains only the SHA-256 digest of one active invitation. A new invitation revokes the previous one; a server restart also invalidates it.
 - `POST /v1/pairing/redeem` accepts only `code` in the request body and requires no preexisting sync token. Matching and consumption happen under the same mutex, allowing only one concurrent request to succeed.
-- Successful redemption returns `token` with caching prohibited. Invalid, expired, and reused codes all return `401`, without echoing input. Clients exchange credentials over HTTPS, reject redirects, and save to Keychain only after validation.
+- Successful redemption issues the device its own credential and returns `token` and `deviceId` (see [device credentials](#device-credentials)), with caching prohibited. Invalid, expired, and reused codes all return `401`, without echoing input. Clients exchange credentials over HTTPS, reject redirects, and save to Keychain only after validation.
 - QR content is JSON containing only `type: tempo-sync-pair`, `v: 1`, the HTTPS root address `server`, and temporary `code`. It contains no long-lived token and does not pass credentials in query parameters.
 
-This extension neither changes existing sync documents nor rotates `SYNC_TOKEN`. Paired devices still share that token. Revoking an existing device requires rotating the token and pairing every device again; invitation expiration does not revoke device credentials.
+Pairing does not change sync data. Invitation expiry does not revoke device credentials; see the next section for revoking a device.
 
 See [QR pairing](PAIRING.md) for instructions.
+
+## Device credentials
+
+Every device has its own sync credential and can be revoked alone.
+
+- **Credential**: the hex of `HMAC-SHA256(SYNC_TOKEN, "tempo-device-v1" | device id | nonce)`, 64 characters, the same shape as the old sync token, so shipped clients use it as is. The server keeps only the device id, nonce, name, creation time, and revocation time in `devices.json` (next to `store.json` by default; set `SYNC_DEVICES_FILE` to move it), never the credential itself. The device name comes from the `deviceId` the device reports when it syncs.
+- **Issuing**: QR pairing gives the device a fresh credential. `/v1/pairing/redeem` returns `{"token":"…","deviceId":"…"}` (all values are strings) and no longer returns `SYNC_TOKEN`.
+- **Moving off the shared token**: devices paired earlier hold `SYNC_TOKEN` itself. When they sync with it, `/v1/sync` returns `"credential":"shared"` (`"device"` with a device credential). Current clients then call `POST /v1/devices/register` (authenticated with the shared token, body `{"name":"device name"}`), store the returned credential in the Keychain, and keep their sync state. A request that already uses a device credential gets `409 already_device_credential`. The server remembers which devices have used the shared token since it started.
+- **Turning the shared token off**: once every device has its own credential, set `SYNC_DISABLE_SHARED_TOKEN=true`. `SYNC_TOKEN` then works only on the server's own loopback (pairing and device commands); apps using it get `401 shared_token_disabled`.
+- **Revoking a device**: `GET /v1/devices` lists devices and `POST /v1/devices/revoke {"id":"…"}` revokes one. Both accept only `SYNC_TOKEN` from the server's own loopback; the `tempo-sync devices` command calls them. Revocation takes effect at once and is kept permanently: the revoked credential gets `401 device_revoked` from then on, and other devices are unaffected.
+- **A backup cannot bring a revoked device back**: revocations live in `devices.json` and sync data in `store.json`, two separate files. The documented backup contains only `store.json` and a restore replaces only that file, so restoring data never touches credentials. A whole-volume snapshot also brings back an old `devices.json`; in that case either revoke again, or rotate `SYNC_TOKEN`. Every device credential is derived from it, and it lives only in the environment, never in a data backup, so rotating it invalidates all credentials at once; then pair the devices again.
+
 
 This document describes the HTTP/JSON protocol implemented by the server and covered by automated tests. Examples use `https://todo.darker.one`; replace it with your own HTTPS domain when self-hosting.
 
@@ -21,7 +33,7 @@ Back to: [Documentation home](index.md) · [Architecture](ARCHITECTURE.md) · [D
 ## Conventions
 
 - Use HTTPS in production.
-- `/v1/*` requires `Authorization: Bearer <SYNC_TOKEN>`, except one-time pairing-code redemption.
+- `/v1/*` requires `Authorization: Bearer <device credential>` (`SYNC_TOKEN` is also accepted during migration), except one-time pairing-code redemption.
 - `SYNC_TOKEN` must contain 64 hexadecimal characters: a random 256-bit value.
 - JSON uses UTF-8. API responses include `Cache-Control: no-store`.
 - Timestamps use UTC RFC 3339. Clients should generate millisecond or higher precision where possible.
@@ -39,6 +51,9 @@ Back to: [Documentation home](index.md) · [Architecture](ARCHITECTURE.md) · [D
 | `POST` | `/v1/ai` | Bearer token | Optional RSS summary, translation, task-planning, one-sentence task and daily-brief proxy |
 | `POST` | `/v1/pairing/create` | Bearer token, local only | Generate a one-time invitation from the server terminal |
 | `POST` | `/v1/pairing/redeem` | Temporary pairing code | Exchange for device credentials without modifying sync data |
+| `POST` | `/v1/devices/register` | Shared `SYNC_TOKEN` | Exchange the shared token for this device's own credential |
+| `GET` | `/v1/devices` | `SYNC_TOKEN`, local only | List devices |
+| `POST` | `/v1/devices/revoke` | `SYNC_TOKEN`, local only | Revoke one device |
 
 ## Health check
 
@@ -347,7 +362,7 @@ Only single-instance writing is supported. Multiple processes must not share one
 | HTTP status | Common cause |
 | --- | --- |
 | `400` | Invalid JSON, timestamp, task, revision, or AI parameters |
-| `401` | Missing or incorrect Bearer token |
+| `401` | Missing or incorrect Bearer credential; `device_revoked` means the device was revoked, `shared_token_disabled` means the shared token is turned off |
 | `403` | Browser Origin is not allowlisted |
 | `405` | Unsupported HTTP method |
 | `413` | Request body exceeds its limit |

@@ -16,6 +16,9 @@ struct SyncResponse: Decodable {
   /// Names the server's data history; a different ID means it was restored or
   /// replaced. Missing on servers older than the store ID.
   let storeId: String?
+  /// "shared" when this device still syncs with the server's SYNC_TOKEN;
+  /// "device" for its own credential. Missing on older servers.
+  let credential: String?
 }
 
 struct SyncChange: Decodable {
@@ -123,6 +126,29 @@ struct SyncClient {
     }
   }
 
+  /// Exchanges the shared SYNC_TOKEN this device holds for a credential of
+  /// its own, which the server can revoke alone. Returns nil on servers
+  /// without per-device credentials.
+  func registerDevice(settings: SyncSettings) async throws -> String? {
+    try requireConfigured(settings)
+    var request = try makeRequest(path: "/v1/devices/register", settings: settings, authenticated: true)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONEncoder().encode(["name": settings.deviceName])
+    let data: Data
+    do {
+      data = try await perform(request)
+    } catch SyncClientError.server(404, _) {
+      return nil
+    }
+    guard let result = try? JSONDecoder().decode([String: String].self, from: data),
+          let token = result["token"],
+          token.range(of: "^[0-9a-fA-F]{64}$", options: .regularExpression) != nil else {
+      throw SyncClientError.invalidResponse
+    }
+    return token
+  }
+
   /// Asks which of these ids the server deleted and then purged, with the
   /// tombstone's updatedAt. Returns nil when the server predates purging (it
   /// then never purges, so every id it lacks was lost, not deleted).
@@ -193,7 +219,14 @@ struct SyncClient {
     }
     if 200..<300 ~= response.statusCode { return data }
     if response.statusCode == 401 || response.statusCode == 403 {
-      throw SyncClientError.server(response.statusCode, "同步密钥无效或无权限")
+      switch Self.errorCode(in: data) {
+      case "device_revoked":
+        throw SyncClientError.server(response.statusCode, "这台设备已在服务器上停用，请重新扫码配对")
+      case "shared_token_disabled":
+        throw SyncClientError.server(response.statusCode, "服务器已停用共享同步密钥，请重新扫码配对")
+      default:
+        throw SyncClientError.server(response.statusCode, "同步密钥无效或无权限")
+      }
     }
     if response.statusCode == 400,
        Self.errorCode(in: data) == "future_updated_at",

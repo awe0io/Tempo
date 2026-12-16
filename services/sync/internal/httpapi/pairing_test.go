@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/awe0io/Tempo/services/sync/internal/devices"
 	"github.com/awe0io/Tempo/services/sync/internal/store"
 )
 
@@ -96,11 +97,16 @@ func TestPairingIsOneTimeAndDoesNotChangeSyncData(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("redeem status=%d", w.Code)
 	}
-	var result struct {
-		Token string `json:"token"`
+	// Shipped clients decode the answer as [String: String].
+	var result map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || !tokenPattern.MatchString(result["token"]) || result["deviceId"] == "" {
+		t.Fatalf("invalid redeemed credential: %s", w.Body)
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.Token != testToken {
-		t.Fatal("invalid redeemed credential")
+	if result["token"] == testToken {
+		t.Fatal("pairing handed out the shared SYNC_TOKEN")
+	}
+	if id, status := s.devices.Authenticate(result["token"]); status != devices.Active || id != result["deviceId"] {
+		t.Fatalf("redeemed token is not an active device credential: %s %v", id, status)
 	}
 	if w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("credential response must not be cached")

@@ -68,6 +68,8 @@ echo "$TOKEN"
 | `SYNC_DATA_DIR` | `./data` | 主机数据目录，可改为绝对路径 |
 | `SYNC_MAX_BODY_BYTES` | `2097152` | 单次同步请求体上限，默认 2 MiB |
 | `SYNC_TOMBSTONE_RETENTION_DAYS` | `180` | 删除的任务在服务端保留多少天后回收（见[同步协议](SYNC_PROTOCOL.md#墓碑回收)）；`0` 表示永久保留，最少 30 |
+| `SYNC_DISABLE_SHARED_TOKEN` | `false` | 设为 `true` 后应用不能再用 `SYNC_TOKEN` 同步，只能用各自的设备凭据（见[设备凭据](SYNC_PROTOCOL.md#设备凭据)）；所有设备都换完后再开 |
+| `SYNC_DEVICES_FILE` | `store.json` 同目录的 `devices.json` | 设备凭据登记文件，不属于同步数据备份 |
 | `GOMEMLIMIT` | `48MiB` | Go 运行时软内存限制 |
 | `AI_BASE_URL` | OpenAI Chat Completions | 可选 AI 兼容接口地址 |
 | `AI_API_KEY` | 空 | 留空即禁用服务端 AI 代理 |
@@ -212,6 +214,8 @@ curl -fsS http://127.0.0.1:8080/health
 
 `rotate-store-id` 给恢复出来的数据换一个新的 store ID，客户端下次同步时发现 ID 变了，会把本机数据重新上传一遍，补回备份之后才有的任务、删除和阅读状态。只恢复 `store.json` 时服务端启动也会自己发现并换 ID（见[同步协议](SYNC_PROTOCOL.md#实时变更通知)），但用整卷快照恢复时检测不到，所以恢复流程固定执行这一步。
 
+设备凭据登记在同目录的 `devices.json`，不在备份里，恢复数据不会动它，停用过的设备不会因此复活。用整卷快照恢复时，旧的 `devices.json` 也会回来：执行 `docker compose exec sync /tempo-sync devices` 核对，快照之后停用过的设备再停用一次，或者轮换 `SYNC_TOKEN` 后让所有设备重新配对（见[扫码配对](PAIRING.md#停用设备)）。
+
 ## 安全清单
 
 - `.env` 权限保持为 `600`，不得提交到 Git、截图或 Issue。
@@ -235,7 +239,7 @@ curl -i https://你的域名/health
 | 现象 | 处理 |
 | --- | --- |
 | 容器启动失败，提示 `SYNC_TOKEN` | 检查密钥是否恰好为 64 个十六进制字符 |
-| `401 Unauthorized` | 客户端与服务器的同步密钥不一致 |
+| `401 Unauthorized` | 客户端凭据无效；`device_revoked` 表示设备已被停用，`shared_token_disabled` 表示共享密钥已停用，重新扫码配对即可 |
 | `413 Request Entity Too Large` | 同时检查 `SYNC_MAX_BODY_BYTES` 和反向代理 `client_max_body_size` |
 | `502 Bad Gateway` | 检查容器状态、`SYNC_LISTEN` 和 `127.0.0.1:8080` |
 | `/health` 返回 `503` | 检查数据目录权限、只读挂载、磁盘空间和日志 |
