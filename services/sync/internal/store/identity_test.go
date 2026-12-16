@@ -2,8 +2,10 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -219,5 +221,84 @@ func TestLegacyDataFileGetsPersistentStoreID(t *testing.T) {
 	}
 	if second.StoreID() != first.StoreID() {
 		t.Fatalf("legacy store id not persisted: %s -> %s", first.StoreID(), second.StoreID())
+	}
+}
+
+// writeLegacyFileOfSize writes a format-5 data file without a store ID, as the
+// previous server wrote it, padded through the RSS document to exactly size
+// bytes. Its 8,000 tasks stay under the 8 MiB task budget.
+func writeLegacyFileOfSize(t *testing.T, path string, size int) {
+	t.Helper()
+	tasks := make([]json.RawMessage, 0, 8000)
+	notes := strings.Repeat("n", 900)
+	for index := 0; index < 8000; index++ {
+		tasks = append(tasks, json.RawMessage(fmt.Sprintf(
+			`{"id":"task-%05d","title":"t","notes":%q,"updatedAt":"2026-08-22T10:00:00Z","deletedAt":null}`, index, notes)))
+	}
+	build := func(padding int) []byte {
+		rss := fmt.Sprintf(`{"updatedAt":"2026-08-22T10:00:00Z","subscriptions":[],"folders":[],"articleStates":[],"note":%q}`, strings.Repeat("r", padding))
+		payload, err := json.Marshal(struct {
+			Version  int               `json:"version"`
+			Revision uint64            `json:"revision"`
+			Tasks    []json.RawMessage `json:"tasks"`
+			Pomodoro json.RawMessage   `json:"pomodoro"`
+			RSS      json.RawMessage   `json:"rss"`
+		}{5, 1787905801123, tasks, json.RawMessage(`{"updatedAt":"2026-08-22T10:00:00Z"}`), json.RawMessage(rss)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(payload, '\n')
+	}
+	base := len(build(0))
+	if base > size {
+		t.Fatalf("legacy fixture base %d exceeds %d", base, size)
+	}
+	payload := build(size - base)
+	if len(payload) != size {
+		t.Fatalf("legacy fixture is %d bytes, want %d", len(payload), size)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A data file the previous server accepted at the very limit must still open
+// after the upgrade adds a store ID to it, and keep opening afterwards.
+func TestLegacyFileAtSizeLimitUpgrades(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	writeLegacyFileOfSize(t, path, maxDiskFileSize)
+	upgraded, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open(legacy 10 MiB file) error = %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() <= maxDiskFileSize {
+		t.Fatalf("upgraded file is %d bytes; expected the store id to add to it", info.Size())
+	}
+	again, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open(upgraded file) error = %v", err)
+	}
+	if again.StoreID() != upgraded.StoreID() || again.Revision() != 1787905801123 {
+		t.Fatalf("reopen: id %s -> %s, revision %d", upgraded.StoreID(), again.StoreID(), again.Revision())
+	}
+	// Rotating again (a restore of this file) also has to fit.
+	if _, err := RotateIdentity(path); err != nil {
+		t.Fatalf("RotateIdentity(upgraded file) error = %v", err)
+	}
+	merged, err := again.Merge(nil)
+	if err != nil || len(merged) != 8000 {
+		t.Fatalf("Merge after upgrade = %d tasks, %v", len(merged), err)
+	}
+}
+
+func TestOpenRejectsFileBeyondReadLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	writeLegacyFileOfSize(t, path, maxDiskFileSize+diskReadHeadroom+1)
+	if _, err := Open(path); err == nil {
+		t.Fatal("Open accepted a data file beyond the read limit")
 	}
 }

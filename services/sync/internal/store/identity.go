@@ -53,7 +53,7 @@ func payloadDigest(payload []byte) string {
 }
 
 // headMatches reports whether the head file vouches for exactly these bytes.
-func headMatches(dataPath string, payload []byte, storeID string, revision uint64) bool {
+func headMatches(dataPath string, digest string, storeID string, revision uint64) bool {
 	raw, err := os.ReadFile(HeadPath(dataPath))
 	if err != nil || len(raw) > 4096 {
 		return false
@@ -65,11 +65,11 @@ func headMatches(dataPath string, payload []byte, storeID string, revision uint6
 	return storeID != "" &&
 		head.StoreID == storeID &&
 		head.Revision == revision &&
-		head.SHA256 == payloadDigest(payload)
+		head.SHA256 == digest
 }
 
-func writeHead(dataPath string, payload []byte, storeID string, revision uint64) error {
-	encoded, err := json.Marshal(storeHead{StoreID: storeID, Revision: revision, SHA256: payloadDigest(payload)})
+func writeHead(dataPath string, digest string, storeID string, revision uint64) error {
+	encoded, err := json.Marshal(storeHead{StoreID: storeID, Revision: revision, SHA256: digest})
 	if err != nil {
 		return err
 	}
