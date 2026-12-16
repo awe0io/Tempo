@@ -35,6 +35,7 @@ Back to: [Documentation home](index.md) · [Architecture](ARCHITECTURE.md) · [D
 | `GET` | `/v1/ping` | Bearer token | Test the address and token without accessing data |
 | `POST` | `/v1/sync` | Bearer token | Merge and return tasks, Pomodoro, and RSS state |
 | `GET` | `/v1/changes?since=<revision>` | Bearer token | Wait up to 25 seconds for a revision change |
+| `POST` | `/v1/tasks/purged` | Bearer token | Ask which tasks had their deletion tombstone purged (see [tombstone purge](#tombstone-purge)) |
 | `POST` | `/v1/ai` | Bearer token | Optional RSS summary, translation, task-planning, one-sentence task and daily-brief proxy |
 | `POST` | `/v1/pairing/create` | Bearer token, local only | Generate a one-time invitation from the server terminal |
 | `POST` | `/v1/pairing/redeem` | Temporary pairing code | Exchange for device credentials without modifying sync data |
@@ -165,18 +166,21 @@ Clients may omit `pomodoro` or `rss`. The server retains existing documents inst
 
 ### Tombstone purge
 
-The server keeps deletion tombstones only for a recent period, so they do not pile up until they hit the total task limit. `SYNC_TOMBSTONE_RETENTION_DAYS` sets the period: 180 days by default, `0` keeps them forever, minimum 30. The mechanism borrows ideas from CouchDB purge and retention windows; it is not a port.
+The server keeps full deletion tombstones only for a recent period, so they do not pile up until they hit the total task limit. `SYNC_TOMBSTONE_RETENTION_DAYS` sets the period: 180 days by default, `0` keeps them forever, minimum 30. The mechanism borrows ideas from CouchDB purge and retention windows; it is not a port.
 
-- **Purge**: at startup and on every sync, tombstones whose `updatedAt` is older than now minus the retention period are deleted. The server records the newest `updatedAt` among the deleted tombstones as the **purge horizon** `tombstoneHorizon`, persisted in `store.json`. It only moves forward and is empty while nothing has been purged. A purge advances the revision.
-- **The horizon stands in for purged tombstones**: an uploaded task whose `id` the server does not hold and whose `updatedAt` is not later than the horizon is ignored. Neither a live copy nor a tombstone is stored, and the revision does not change. So an old or long-offline device that missed the delete and uploads its old copy cannot resurrect the deleted task. The same holds when an older client uploads everything after a revision rollback. Uploads newer than the horizon merge by LWW as usual: an edit made after the delete still wins, the same result as when the tombstone existed.
-- **Response**: `/v1/sync` returns `tombstoneHorizon` (RFC 3339; omitted while nothing has been purged).
-- **Client**: the client keeps a separate record of which tasks have appeared in a server's full task list ("seen by the server"). After each sync, for every local task missing from the server's list:
-  - Seen by the server, `updatedAt` not later than the horizon: it was deleted on another device and purged. Delete it locally.
-  - Seen by the server, later than the horizon: the server lost it (backup restored), or this is an edit made after the delete. Mark it pending.
-  - Never seen by the server, and a tombstone: created and deleted on this device without ever being uploaded. Delete it locally.
-  - Never seen by the server, live, not later than the horizon: an old task created here that never uploaded successfully, which the server would ignore. No other device has seen it, so moving its `updatedAt` to now cannot override anyone's edit. Move it, then upload.
-  - Changing servers clears the "seen by the server" record. A restore (store ID change) keeps it, so during the full re-upload, tasks purged before the backup are still deleted locally and not uploaded again.
-- **Limit**: exact LWW would need each purged tombstone's own time. Using the horizon instead gives a different result in only one case: an edit that is older than the retention window, was never uploaded, and targets a task deleted elsewhere even earlier. That edit loses to the delete. So a device offline for longer than the retention window may lose never-uploaded edits, made before that window, to tasks that were deleted. On older clients, never-uploaded new tasks older than the horizon are ignored by the server and stay on that device only; the next edit moves their time to now, and they sync then. Current clients move the time and upload again automatically.
+- **Purge**: at startup and on every sync, tombstones whose `updatedAt` is older than now minus the retention period are removed from the task list, and the revision advances. For each removed tombstone the server keeps a **purge record**: a 64-bit hash of the task `id` plus the tombstone's `updatedAt`, 16 bytes in all, packed into the `purgedTombstones` field of `store.json`. At most 50,000 records are kept (about 1.1 MiB). Beyond that the oldest are dropped; at five deletions a day the cap takes about 27 years to reach.
+- **Exact LWW after a purge**: when an uploaded task `id` is not held by the server but matches a purge record, the uploaded `updatedAt` is compared with the recorded tombstone time, exactly as against the tombstone itself. If it is not later, the upload is ignored (a tie goes to the tombstone) and the revision does not change. If it is later (an edit made after the delete), the task is stored as a normal entry and the record is removed. Tasks that match no record are always stored as usual. So:
+  - An old or long-offline device that missed the delete and uploads its old copy cannot resurrect the deleted task. The same holds when an older client uploads everything after a revision rollback.
+  - An old task that was never uploaded is never mistaken for a deleted one, and is stored even when an older client sends it.
+- **Query endpoint** `POST /v1/tasks/purged` (authenticated): send `{"ids":["task-1", …]}`, at most 10,000 `id`s per request. The response is `{"purged":[{"id":"task-1","updatedAt":"…"}]}`, listing only `id`s the server does not currently hold and has a purge record for.
+- **Client**: after each sync, the client looks for local tasks that are live, missing from the server's full list, and have no pending upload (there are usually none, so the extra request is rare), and queries them with the endpoint above:
+  - Purged, local copy not later than the tombstone: it was deleted on another device. Turn the local copy into that tombstone and keep it, so a later full re-upload (for example after a server restore) carries the delete too.
+  - Purged, local copy later: an edit made after the delete, which wins by LWW. Mark it pending.
+  - Not purged: the server never had it or lost it (backup restored). Mark it pending.
+  - The server does not have the endpoint (`404`, an older server that never purges): mark it pending as well.
+
+  The client never has to infer which tasks the server has seen, so an upgrade leaves nothing to guess: an upload the server did not keep (it lost to a purged delete) also lands in this step and is settled by the server's answer.
+- **Limits**: older clients do not call the query endpoint, so they never learn about a purged delete. They keep that task locally, invisible to other devices, until the device is upgraded, which then removes it. If that task is edited on the old device, the edit is later than the delete and wins by LWW, so the task reappears, the same result as when the tombstone existed. Purge records dropped beyond the cap no longer stop stale copies.
 
 ### Pomodoro
 

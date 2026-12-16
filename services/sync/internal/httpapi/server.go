@@ -84,6 +84,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/ping", s.ping)
 	mux.HandleFunc("/v1/sync", s.sync)
 	mux.HandleFunc("/v1/changes", s.changes)
+	mux.HandleFunc("/v1/tasks/purged", s.purgedTombstones)
 	mux.HandleFunc("/v1/ai", s.aiRequest)
 	mux.HandleFunc("/v1/pairing/create", s.createPairing)
 	mux.HandleFunc("/v1/pairing/redeem", s.redeemPairing)
@@ -132,10 +133,6 @@ type syncResponse struct {
 	// StoreID changes when the data file is restored or replaced. A client
 	// that sees a different ID uploads everything it has again.
 	StoreID string `json:"storeId"`
-	// TombstoneHorizon: tombstones last changed at or before it were purged,
-	// and the server ignores tasks it does not hold that are not newer. A
-	// client drops its copies of such tasks it once got from a server.
-	TombstoneHorizon string `json:"tombstoneHorizon,omitempty"`
 }
 
 type changesResponse struct {
@@ -240,19 +237,64 @@ func (s *Server) sync(response http.ResponseWriter, request *http.Request) {
 			rss != nil,
 		)
 	}
-	var horizon string
-	if !result.TombstoneHorizon.IsZero() {
-		horizon = result.TombstoneHorizon.UTC().Format(time.RFC3339Nano)
-	}
 	writeJSON(response, http.StatusOK, syncResponse{
-		Tasks:            result.Tasks,
-		Pomodoro:         result.Pomodoro,
-		RSS:              result.RSS,
-		ServerTime:       time.Now().UTC().Format(time.RFC3339Nano),
-		Revision:         revision,
-		StoreID:          s.store.StoreID(),
-		TombstoneHorizon: horizon,
+		Tasks:      result.Tasks,
+		Pomodoro:   result.Pomodoro,
+		RSS:        result.RSS,
+		ServerTime: time.Now().UTC().Format(time.RFC3339Nano),
+		Revision:   revision,
+		StoreID:    s.store.StoreID(),
 	})
+}
+
+const maxPurgedQueryIDs = 10_000
+
+type purgedTombstone struct {
+	ID        string `json:"id"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// purgedTombstones tells a client which of its local tasks, missing from the
+// task list, were deleted and purged, with the tombstone's updatedAt so it can
+// apply last-write-wins itself. Ids not listed were never on this server (or
+// it lost them) and should be uploaded again.
+func (s *Server) purgedTombstones(response http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		response.Header().Set("Allow", http.MethodPost)
+		writeError(response, http.StatusMethodNotAllowed, "method_not_allowed", "only POST is allowed")
+		return
+	}
+	if !s.requireAuthorization(response, request) {
+		return
+	}
+	request.Body = http.MaxBytesReader(response, request.Body, s.maxBodyBytes)
+	defer request.Body.Close()
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+	var input struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decoder.Decode(&input); err != nil {
+		s.writeDecodeError(response, err)
+		return
+	}
+	if err := requireEOF(decoder); err != nil {
+		s.writeDecodeError(response, err)
+		return
+	}
+	if len(input.IDs) > maxPurgedQueryIDs {
+		writeError(response, http.StatusBadRequest, "too_many_ids", fmt.Sprintf("at most %d ids are allowed", maxPurgedQueryIDs))
+		return
+	}
+	found := s.store.PurgedTombstones(input.IDs)
+	output := make([]purgedTombstone, 0, len(found))
+	for _, id := range input.IDs {
+		if updatedAt, ok := found[id]; ok {
+			output = append(output, purgedTombstone{ID: id, UpdatedAt: updatedAt.Format(time.RFC3339Nano)})
+			delete(found, id)
+		}
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"purged": output})
 }
 
 func (s *Server) changes(response http.ResponseWriter, request *http.Request) {
@@ -349,7 +391,7 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 			response.Header().Add("Vary", "Access-Control-Request-Headers")
 			expectedMethod := ""
 			switch request.URL.Path {
-			case "/v1/sync":
+			case "/v1/sync", "/v1/tasks/purged":
 				expectedMethod = http.MethodPost
 			case "/v1/ping", "/v1/changes":
 				expectedMethod = http.MethodGet

@@ -36,7 +36,7 @@ func deletedTask(t *testing.T, id, updatedAt string) Task {
 	return mustTask(t, fmt.Sprintf(`{"id":%q,"title":%q,"updatedAt":%q,"deletedAt":%q}`, id, id, updatedAt, updatedAt))
 }
 
-func syncIDs(t *testing.T, s *Store, incoming ...Task) ([]string, MergeResult) {
+func syncIDs(t *testing.T, s *Store, incoming ...Task) []string {
 	t.Helper()
 	result, err := s.Sync(incoming, nil, nil)
 	if err != nil {
@@ -44,14 +44,21 @@ func syncIDs(t *testing.T, s *Store, incoming ...Task) ([]string, MergeResult) {
 	}
 	ids := taskIDs(t, result.Tasks)
 	sort.Strings(ids)
-	return ids, result
+	return ids
 }
 
-func TestTombstonesOutsideRetentionArePurged(t *testing.T) {
+func purgedAt(t *testing.T, s *Store, id string) (string, bool) {
+	t.Helper()
+	found := s.PurgedTombstones([]string{id})
+	updatedAt, ok := found[id]
+	return updatedAt.Format(time.RFC3339Nano), ok
+}
+
+func TestTombstonesOutsideRetentionArePurgedAndRemembered(t *testing.T) {
 	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
 	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 180*day)
 	oldDelete := at(c, -200*day)
-	ids, result := syncIDs(t, s,
+	ids := syncIDs(t, s,
 		deletedTask(t, "old-delete", oldDelete),
 		deletedTask(t, "recent-delete", at(c, -10*day)),
 		liveTask(t, "old-live", at(c, -400*day)),
@@ -59,96 +66,108 @@ func TestTombstonesOutsideRetentionArePurged(t *testing.T) {
 	if fmt.Sprint(ids) != "[old-live recent-delete]" {
 		t.Fatalf("tasks after purge = %v", ids)
 	}
-	if got := result.TombstoneHorizon.Format(time.RFC3339Nano); got != oldDelete {
-		t.Fatalf("horizon = %s, want %s", got, oldDelete)
+	if got, ok := purgedAt(t, s, "old-delete"); !ok || got != oldDelete {
+		t.Fatalf("purged record = %s %v, want %s", got, ok, oldDelete)
 	}
-	// Time passes: the recent tombstone ages out at the next sync.
+	if _, ok := purgedAt(t, s, "recent-delete"); ok {
+		t.Fatal("held tombstone reported as purged")
+	}
+	if _, ok := purgedAt(t, s, "never-existed"); ok {
+		t.Fatal("unknown id reported as purged")
+	}
 	c.now = c.now.Add(171 * day)
-	ids, result = syncIDs(t, s)
-	if fmt.Sprint(ids) != "[old-live]" {
+	if ids := syncIDs(t, s); fmt.Sprint(ids) != "[old-live]" {
 		t.Fatalf("tasks after second purge = %v", ids)
-	}
-	if !result.TombstoneHorizon.After(time.Date(2027, 5, 1, 0, 0, 0, 0, time.UTC)) {
-		t.Fatalf("horizon did not advance: %s", result.TombstoneHorizon)
 	}
 }
 
 // A device that missed the delete and comes back after the tombstone was
-// purged must not bring the task back, whether it uploads an unchanged copy
-// (an older client re-uploading everything) or an edit older than the delete.
+// purged cannot bring the task back, whether it uploads an unchanged copy (an
+// older client re-uploading everything) or an edit older than the delete.
 func TestPurgedTaskIsNotResurrectedByStaleCopy(t *testing.T) {
 	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
 	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 180*day)
 	created := at(c, -300*day)
-	staleEdit := at(c, -250*day)
-	if _, err := s.Merge([]Task{liveTask(t, "a", created)}); err != nil {
-		t.Fatal(err)
-	}
+	syncIDs(t, s, liveTask(t, "a", created))
 	syncIDs(t, s, deletedTask(t, "a", at(c, -200*day)))
 	before := s.Revision()
 
-	ids, _ := syncIDs(t, s, liveTask(t, "a", created))
-	if len(ids) != 0 {
-		t.Fatalf("unchanged stale copy resurrected the task: %v", ids)
-	}
-	ids, _ = syncIDs(t, s, liveTask(t, "a", staleEdit))
-	if len(ids) != 0 {
-		t.Fatalf("edit older than the delete resurrected the task: %v", ids)
+	for _, stale := range []string{created, at(c, -250*day), at(c, -200*day)} {
+		if ids := syncIDs(t, s, liveTask(t, "a", stale)); len(ids) != 0 {
+			t.Fatalf("copy at %s resurrected the task: %v", stale, ids)
+		}
 	}
 	if s.Revision() != before {
 		t.Fatalf("ignored uploads changed the revision %d -> %d", before, s.Revision())
 	}
 }
 
-// Last-write-wins still holds across a purge: an edit made after the delete
-// (and so after the horizon) wins, exactly as it would against the tombstone.
-func TestEditNewerThanHorizonIsKept(t *testing.T) {
+// Exact last-write-wins across a purge: an edit made after the delete wins,
+// however old, as it would against the tombstone; the record is then gone.
+func TestEditNewerThanPurgedDeleteWins(t *testing.T) {
+	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
+	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 180*day)
+	syncIDs(t, s, deletedTask(t, "a", at(c, -300*day)))
+	// Older than the retention window, but after the delete.
+	if ids := syncIDs(t, s, liveTask(t, "a", at(c, -250*day))); fmt.Sprint(ids) != "[a]" {
+		t.Fatalf("edit after the delete was dropped: %v", ids)
+	}
+	if _, ok := purgedAt(t, s, "a"); ok {
+		t.Fatal("resurrected task still reported as purged")
+	}
+}
+
+// Upgrade path 2 from review: an older client hands the server an old task it
+// created long ago and never uploaded. The server must store it (it was never
+// deleted), not answer 200 without it.
+func TestOldNeverUploadedTaskIsAccepted(t *testing.T) {
+	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
+	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 180*day)
+	syncIDs(t, s, deletedTask(t, "other", at(c, -200*day))) // purging has started
+	if ids := syncIDs(t, s, liveTask(t, "b", at(c, -400*day))); fmt.Sprint(ids) != "[b]" {
+		t.Fatalf("old never-uploaded task was not stored: %v", ids)
+	}
+}
+
+// Upgrade path 1 from review: an offline edit older than a delete made on
+// another device, uploaded after the tombstone was purged, loses.
+func TestOfflineEditOlderThanPurgedDeleteLoses(t *testing.T) {
+	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
+	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 180*day)
+	syncIDs(t, s, liveTask(t, "a", at(c, -400*day)))
+	offlineEdit := at(c, -300*day)
+	syncIDs(t, s, deletedTask(t, "a", at(c, -250*day)))
+	if ids := syncIDs(t, s, liveTask(t, "a", offlineEdit)); len(ids) != 0 {
+		t.Fatalf("offline edit older than the delete resurrected the task: %v", ids)
+	}
+	if got, ok := purgedAt(t, s, "a"); !ok || got != at(c, -250*day) {
+		t.Fatalf("purged record for the client to apply = %s %v", got, ok)
+	}
+}
+
+func TestOldTombstoneForPurgedIDIsNotStoredAgain(t *testing.T) {
 	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
 	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 180*day)
 	syncIDs(t, s, deletedTask(t, "a", at(c, -200*day)))
-	ids, _ := syncIDs(t, s, liveTask(t, "a", at(c, -1*day)), liveTask(t, "new", at(c, -1*day)))
-	if fmt.Sprint(ids) != "[a new]" {
-		t.Fatalf("newer edit or new task was dropped: %v", ids)
-	}
-}
-
-func TestTombstoneAtOrBeforeHorizonIsNotStored(t *testing.T) {
-	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
-	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 180*day)
-	_, result := syncIDs(t, s, deletedTask(t, "a", at(c, -200*day)))
 	before := s.Revision()
-	// A device re-uploading its old tombstones (after a restore) does not
-	// fill the store with them again.
-	ids, _ := syncIDs(t, s, deletedTask(t, "b", result.TombstoneHorizon.Format(time.RFC3339Nano)))
-	if len(ids) != 0 || s.Revision() != before {
-		t.Fatalf("tombstone at the horizon stored: %v, revision %d -> %d", ids, before, s.Revision())
+	if ids := syncIDs(t, s, deletedTask(t, "a", at(c, -200*day))); len(ids) != 0 || s.Revision() != before {
+		t.Fatalf("re-uploaded tombstone stored again: %v, revision %d -> %d", ids, before, s.Revision())
 	}
 }
 
-// Moving to a new, empty server: nothing was ever purged there, so old
-// tasks are accepted however long ago they changed.
-func TestFreshStoreAcceptsOldTasks(t *testing.T) {
-	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
-	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 180*day)
-	ids, result := syncIDs(t, s, liveTask(t, "ancient", at(c, -1000*day)))
-	if fmt.Sprint(ids) != "[ancient]" || !result.TombstoneHorizon.IsZero() {
-		t.Fatalf("fresh store dropped an old task: %v horizon=%s", ids, result.TombstoneHorizon)
-	}
-}
-
-// A late tombstone that is already outside the window still deletes the live
-// task; it is then purged at once and the horizon covers it.
 func TestLateOldTombstoneDeletesAndPurges(t *testing.T) {
 	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
 	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 180*day)
 	syncIDs(t, s, liveTask(t, "a", at(c, -300*day)))
-	ids, result := syncIDs(t, s, deletedTask(t, "a", at(c, -250*day)))
-	if len(ids) != 0 || result.TombstoneHorizon.Format(time.RFC3339Nano) != at(c, -250*day) {
-		t.Fatalf("late tombstone: tasks %v horizon %s", ids, result.TombstoneHorizon)
+	if ids := syncIDs(t, s, deletedTask(t, "a", at(c, -250*day))); len(ids) != 0 {
+		t.Fatalf("late tombstone did not delete: %v", ids)
+	}
+	if _, ok := purgedAt(t, s, "a"); !ok {
+		t.Fatal("late tombstone not remembered")
 	}
 }
 
-func TestPurgeAtOpenAndHorizonPersist(t *testing.T) {
+func TestPurgeAtOpenAndRecordPersist(t *testing.T) {
 	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
 	path := filepath.Join(t.TempDir(), "store.json")
 	s := openWithRetention(t, path, c, 180*day)
@@ -158,18 +177,17 @@ func TestPurgeAtOpenAndHorizonPersist(t *testing.T) {
 
 	c.now = c.now.Add(100 * day) // the server was stopped meanwhile
 	reopened := openWithRetention(t, path, c, 180*day)
-	if got := reopened.TombstoneHorizon().Format(time.RFC3339Nano); got != deletedAt {
-		t.Fatalf("horizon after open = %s, want %s", got, deletedAt)
-	}
 	if reopened.Revision() != revision+1 {
 		t.Fatalf("purge at open revision = %d, want %d", reopened.Revision(), revision+1)
 	}
 	again := openWithRetention(t, path, c, 180*day)
-	if again.TombstoneHorizon() != reopened.TombstoneHorizon() || again.StoreID() != reopened.StoreID() {
-		t.Fatal("horizon or store id not persisted")
+	if got, ok := purgedAt(t, again, "a"); !ok || got != deletedAt {
+		t.Fatalf("purged record not persisted: %s %v", got, ok)
 	}
-	ids, _ := syncIDs(t, again)
-	if fmt.Sprint(ids) != "[b]" {
+	if again.StoreID() != reopened.StoreID() {
+		t.Fatal("store id changed")
+	}
+	if ids := syncIDs(t, again); fmt.Sprint(ids) != "[b]" {
 		t.Fatalf("tasks after reopen = %v", ids)
 	}
 }
@@ -177,17 +195,39 @@ func TestPurgeAtOpenAndHorizonPersist(t *testing.T) {
 func TestZeroRetentionKeepsTombstones(t *testing.T) {
 	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
 	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 0)
-	ids, result := syncIDs(t, s, deletedTask(t, "a", at(c, -1000*day)))
-	if fmt.Sprint(ids) != "[a]" || !result.TombstoneHorizon.IsZero() {
-		t.Fatalf("retention 0 purged: %v horizon=%s", ids, result.TombstoneHorizon)
+	if ids := syncIDs(t, s, deletedTask(t, "a", at(c, -1000*day))); fmt.Sprint(ids) != "[a]" {
+		t.Fatalf("retention 0 purged: %v", ids)
+	}
+}
+
+func TestPurgedRecordIsCappedOldestFirst(t *testing.T) {
+	set := purgedSet{}
+	base := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	for index := 0; index < maxPurgedTombstones+3; index++ {
+		set.remember(fmt.Sprintf("task-%d", index), base.Add(time.Duration(index)*time.Second))
+	}
+	if dropped := set.trim(); dropped != 3 || len(set) != maxPurgedTombstones {
+		t.Fatalf("trim dropped %d, %d left", dropped, len(set))
+	}
+	for index := 0; index < 3; index++ {
+		if _, ok := set.lookup(fmt.Sprintf("task-%d", index)); ok {
+			t.Fatalf("oldest record task-%d kept", index)
+		}
+	}
+	decoded, err := decodePurged(set.encode())
+	if err != nil || len(decoded) != len(set) {
+		t.Fatalf("round trip: %d records, %v", len(decoded), err)
+	}
+	if got, _ := decoded.lookup("task-10"); !got.Equal(base.Add(10 * time.Second)) {
+		t.Fatalf("round trip time = %s", got)
 	}
 }
 
 // Restore and purge together: the backup was taken after a purge, a task was
 // deleted and another created after the backup, then the backup is restored
-// and a device uploads everything it has (the store ID changed). Tasks the
-// backup purged stay gone, newer work comes back, and the newer delete wins.
-func TestRestoreFullUploadRespectsHorizon(t *testing.T) {
+// and a device uploads everything it has (the store ID changed). The purged
+// task stays gone, newer work comes back, and the newer delete wins.
+func TestRestoreFullUploadKeepsPurgedDeletes(t *testing.T) {
 	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
 	directory := t.TempDir()
 	path := filepath.Join(directory, "store.json")
@@ -206,11 +246,9 @@ func TestRestoreFullUploadRespectsHorizon(t *testing.T) {
 	if restored.StoreID() == clientStoreID {
 		t.Fatal("restore not detected")
 	}
-	// The device's full upload: a stale live copy of the purged task (it never
-	// learned of the delete), its tombstone for deleted-later, its new task.
-	ids, _ := syncIDs(t, restored,
+	ids := syncIDs(t, restored,
 		liveTask(t, "kept", at(c, -300*day)),
-		liveTask(t, "purged", at(c, -400*day)),
+		liveTask(t, "purged", at(c, -400*day)), // stale copy on a device that missed the delete
 		deletedTask(t, "deleted-later", at(c, -1*day)),
 		liveTask(t, "created-later", at(c, -1*day)),
 	)

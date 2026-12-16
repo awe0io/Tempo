@@ -16,9 +16,6 @@ struct SyncResponse: Decodable {
   /// Names the server's data history; a different ID means it was restored or
   /// replaced. Missing on servers older than the store ID.
   let storeId: String?
-  /// Tombstones last changed at or before this were purged; the server ignores
-  /// tasks it does not hold that are not newer. Nil until a purge happens.
-  let tombstoneHorizon: Date?
 }
 
 struct SyncChange: Decodable {
@@ -124,6 +121,32 @@ struct SyncClient {
     } catch {
       throw SyncClientError.invalidResponse
     }
+  }
+
+  /// Asks which of these ids the server deleted and then purged, with the
+  /// tombstone's updatedAt. Returns nil when the server predates purging (it
+  /// then never purges, so every id it lacks was lost, not deleted).
+  func purgedTombstones(settings: SyncSettings, ids: [String]) async throws -> [String: Date]? {
+    try requireConfigured(settings)
+    struct Query: Encodable { let ids: [String] }
+    struct Answer: Decodable {
+      struct Item: Decodable { let id: String; let updatedAt: Date }
+      let purged: [Item]
+    }
+    var request = try makeRequest(path: "/v1/tasks/purged", settings: settings, authenticated: true)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONEncoder().encode(Query(ids: ids))
+    let data: Data
+    do {
+      data = try await perform(request)
+    } catch SyncClientError.server(404, _) {
+      return nil
+    }
+    guard let answer = try? TempoCoding.decoder.decode(Answer.self, from: data) else {
+      throw SyncClientError.invalidResponse
+    }
+    return Dictionary(answer.purged.map { ($0.id, $0.updatedAt) }, uniquingKeysWith: max)
   }
 
   private func request(
