@@ -40,6 +40,7 @@ The repository also includes [`deploy/tempo-services`](https://github.com/awe0io
 | `SYNC_LISTEN` | `127.0.0.1:8080` | Host listener; keep it on loopback |
 | `SYNC_DATA_DIR` | `./data` | Persistent data directory |
 | `SYNC_MAX_BODY_BYTES` | `2097152` | Maximum sync request size |
+| `SYNC_TOMBSTONE_RETENTION_DAYS` | `180` | Days a deleted task is kept before it is purged (see [tombstone purge](SYNC_PROTOCOL.md#tombstone-purge)); `0` keeps them forever, minimum 30 |
 | `GOMEMLIMIT` | `48MiB` | Go runtime soft memory limit |
 | `AI_BASE_URL` | OpenAI-compatible endpoint | Optional server-side AI endpoint |
 | `AI_API_KEY` | empty | Leave empty to disable the AI proxy |

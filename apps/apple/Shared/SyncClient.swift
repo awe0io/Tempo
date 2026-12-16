@@ -16,6 +16,9 @@ struct SyncResponse: Decodable {
   /// Names the server's data history; a different ID means it was restored or
   /// replaced. Missing on servers older than the store ID.
   let storeId: String?
+  /// Tombstones last changed at or before this were purged; the server ignores
+  /// tasks it does not hold that are not newer. Nil until a purge happens.
+  let tombstoneHorizon: Date?
 }
 
 struct SyncChange: Decodable {

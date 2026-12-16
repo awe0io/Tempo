@@ -70,6 +70,12 @@ final class AppStore: ObservableObject {
   private var lastStoreID: String?
   private var changeFeedGeneration = 0
   private var dirtyTaskIDs: Set<String> = []
+  /// Tasks a sync server has returned to this device. A task that later goes
+  /// missing from the server's full list was deleted elsewhere and its
+  /// tombstone purged (or the server lost it); one never returned is a local
+  /// task still waiting for its first upload. Saved only by syncs, in its own
+  /// file, so ordinary edits do not rewrite it.
+  private var serverKnownTaskIDs: Set<String> = []
   private var pomodoroDirty = false
   private var activeSync: Task<Bool, Never>?
 
@@ -89,6 +95,13 @@ final class AppStore: ObservableObject {
     } else {
       dirtyTaskIDs = Set(tasks.map(\.id))
       pomodoroDirty = true
+    }
+    if let known = TempoFiles.load(Set<String>.self, name: "sync-known.json") {
+      serverKnownTaskIDs = known
+    } else if lastRevision != 0 {
+      // First launch with this version on a device that has synced: every
+      // task without pending changes was acknowledged by the server.
+      serverKnownTaskIDs = Set(tasks.map(\.id)).subtracting(dirtyTaskIDs)
     }
     if syncSettings.deviceName.isEmpty {
       syncSettings.deviceName = ProcessInfo.processInfo.hostName
@@ -315,8 +328,10 @@ final class AppStore: ObservableObject {
       lastRevision = 0
       lastStoreID = nil
       dirtyTaskIDs = Set(tasks.map(\.id))
+      serverKnownTaskIDs = []
       pomodoroDirty = true
       try persistSyncMetadata()
+      try TempoFiles.save(serverKnownTaskIDs, name: "sync-known.json")
     }
     syncPhase = settings.autoSync ? .syncing : .localOnly
     if settings.autoSync { scheduleSync(delay: .milliseconds(100)) }
@@ -462,7 +477,12 @@ final class AppStore: ObservableObject {
       if let storeID = response.storeId {
         lastStoreID = storeID
       }
+      reconcileMissingTasks(
+        serverIDs: Set(response.tasks.map(\.id)),
+        horizon: response.tombstoneHorizon
+      )
       try persistAll()
+      try TempoFiles.save(serverKnownTaskIDs, name: "sync-known.json")
       try persistSyncMetadata()
       displayedRemainingSeconds = pomodoro.remaining(at: estimatedNow)
       syncPhase = .synced(.now)
@@ -495,6 +515,49 @@ final class AppStore: ObservableObject {
       scheduleSync(delay: .seconds(8))
       return false
     }
+  }
+
+  /// Settles local tasks the server's full list does not contain. The server
+  /// purges tombstones after a retention window and reports the newest purged
+  /// one as `horizon`; it ignores tasks it does not hold that are not newer.
+  ///
+  /// - Returned by a server before but missing now, at or before the horizon:
+  ///   deleted on another device and purged. Drop it; uploading would be
+  ///   ignored anyway, and keeping it leaves a task no other device has.
+  /// - Returned before, missing, newer than the horizon: the server lost it
+  ///   (restored backup) or this is an edit made after the purged delete,
+  ///   which wins by last-write-wins. Upload it again.
+  /// - Never returned, deleted: created and deleted here before any upload.
+  ///   Nobody else has it; drop it.
+  /// - Never returned, live, at or before the horizon: a local task older
+  ///   than the window that never reached the server, which would ignore it.
+  ///   Nobody else has seen it, so moving its updatedAt to now cannot
+  ///   override another device's edit.
+  private func reconcileMissingTasks(serverIDs: Set<String>, horizon: Date?) {
+    var dropped = Set<String>()
+    let now = estimatedNow
+    for index in tasks.indices where !serverIDs.contains(tasks[index].id) {
+      let task = tasks[index]
+      let purged = horizon.map { task.updatedAt <= $0 } ?? false
+      if serverKnownTaskIDs.contains(task.id) {
+        if purged {
+          dropped.insert(task.id)
+        } else {
+          dirtyTaskIDs.insert(task.id)
+        }
+      } else if task.deletedAt != nil {
+        dropped.insert(task.id)
+      } else if purged {
+        tasks[index].updatedAt = now
+        dirtyTaskIDs.insert(task.id)
+      }
+    }
+    if !dropped.isEmpty {
+      tasks.removeAll { dropped.contains($0.id) }
+      dirtyTaskIDs.subtract(dropped)
+    }
+    serverKnownTaskIDs.formUnion(serverIDs)
+    serverKnownTaskIDs.formIntersection(Set(tasks.map(\.id)))
   }
 
   /// A timer started on a wrong clock has its anchors in that clock. Work out

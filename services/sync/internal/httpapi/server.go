@@ -132,6 +132,10 @@ type syncResponse struct {
 	// StoreID changes when the data file is restored or replaced. A client
 	// that sees a different ID uploads everything it has again.
 	StoreID string `json:"storeId"`
+	// TombstoneHorizon: tombstones last changed at or before it were purged,
+	// and the server ignores tasks it does not hold that are not newer. A
+	// client drops its copies of such tasks it once got from a server.
+	TombstoneHorizon string `json:"tombstoneHorizon,omitempty"`
 }
 
 type changesResponse struct {
@@ -215,7 +219,8 @@ func (s *Server) sync(response http.ResponseWriter, request *http.Request) {
 		rss = &parsed
 	}
 	previousRevision := s.store.Revision()
-	merged, mergedPomodoro, mergedRSS, revision, err := s.store.MergeAll(tasks, pomodoro, rss)
+	result, err := s.store.Sync(tasks, pomodoro, rss)
+	revision := result.Revision
 	if err != nil {
 		log.Printf("persist sync data: %v", err)
 		if errors.Is(err, store.ErrCapacityExceeded) {
@@ -235,13 +240,18 @@ func (s *Server) sync(response http.ResponseWriter, request *http.Request) {
 			rss != nil,
 		)
 	}
+	var horizon string
+	if !result.TombstoneHorizon.IsZero() {
+		horizon = result.TombstoneHorizon.UTC().Format(time.RFC3339Nano)
+	}
 	writeJSON(response, http.StatusOK, syncResponse{
-		Tasks:      merged,
-		Pomodoro:   mergedPomodoro,
-		RSS:        mergedRSS,
-		ServerTime: time.Now().UTC().Format(time.RFC3339Nano),
-		Revision:   revision,
-		StoreID:    s.store.StoreID(),
+		Tasks:            result.Tasks,
+		Pomodoro:         result.Pomodoro,
+		RSS:              result.RSS,
+		ServerTime:       time.Now().UTC().Format(time.RFC3339Nano),
+		Revision:         revision,
+		StoreID:          s.store.StoreID(),
+		TombstoneHorizon: horizon,
 	})
 }
 

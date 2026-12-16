@@ -17,7 +17,13 @@ import (
 	"github.com/awe0io/Tempo/services/sync/internal/store"
 )
 
-const defaultMaxBodyBytes int64 = 2 << 20
+const (
+	defaultMaxBodyBytes int64 = 2 << 20
+	// Deleted tasks are remembered this long so a device that was offline can
+	// still learn about the delete; see docs/SYNC_PROTOCOL.md.
+	defaultTombstoneRetentionDays = 180
+	minTombstoneRetentionDays     = 30
+)
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "pair" {
@@ -53,7 +59,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	taskStore, err := store.Open(config.dataFile)
+	taskStore, err := store.OpenWithOptions(config.dataFile, store.Options{
+		TombstoneRetention: config.tombstoneRetention,
+	})
 	if err != nil {
 		return fmt.Errorf("open sync store: %w", err)
 	}
@@ -111,20 +119,23 @@ type appConfig struct {
 	token          string
 	allowedOrigins []string
 	maxBodyBytes   int64
-	aiBaseURL      string
-	aiAPIKey       string
-	aiModel        string
+	// tombstoneRetention: how long deleted tasks are remembered; 0 = forever.
+	tombstoneRetention time.Duration
+	aiBaseURL          string
+	aiAPIKey           string
+	aiModel            string
 }
 
 func loadConfig() (appConfig, error) {
 	config := appConfig{
-		address:      envOrDefault("SYNC_ADDR", ":8080"),
-		dataFile:     envOrDefault("SYNC_DATA_FILE", "./data/store.json"),
-		token:        strings.TrimSpace(os.Getenv("SYNC_TOKEN")),
-		maxBodyBytes: defaultMaxBodyBytes,
-		aiBaseURL:    envOrDefault("AI_BASE_URL", "https://api.openai.com/v1/chat/completions"),
-		aiAPIKey:     strings.TrimSpace(os.Getenv("AI_API_KEY")),
-		aiModel:      envOrDefault("AI_MODEL", "gpt-5.6-terra"),
+		address:            envOrDefault("SYNC_ADDR", ":8080"),
+		dataFile:           envOrDefault("SYNC_DATA_FILE", "./data/store.json"),
+		token:              strings.TrimSpace(os.Getenv("SYNC_TOKEN")),
+		maxBodyBytes:       defaultMaxBodyBytes,
+		tombstoneRetention: defaultTombstoneRetentionDays * 24 * time.Hour,
+		aiBaseURL:          envOrDefault("AI_BASE_URL", "https://api.openai.com/v1/chat/completions"),
+		aiAPIKey:           strings.TrimSpace(os.Getenv("AI_API_KEY")),
+		aiModel:            envOrDefault("AI_MODEL", "gpt-5.6-terra"),
 	}
 	if strings.TrimSpace(config.token) == "" {
 		return appConfig{}, errors.New("SYNC_TOKEN must be set")
@@ -138,6 +149,13 @@ func loadConfig() (appConfig, error) {
 			return appConfig{}, errors.New("SYNC_MAX_BODY_BYTES must be a positive integer")
 		}
 		config.maxBodyBytes = limit
+	}
+	if rawDays := strings.TrimSpace(os.Getenv("SYNC_TOMBSTONE_RETENTION_DAYS")); rawDays != "" {
+		days, err := strconv.Atoi(rawDays)
+		if err != nil || (days != 0 && (days < minTombstoneRetentionDays || days > 3650)) {
+			return appConfig{}, fmt.Errorf("SYNC_TOMBSTONE_RETENTION_DAYS must be 0 (keep forever) or %d to 3650", minTombstoneRetentionDays)
+		}
+		config.tombstoneRetention = time.Duration(days) * 24 * time.Hour
 	}
 	return config, nil
 }

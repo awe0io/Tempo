@@ -158,10 +158,25 @@ Clients may omit `pomodoro` or `rss`. The server retains existing documents inst
 2. For the same `id`, compare UTC `updatedAt`; the newer complete task wins.
 3. On a timestamp tie, retain the server copy. If an active copy conflicts with a deletion tombstone, the tombstone wins. Clients apply the same rule when merging tasks returned by the server.
 4. A non-null `deletedAt` marks soft deletion and must not be later than `updatedAt`.
-5. Preserve and return tombstones so old offline devices cannot resurrect deleted tasks.
+5. Preserve and return tombstones within the retention window so old offline devices cannot resurrect deleted tasks; older ones are cleaned up as described in [tombstone purge](#tombstone-purge).
 6. Reject `updatedAt` values more than five minutes ahead of server time (`400 future_updated_at`). Clients recalibrate their clock offset from the response's HTTP `Date` header, move future `updatedAt` values of pending records to the calibrated current time, and retry.
 7. Re-submitting the same snapshot is idempotent.
 8. Clients upload at most 500 pending tasks per request and send the rest in follow-up syncs, so changing servers or re-pairing never exceeds the body or per-request task limits.
+
+### Tombstone purge
+
+The server keeps deletion tombstones only for a recent period, so they do not pile up until they hit the total task limit. `SYNC_TOMBSTONE_RETENTION_DAYS` sets the period: 180 days by default, `0` keeps them forever, minimum 30. The mechanism borrows ideas from CouchDB purge and retention windows; it is not a port.
+
+- **Purge**: at startup and on every sync, tombstones whose `updatedAt` is older than now minus the retention period are deleted. The server records the newest `updatedAt` among the deleted tombstones as the **purge horizon** `tombstoneHorizon`, persisted in `store.json`. It only moves forward and is empty while nothing has been purged. A purge advances the revision.
+- **The horizon stands in for purged tombstones**: an uploaded task whose `id` the server does not hold and whose `updatedAt` is not later than the horizon is ignored. Neither a live copy nor a tombstone is stored, and the revision does not change. So an old or long-offline device that missed the delete and uploads its old copy cannot resurrect the deleted task. The same holds when an older client uploads everything after a revision rollback. Uploads newer than the horizon merge by LWW as usual: an edit made after the delete still wins, the same result as when the tombstone existed.
+- **Response**: `/v1/sync` returns `tombstoneHorizon` (RFC 3339; omitted while nothing has been purged).
+- **Client**: the client keeps a separate record of which tasks have appeared in a server's full task list ("seen by the server"). After each sync, for every local task missing from the server's list:
+  - Seen by the server, `updatedAt` not later than the horizon: it was deleted on another device and purged. Delete it locally.
+  - Seen by the server, later than the horizon: the server lost it (backup restored), or this is an edit made after the delete. Mark it pending.
+  - Never seen by the server, and a tombstone: created and deleted on this device without ever being uploaded. Delete it locally.
+  - Never seen by the server, live, not later than the horizon: an old task created here that never uploaded successfully, which the server would ignore. No other device has seen it, so moving its `updatedAt` to now cannot override anyone's edit. Move it, then upload.
+  - Changing servers clears the "seen by the server" record. A restore (store ID change) keeps it, so during the full re-upload, tasks purged before the backup are still deleted locally and not uploaded again.
+- **Limit**: exact LWW would need each purged tombstone's own time. Using the horizon instead gives a different result in only one case: an edit that is older than the retention window, was never uploaded, and targets a task deleted elsewhere even earlier. That edit loses to the delete. So a device offline for longer than the retention window may lose never-uploaded edits, made before that window, to tasks that were deleted. On older clients, never-uploaded new tasks older than the horizon are ignored by the server and stay on that device only; the next edit moves their time to now, and they sync then. Current clients move the time and upload again automatically.
 
 ### Pomodoro
 
@@ -301,7 +316,7 @@ Unconfigured AI returns `503 ai_not_configured`; an unavailable upstream model r
 | --- | --- |
 | Sync request body | 2 MiB; adjustable with `SYNC_MAX_BODY_BYTES` |
 | Tasks per request | 10,000 |
-| Total server tasks | 20,000, including tombstones |
+| Total server tasks | 20,000, including tombstones within the retention window |
 | Total task JSON | 8 MiB |
 | On-disk state file | 10 MiB |
 | `deviceId` | 1–128 characters |
