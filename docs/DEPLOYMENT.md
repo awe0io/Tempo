@@ -67,6 +67,7 @@ echo "$TOKEN"
 | `SYNC_LISTEN` | `127.0.0.1:8080` | 主机监听地址；建议只绑定回环地址 |
 | `SYNC_DATA_DIR` | `./data` | 主机数据目录，可改为绝对路径 |
 | `SYNC_MAX_BODY_BYTES` | `2097152` | 单次同步请求体上限，默认 2 MiB |
+| `SYNC_TOMBSTONE_RETENTION_DAYS` | `180` | 删除的任务在服务端保留多少天后回收（见[同步协议](SYNC_PROTOCOL.md#墓碑回收)）；`0` 表示永久保留，最少 30 |
 | `GOMEMLIMIT` | `48MiB` | Go 运行时软内存限制 |
 | `AI_BASE_URL` | OpenAI Chat Completions | 可选 AI 兼容接口地址 |
 | `AI_API_KEY` | 空 | 留空即禁用服务端 AI 代理 |

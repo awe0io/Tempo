@@ -77,6 +77,7 @@ go run ./cmd/sync-server
 | `SYNC_ADDR` | `:8080` | 容器/进程内部监听地址 |
 | `SYNC_DATA_FILE` | `./data/store.json` | 数据文件路径 |
 | `SYNC_MAX_BODY_BYTES` | `2097152` | 同步请求体上限 |
+| `SYNC_TOMBSTONE_RETENTION_DAYS` | `180` | 删除墓碑保留天数，0 为永久，最少 30 |
 | `SYNC_CORS_ORIGINS` | 空 | 可选浏览器 Origin，多个值用逗号分隔 |
 | `AI_BASE_URL` | OpenAI Chat Completions | 可选 AI 上游地址 |
 | `AI_API_KEY` | 空 | 留空时 `/v1/ai` 返回未配置 |

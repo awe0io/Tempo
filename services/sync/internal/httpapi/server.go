@@ -84,6 +84,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/ping", s.ping)
 	mux.HandleFunc("/v1/sync", s.sync)
 	mux.HandleFunc("/v1/changes", s.changes)
+	mux.HandleFunc("/v1/tasks/purged", s.purgedTombstones)
 	mux.HandleFunc("/v1/ai", s.aiRequest)
 	mux.HandleFunc("/v1/pairing/create", s.createPairing)
 	mux.HandleFunc("/v1/pairing/redeem", s.redeemPairing)
@@ -215,7 +216,8 @@ func (s *Server) sync(response http.ResponseWriter, request *http.Request) {
 		rss = &parsed
 	}
 	previousRevision := s.store.Revision()
-	merged, mergedPomodoro, mergedRSS, revision, err := s.store.MergeAll(tasks, pomodoro, rss)
+	result, err := s.store.Sync(tasks, pomodoro, rss)
+	revision := result.Revision
 	if err != nil {
 		log.Printf("persist sync data: %v", err)
 		if errors.Is(err, store.ErrCapacityExceeded) {
@@ -236,13 +238,63 @@ func (s *Server) sync(response http.ResponseWriter, request *http.Request) {
 		)
 	}
 	writeJSON(response, http.StatusOK, syncResponse{
-		Tasks:      merged,
-		Pomodoro:   mergedPomodoro,
-		RSS:        mergedRSS,
+		Tasks:      result.Tasks,
+		Pomodoro:   result.Pomodoro,
+		RSS:        result.RSS,
 		ServerTime: time.Now().UTC().Format(time.RFC3339Nano),
 		Revision:   revision,
 		StoreID:    s.store.StoreID(),
 	})
+}
+
+const maxPurgedQueryIDs = 10_000
+
+type purgedTombstone struct {
+	ID        string `json:"id"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// purgedTombstones tells a client which of its local tasks, missing from the
+// task list, were deleted and purged, with the tombstone's updatedAt so it can
+// apply last-write-wins itself. Ids not listed were never on this server (or
+// it lost them) and should be uploaded again.
+func (s *Server) purgedTombstones(response http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		response.Header().Set("Allow", http.MethodPost)
+		writeError(response, http.StatusMethodNotAllowed, "method_not_allowed", "only POST is allowed")
+		return
+	}
+	if !s.requireAuthorization(response, request) {
+		return
+	}
+	request.Body = http.MaxBytesReader(response, request.Body, s.maxBodyBytes)
+	defer request.Body.Close()
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+	var input struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decoder.Decode(&input); err != nil {
+		s.writeDecodeError(response, err)
+		return
+	}
+	if err := requireEOF(decoder); err != nil {
+		s.writeDecodeError(response, err)
+		return
+	}
+	if len(input.IDs) > maxPurgedQueryIDs {
+		writeError(response, http.StatusBadRequest, "too_many_ids", fmt.Sprintf("at most %d ids are allowed", maxPurgedQueryIDs))
+		return
+	}
+	found := s.store.PurgedTombstones(input.IDs)
+	output := make([]purgedTombstone, 0, len(found))
+	for _, id := range input.IDs {
+		if updatedAt, ok := found[id]; ok {
+			output = append(output, purgedTombstone{ID: id, UpdatedAt: updatedAt.Format(time.RFC3339Nano)})
+			delete(found, id)
+		}
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"purged": output})
 }
 
 func (s *Server) changes(response http.ResponseWriter, request *http.Request) {
@@ -339,7 +391,7 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 			response.Header().Add("Vary", "Access-Control-Request-Headers")
 			expectedMethod := ""
 			switch request.URL.Path {
-			case "/v1/sync":
+			case "/v1/sync", "/v1/tasks/purged":
 				expectedMethod = http.MethodPost
 			case "/v1/ping", "/v1/changes":
 				expectedMethod = http.MethodGet

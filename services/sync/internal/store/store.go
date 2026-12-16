@@ -155,12 +155,14 @@ func ParseTask(raw json.RawMessage) (Task, error) {
 }
 
 type diskState struct {
-	Version  int               `json:"version"`
-	StoreID  string            `json:"storeId,omitempty"`
-	Revision uint64            `json:"revision,omitempty"`
-	Tasks    []json.RawMessage `json:"tasks"`
-	Pomodoro json.RawMessage   `json:"pomodoro,omitempty"`
-	RSS      json.RawMessage   `json:"rss,omitempty"`
+	Version  int    `json:"version"`
+	StoreID  string `json:"storeId,omitempty"`
+	Revision uint64 `json:"revision,omitempty"`
+	// PurgedTombstones packs the purged-tombstone record; see purgedSet.
+	PurgedTombstones string            `json:"purgedTombstones,omitempty"`
+	Tasks            []json.RawMessage `json:"tasks"`
+	Pomodoro         json.RawMessage   `json:"pomodoro,omitempty"`
+	RSS              json.RawMessage   `json:"rss,omitempty"`
 	// Workspace held the removed Android client's document. Old data files may
 	// still carry it; it is read and dropped on the next write.
 	Workspace json.RawMessage `json:"workspace,omitempty"`
@@ -180,17 +182,50 @@ type Store struct {
 	readinessErr       error
 	revision           uint64
 	storeID            string
+	purged             purgedSet
+	retention          time.Duration
+	now                func() time.Time
 	changed            chan struct{}
 }
 
+// Options tunes a store. The zero value keeps every tombstone.
+type Options struct {
+	// TombstoneRetention is how long a deleted task's tombstone is kept after
+	// its last change. Zero keeps tombstones forever.
+	TombstoneRetention time.Duration
+	// Now replaces the clock in tests.
+	Now func() time.Time
+}
+
+// MergeResult is the state after a merge, as returned to the client.
+type MergeResult struct {
+	Tasks    []json.RawMessage
+	Pomodoro json.RawMessage
+	RSS      json.RawMessage
+	Revision uint64
+}
+
 func Open(path string) (*Store, error) {
+	return OpenWithOptions(path, Options{})
+}
+
+func OpenWithOptions(path string, options Options) (*Store, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("data file path is required")
 	}
+	if options.TombstoneRetention < 0 {
+		return nil, errors.New("tombstone retention must not be negative")
+	}
+	now := options.Now
+	if now == nil {
+		now = time.Now
+	}
 	s := &Store{
-		path:    filepath.Clean(path),
-		tasks:   make(map[string]Task),
-		changed: make(chan struct{}),
+		path:      filepath.Clean(path),
+		tasks:     make(map[string]Task),
+		retention: options.TombstoneRetention,
+		now:       now,
+		changed:   make(chan struct{}),
 	}
 	if err := ensureWritableDirectory(filepath.Dir(s.path)); err != nil {
 		return nil, err
@@ -206,6 +241,9 @@ func Open(path string) (*Store, error) {
 	s.revision = state.Revision
 	if existed && headMatches(s.path, digest, state.StoreID, state.Revision) {
 		s.storeID = state.StoreID
+		if err := s.purgeAtOpen(); err != nil {
+			return nil, err
+		}
 		return s, nil
 	}
 	storeID, err := newStoreID()
@@ -213,7 +251,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	s.storeID = storeID
-	if _, err := writeStateAtomic(s.path, s.tasks, s.pomodoro, s.rss, s.revision, s.storeID); err != nil {
+	if _, err := writeStateAtomic(s.path, s.tasks, s.pomodoro, s.rss, s.revision, s.storeID, s.purged); err != nil {
 		return nil, fmt.Errorf("persist store id: %w", err)
 	}
 	switch {
@@ -224,7 +262,75 @@ func Open(path string) (*Store, error) {
 	default:
 		log.Printf("sync store data file does not match its head (restored or edited); store id rotated %s -> %s revision=%d; clients will upload their data again", state.StoreID, storeID, s.revision)
 	}
+	if err := s.purgeAtOpen(); err != nil {
+		return nil, err
+	}
 	return s, nil
+}
+
+// purgeAtOpen drops tombstones that aged out while the server was stopped.
+func (s *Store) purgeAtOpen() error {
+	next := cloneTasks(s.tasks)
+	purged := s.purged
+	removed := s.purgeTombstones(next, &purged, false)
+	if removed == 0 {
+		return nil
+	}
+	if _, err := writeStateAtomic(s.path, next, s.pomodoro, s.rss, s.revision+1, s.storeID, purged); err != nil {
+		return fmt.Errorf("persist tombstone purge: %w", err)
+	}
+	s.tasks = next
+	s.purged = purged
+	s.revision++
+	log.Printf("sync store purged %d tombstones", removed)
+	return nil
+}
+
+// purgeTombstones moves tombstones last changed before the retention window
+// from tasks into the purged record and returns how many it moved. *purged is
+// cloned before the first change unless owned says it is already private.
+func (s *Store) purgeTombstones(tasks map[string]Task, purged *purgedSet, owned bool) int {
+	if s.retention <= 0 {
+		return 0
+	}
+	cutoff := s.now().UTC().Add(-s.retention)
+	removed := 0
+	for id, task := range tasks {
+		if task.DeletedAt == nil || !task.UpdatedAt.Before(cutoff) {
+			continue
+		}
+		if !owned {
+			*purged = purged.clone()
+			owned = true
+		}
+		purged.remember(id, task.UpdatedAt)
+		delete(tasks, id)
+		removed++
+	}
+	if removed > 0 {
+		if dropped := purged.trim(); dropped > 0 {
+			log.Printf("sync store dropped the %d oldest purged-tombstone records (cap %d)", dropped, maxPurgedTombstones)
+		}
+	}
+	return removed
+}
+
+// PurgedTombstones reports, for ids the server does not hold, the updatedAt
+// of their purged tombstone. Clients ask for local tasks missing from the
+// task list to learn which were deleted elsewhere while they were away.
+func (s *Store) PurgedTombstones(ids []string) map[string]time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := make(map[string]time.Time)
+	for _, id := range ids {
+		if _, held := s.tasks[id]; held {
+			continue
+		}
+		if updatedAt, ok := s.purged.lookup(id); ok {
+			result[id] = updatedAt
+		}
+	}
+	return result
 }
 
 // StoreID names this data file's history; it never changes while running.
@@ -337,6 +443,11 @@ func (s *Store) decode(payload []byte, state *diskState) error {
 	if state.Version < oldestDiskVersion || state.Version > diskFormatVersion {
 		return fmt.Errorf("unsupported data format version %d", state.Version)
 	}
+	purged, err := decodePurged(state.PurgedTombstones)
+	if err != nil {
+		return err
+	}
+	s.purged = purged
 
 	for index, raw := range state.Tasks {
 		task, err := ParseTask(raw)
@@ -378,12 +489,19 @@ func (s *Store) Merge(incoming []Task) ([]json.RawMessage, error) {
 
 // MergeAll atomically merges all user data represented by the sync protocol.
 func (s *Store) MergeAll(incoming []Task, incomingPomodoro *Pomodoro, incomingRSS *RSS) ([]json.RawMessage, json.RawMessage, json.RawMessage, uint64, error) {
+	result, err := s.Sync(incoming, incomingPomodoro, incomingRSS)
+	return result.Tasks, result.Pomodoro, result.RSS, result.Revision, err
+}
+
+// Sync atomically merges all user data represented by the sync protocol and
+// purges tombstones that left the retention window.
+func (s *Store) Sync(incoming []Task, incomingPomodoro *Pomodoro, incomingRSS *RSS) (MergeResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.needsDirectorySync {
 		if err := syncDirectory(filepath.Dir(s.path)); err != nil {
 			s.markReadiness(err)
-			return nil, nil, nil, s.revision, fmt.Errorf("sync data directory: %w", err)
+			return MergeResult{Revision: s.revision}, fmt.Errorf("sync data directory: %w", err)
 		}
 		s.needsDirectorySync = false
 		s.markReadiness(nil)
@@ -393,12 +511,33 @@ func (s *Store) MergeAll(incoming []Task, incomingPomodoro *Pomodoro, incomingRS
 	nextPomodoro := s.pomodoro
 	nextRSS := s.rss
 	changed := false
+	nextPurged := s.purged
+	purgedOwned := false
 	for _, task := range incoming {
 		current, exists := next[task.ID]
+		if !exists {
+			// A purged id compares with its remembered tombstone exactly as
+			// it would with the tombstone: only a newer change wins, and it
+			// brings the task back as a normal entry.
+			if deletedAt, wasPurged := nextPurged.lookup(task.ID); wasPurged {
+				if !task.UpdatedAt.After(deletedAt) {
+					continue
+				}
+				if !purgedOwned {
+					nextPurged = nextPurged.clone()
+					purgedOwned = true
+				}
+				delete(nextPurged, purgeKey(task.ID))
+			}
+		}
 		if !exists || shouldReplace(current, task) {
 			next[task.ID] = task
 			changed = true
 		}
+	}
+	if removed := s.purgeTombstones(next, &nextPurged, purgedOwned); removed > 0 {
+		changed = true
+		log.Printf("sync store purged %d tombstones", removed)
 	}
 	if incomingPomodoro != nil {
 		if nextPomodoro == nil {
@@ -433,20 +572,21 @@ func (s *Store) MergeAll(incoming []Task, incomingPomodoro *Pomodoro, incomingRS
 
 	if changed {
 		if err := validateCapacity(next); err != nil {
-			return nil, nil, nil, s.revision, err
+			return MergeResult{Revision: s.revision}, err
 		}
 		nextRevision := s.revision + 1
-		replaced, err := writeStateAtomic(s.path, next, nextPomodoro, nextRSS, nextRevision, s.storeID)
+		replaced, err := writeStateAtomic(s.path, next, nextPomodoro, nextRSS, nextRevision, s.storeID, nextPurged)
 		if replaced {
 			s.tasks = next
 			s.pomodoro = nextPomodoro
 			s.rss = nextRSS
+			s.purged = nextPurged
 			s.bumpRevisionLocked()
 		}
 		if err != nil {
 			s.needsDirectorySync = replaced
 			s.markReadiness(err)
-			return nil, nil, nil, s.revision, err
+			return MergeResult{Revision: s.revision}, err
 		}
 		s.markReadiness(nil)
 	}
@@ -458,7 +598,12 @@ func (s *Store) MergeAll(incoming []Task, incomingPomodoro *Pomodoro, incomingRS
 	if nextRSS != nil {
 		rssJSON = append(json.RawMessage(nil), nextRSS.JSON...)
 	}
-	return snapshot(next), pomodoroJSON, rssJSON, s.revision, nil
+	return MergeResult{
+		Tasks:    snapshot(next),
+		Pomodoro: pomodoroJSON,
+		RSS:      rssJSON,
+		Revision: s.revision,
+	}, nil
 }
 
 // WaitForChange blocks without polling until the store revision advances or
@@ -663,7 +808,7 @@ func sortedTaskJSON(tasks map[string]Task) []json.RawMessage {
 	return result
 }
 
-func writeStateAtomic(path string, tasks map[string]Task, pomodoro *Pomodoro, rss *RSS, revision uint64, storeID string) (bool, error) {
+func writeStateAtomic(path string, tasks map[string]Task, pomodoro *Pomodoro, rss *RSS, revision uint64, storeID string, purged purgedSet) (bool, error) {
 	directory := filepath.Dir(path)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return false, fmt.Errorf("create data directory: %w", err)
@@ -678,12 +823,13 @@ func writeStateAtomic(path string, tasks map[string]Task, pomodoro *Pomodoro, rs
 		rssJSON = rss.JSON
 	}
 	payload, err := json.Marshal(diskState{
-		Version:  diskFormatVersion,
-		StoreID:  storeID,
-		Revision: revision,
-		Tasks:    sortedTaskJSON(tasks),
-		Pomodoro: pomodoroJSON,
-		RSS:      rssJSON,
+		Version:          diskFormatVersion,
+		StoreID:          storeID,
+		Revision:         revision,
+		PurgedTombstones: purged.encode(),
+		Tasks:            sortedTaskJSON(tasks),
+		Pomodoro:         pomodoroJSON,
+		RSS:              rssJSON,
 	})
 	if err != nil {
 		return false, fmt.Errorf("encode data file: %w", err)

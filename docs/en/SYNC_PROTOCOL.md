@@ -35,6 +35,7 @@ Back to: [Documentation home](index.md) · [Architecture](ARCHITECTURE.md) · [D
 | `GET` | `/v1/ping` | Bearer token | Test the address and token without accessing data |
 | `POST` | `/v1/sync` | Bearer token | Merge and return tasks, Pomodoro, and RSS state |
 | `GET` | `/v1/changes?since=<revision>` | Bearer token | Wait up to 25 seconds for a revision change |
+| `POST` | `/v1/tasks/purged` | Bearer token | Ask which tasks had their deletion tombstone purged (see [tombstone purge](#tombstone-purge)) |
 | `POST` | `/v1/ai` | Bearer token | Optional RSS summary, translation, task-planning, one-sentence task and daily-brief proxy |
 | `POST` | `/v1/pairing/create` | Bearer token, local only | Generate a one-time invitation from the server terminal |
 | `POST` | `/v1/pairing/redeem` | Temporary pairing code | Exchange for device credentials without modifying sync data |
@@ -158,10 +159,30 @@ Clients may omit `pomodoro` or `rss`. The server retains existing documents inst
 2. For the same `id`, compare UTC `updatedAt`; the newer complete task wins.
 3. On a timestamp tie, retain the server copy. If an active copy conflicts with a deletion tombstone, the tombstone wins. Clients apply the same rule when merging tasks returned by the server.
 4. A non-null `deletedAt` marks soft deletion and must not be later than `updatedAt`.
-5. Preserve and return tombstones so old offline devices cannot resurrect deleted tasks.
+5. Preserve and return tombstones within the retention window so old offline devices cannot resurrect deleted tasks; older ones are cleaned up as described in [tombstone purge](#tombstone-purge).
 6. Reject `updatedAt` values more than five minutes ahead of server time (`400 future_updated_at`). Clients recalibrate their clock offset from the response's HTTP `Date` header, move future `updatedAt` values of pending records to the calibrated current time, and retry.
 7. Re-submitting the same snapshot is idempotent.
 8. Clients upload at most 500 pending tasks per request and send the rest in follow-up syncs, so changing servers or re-pairing never exceeds the body or per-request task limits.
+
+### Tombstone purge
+
+The server keeps full deletion tombstones only for a recent period, so they do not pile up until they hit the total task limit. `SYNC_TOMBSTONE_RETENTION_DAYS` sets the period: 180 days by default, `0` keeps them forever, minimum 30. The mechanism borrows ideas from CouchDB purge and retention windows; it is not a port.
+
+- **Purge**: at startup and on every sync, tombstones whose `updatedAt` is older than now minus the retention period are removed from the task list, and the revision advances. For each removed tombstone the server keeps a **purge record**: a 64-bit hash of the task `id` plus the tombstone's `updatedAt` to the nanosecond (Unix seconds and nanoseconds, so any year RFC 3339 allows fits, before 1970 too), 20 bytes in all, packed into the `purgedTombstones` field of `store.json`. At most 50,000 records are kept (about 1.3 MiB). Beyond that the oldest are dropped; at five deletions a day the cap takes about 27 years to reach.
+- **Exact LWW after a purge**: when an uploaded task `id` is not held by the server but matches a purge record, the uploaded `updatedAt` is compared with the recorded tombstone time, exactly as against the tombstone itself. If it is not later, the upload is ignored (a tie goes to the tombstone) and the revision does not change. If it is later (an edit made after the delete), the task is stored as a normal entry and the record is removed. Tasks that match no record are always stored as usual. So:
+  - An old or long-offline device that missed the delete and uploads its old copy cannot resurrect the deleted task. The same holds when an older client uploads everything after a revision rollback.
+  - An old task that was never uploaded is never mistaken for a deleted one, and is stored even when an older client sends it.
+- **Query endpoint** `POST /v1/tasks/purged` (authenticated): send `{"ids":["task-1", …]}`, at most 10,000 `id`s per request. The response is `{"purged":[{"id":"task-1","updatedAt":"…"}]}`, listing only `id`s the server does not currently hold and has a purge record for.
+- **Client**: after each sync, the client looks for local tasks that are live, missing from the server's full list, and have no pending upload (there are usually none, so the extra request is rare), and queries them with the endpoint above:
+  - Purged, local copy not later than the tombstone: it was deleted on another device. Turn the local copy into that tombstone and keep it, so a later full re-upload (for example after a server restore) carries the delete too.
+  - Purged, local copy later: an edit made after the delete, which wins by LWW. Mark it pending.
+  - Not purged: the server never had it or lost it (backup restored). Mark it pending.
+  - The server does not have the endpoint (`404`, an older server that never purges): mark it pending as well.
+
+  Tasks marked pending this way are uploaded within the same sync, so one manual sync completes the job even with automatic sync off. Each task is re-uploaded at most once per app launch: if the server still does not keep it, the sync reports a failure ("the server did not keep some tasks") instead of retrying in a loop.
+
+  The client never has to infer which tasks the server has seen, so an upgrade leaves nothing to guess: an upload the server did not keep (it lost to a purged delete) also lands in this step and is settled by the server's answer.
+- **Limits**: older clients do not call the query endpoint, so they never learn about a purged delete. They keep that task locally, invisible to other devices, until the device is upgraded, which then removes it. If that task is edited on the old device, the edit is later than the delete and wins by LWW, so the task reappears, the same result as when the tombstone existed. Purge records dropped beyond the cap no longer stop stale copies.
 
 ### Pomodoro
 
@@ -301,7 +322,7 @@ Unconfigured AI returns `503 ai_not_configured`; an unavailable upstream model r
 | --- | --- |
 | Sync request body | 2 MiB; adjustable with `SYNC_MAX_BODY_BYTES` |
 | Tasks per request | 10,000 |
-| Total server tasks | 20,000, including tombstones |
+| Total server tasks | 20,000, including tombstones within the retention window |
 | Total task JSON | 8 MiB |
 | On-disk state file | 10 MiB |
 | `deviceId` | 1–128 characters |
