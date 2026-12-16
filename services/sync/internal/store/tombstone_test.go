@@ -269,3 +269,46 @@ func TestRestoreFullUploadKeepsPurgedDeletes(t *testing.T) {
 		}
 	}
 }
+
+// Times the protocol accepts outside the Unix-nanosecond range (before 1678,
+// after 2262) and before 1970 are remembered exactly, including when the id
+// was not in the record yet.
+func TestPurgedRecordKeepsAnyRFC3339Time(t *testing.T) {
+	for _, text := range []string{
+		"0001-01-01T00:00:00.000000001Z",
+		"1969-12-31T23:59:59.999999999Z",
+		"1970-01-01T00:00:00Z",
+		"9999-12-31T23:59:59.999999999Z",
+	} {
+		value, err := time.Parse(time.RFC3339Nano, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set := purgedSet{}
+		set.remember("a", value)
+		decoded, err := decodePurged(set.encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := decoded.lookup("a")
+		if !ok || !got.Equal(value) {
+			t.Fatalf("%s remembered as %s (found %v)", text, got, ok)
+		}
+		set.remember("a", value.Add(-time.Nanosecond))
+		if kept, _ := set.lookup("a"); !kept.Equal(value) {
+			t.Fatalf("older time replaced %s with %s", text, kept)
+		}
+	}
+}
+
+func TestPurgedTaskBefore1970StillBlocksStaleCopy(t *testing.T) {
+	c := &clock{now: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
+	s := openWithRetention(t, filepath.Join(t.TempDir(), "store.json"), c, 180*day)
+	syncIDs(t, s, deletedTask(t, "old", "1969-07-20T20:17:40Z"))
+	if _, ok := purgedAt(t, s, "old"); !ok {
+		t.Fatal("pre-1970 tombstone not remembered")
+	}
+	if ids := syncIDs(t, s, liveTask(t, "old", "1969-07-20T20:17:39Z")); len(ids) != 0 {
+		t.Fatalf("stale pre-1970 copy resurrected the task: %v", ids)
+	}
+}

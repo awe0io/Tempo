@@ -356,9 +356,10 @@ final class AppStore: ObservableObject {
       guard let self else { return false }
       var succeeded = await self.performSync()
       var retriedClock = false
-      // A full batch or a server rollback leaves uploads waiting, and a
-      // clock-ahead rejection leaves corrected records to send. Finish here
-      // so a manual sync with automatic sync off still completes the job.
+      // A full batch, a server rollback, or tasks found missing from the
+      // server leave uploads waiting, and a clock-ahead rejection leaves
+      // corrected records to send. Finish here so a manual sync with
+      // automatic sync off still completes the job.
       while !Task.isCancelled {
         if self.clockCorrectedSinceLastSync, !retriedClock {
           retriedClock = true
@@ -388,6 +389,13 @@ final class AppStore: ObservableObject {
   private static let maxTasksPerSync = 500
   private var lastBatchWasFull = false
   private var serverRolledBack = false
+  /// The last sync found tasks missing from the server and marked them for
+  /// upload (see settleTasksMissingFromServer).
+  private var settleMarkedPending = false
+  /// Missing tasks already re-uploaded once this session. A healthy server
+  /// keeps a re-upload; one that does not is reported instead of retried in
+  /// a loop.
+  private var settleRetriedIDs: Set<String> = []
   private var clockCorrectedSinceLastSync = false
   /// The running timer's anchors as this device last set them, with the
   /// corrected time and monotonic uptime at that moment. A clock correction
@@ -400,7 +408,7 @@ final class AppStore: ObservableObject {
   }
   private var localTimerAnchor: LocalTimerAnchor?
   private var needsAnotherSync: Bool {
-    (lastBatchWasFull || serverRolledBack) && (!dirtyTaskIDs.isEmpty || pomodoroDirty)
+    (lastBatchWasFull || serverRolledBack || settleMarkedPending) && (!dirtyTaskIDs.isEmpty || pomodoroDirty)
   }
 
   private func performSync() async -> Bool {
@@ -411,6 +419,7 @@ final class AppStore: ObservableObject {
     let outgoingTasks = tasks.filter { sentTaskVersions[$0.id] != nil }
     lastBatchWasFull = sentTaskVersions.count == Self.maxTasksPerSync
     serverRolledBack = false
+    settleMarkedPending = false
     let sentPomodoroVersion = pomodoroDirty ? pomodoro.updatedAt : nil
     let outgoingPomodoro = pomodoroDirty ? pomodoro : nil
 
@@ -476,9 +485,13 @@ final class AppStore: ObservableObject {
           userInfo: [TempoSyncNotificationKey.serverWentBack: serverWentBack]
         )
       }
-      await settleTasksMissingFromServer(serverIDs: Set(response.tasks.map(\.id)))
+      let settled = await settleTasksMissingFromServer(serverIDs: Set(response.tasks.map(\.id)))
       if !dirtyTaskIDs.isEmpty || pomodoroDirty {
         scheduleSync(delay: .milliseconds(40))
+      }
+      if !settled {
+        syncPhase = .failed("服务器没有保存部分任务")
+        return false
       }
       return true
     } catch SyncClientError.clockAhead(let serverTime) {
@@ -514,12 +527,14 @@ final class AppStore: ObservableObject {
   ///
   /// No guessing from local state: an upload the server did not keep (it lost
   /// to a purged delete) also lands here and is settled by the server's answer.
-  /// Failures are left for the next sync.
-  private func settleTasksMissingFromServer(serverIDs: Set<String>) async {
+  /// Failures are left for the next sync. Returns false when the server
+  /// dropped a task this device already re-uploaded once this session.
+  private func settleTasksMissingFromServer(serverIDs: Set<String>) async -> Bool {
+    settleRetriedIDs.subtract(serverIDs)
     let probed = Dictionary(uniqueKeysWithValues: tasks
       .filter { !serverIDs.contains($0.id) && $0.deletedAt == nil && !dirtyTaskIDs.contains($0.id) }
       .map { ($0.id, $0.updatedAt) })
-    guard !probed.isEmpty else { return }
+    guard !probed.isEmpty else { return true }
     var purged: [String: Date] = [:]
     var serverPurges = true
     let ids = Array(probed.keys)
@@ -533,11 +548,12 @@ final class AppStore: ObservableObject {
         }
         purged.merge(answer) { max($0, $1) }
       } catch {
-        return // retried at the next sync
+        return true // retried at the next sync
       }
     }
     if !serverPurges { purged = [:] }
     var changedTasks = false
+    var serverDropped = false
     for index in tasks.indices {
       let task = tasks[index]
       // Skip anything edited, deleted or uploaded while the request was out.
@@ -549,8 +565,12 @@ final class AppStore: ObservableObject {
         tasks[index].deletedAt = deletedAt
         tasks[index].updatedAt = deletedAt
         changedTasks = true
+      } else if settleRetriedIDs.contains(task.id) {
+        serverDropped = true
       } else {
+        settleRetriedIDs.insert(task.id)
         dirtyTaskIDs.insert(task.id)
+        settleMarkedPending = true
       }
     }
     if changedTasks {
@@ -558,6 +578,7 @@ final class AppStore: ObservableObject {
       refreshSystemSurfaces()
     }
     try? persistSyncMetadata()
+    return !serverDropped
   }
 
   /// A timer started on a wrong clock has its anchors in that clock. Work out
