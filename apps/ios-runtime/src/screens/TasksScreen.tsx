@@ -25,6 +25,8 @@ type Perform = <T>(action: string, payload?: Record<string, unknown>) => Promise
 
 type Props = {
   route: 'inbox' | 'today'; theme: TempoTheme; tasks: TempoTask[];
+  /** What the shell's tab bar (and timer above it) covers above the safe area. */
+  bottomChrome: number;
   preferences?: TempoSnapshot['preferences'];
   capabilities: string[];
   /** Whether a model is set up; the AI features below also need host support. */
@@ -51,7 +53,7 @@ const ROW_HEIGHT_ESTIMATE = 53;
 // A completed task stays in place briefly so the check registers before it sinks.
 const COMPLETION_HOLD_MS = 650;
 
-export function TasksScreen({ route, theme, tasks, preferences, capabilities, aiConfigured, command, consumeCommand, perform }: Props) {
+export function TasksScreen({ route, theme, bottomChrome, tasks, preferences, capabilities, aiConfigured, command, consumeCommand, perform }: Props) {
   const safeAreaInsets = useSafeAreaInsets();
   const supportsSelectionFeedback = capabilities.includes('feedback.selection');
   const nativeToggleFeedback = capabilities.includes('feedback.taskToggle');
@@ -412,12 +414,12 @@ export function TasksScreen({ route, theme, tasks, preferences, capabilities, ai
                   </SwipeableRow>
                 </Animated.View>;
               }}
-              contentContainerStyle={[sections.length ? styles.listContent : styles.emptyContent, { paddingBottom: 49 + safeAreaInsets.bottom + 24 }]}
+              contentContainerStyle={[sections.length ? styles.listContent : styles.emptyContent, { paddingBottom: bottomChrome + safeAreaInsets.bottom + 24 }]}
             />
           </SwipeGroupProvider>
         </View>
 
-        {undo ? <UndoBanner key={undo.id} task={undo} theme={theme} bottomInset={safeAreaInsets.bottom} onUndo={() => perform('task.restore', { id: undo.id })} onDismiss={() => setUndo(undefined)} /> : null}
+        {undo ? <UndoBanner key={undo.id} task={undo} theme={theme} bottomInset={safeAreaInsets.bottom + bottomChrome} onUndo={() => perform('task.restore', { id: undo.id })} onDismiss={() => setUndo(undefined)} /> : null}
       </View>
 
       <Sheet visible={composerVisible} onClose={closeComposer} theme={theme} snapPoints={['72%', '94%']}>
@@ -823,7 +825,7 @@ function UndoBanner({ task, theme, bottomInset, onUndo, onDismiss }: { task: Tem
   return (
     <GestureDetector gesture={pan}>
       <Animated.View style={[styles.undoBanner, {
-        bottom: 49 + bottomInset + 12,
+        bottom: bottomInset + 12,
         backgroundColor: theme.surfaceElevated,
         borderColor: theme.separator,
       }, bannerStyle]}>

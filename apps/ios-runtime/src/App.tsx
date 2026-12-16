@@ -9,6 +9,7 @@ import { NativeSymbol } from './components/NativeControls';
 import { chromeBand, Sheet, useChromeTopInset } from './components/Primitives';
 import { useForegroundOTA } from './hooks/useForegroundOTA';
 import { useTempo } from './hooks/useTempo';
+import { bottomChromeHeight } from './bottomChrome';
 import { setAppLocale, t } from './i18n';
 import { DeveloperToolsContent } from './screens/DeveloperToolsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -68,7 +69,7 @@ function RouteView({ tempo }: { tempo: ReturnType<typeof useTempo> }) {
   const { snapshot, route, theme, command, consumeCommand, perform } = tempo;
   if (!snapshot) return null;
   if (route === 'tools' || route === 'focus' || route === 'rss') return <ToolsNavigator tempo={tempo} route={route} />;
-  if (route === 'inbox' || route === 'today') return <TasksScreen route={route} theme={theme} tasks={snapshot.tasks} preferences={snapshot.preferences} capabilities={snapshot.capabilities ?? []} aiConfigured={snapshot.ai?.configured ?? false} command={command} consumeCommand={consumeCommand} perform={perform} />;
+  if (route === 'inbox' || route === 'today') return <TasksScreen route={route} theme={theme} bottomChrome={bottomChromeHeight(snapshot)} tasks={snapshot.tasks} preferences={snapshot.preferences} capabilities={snapshot.capabilities ?? []} aiConfigured={snapshot.ai?.configured ?? false} command={command} consumeCommand={consumeCommand} perform={perform} />;
   return <SettingsScreen theme={theme} snapshot={snapshot} perform={perform} />;
 }
 

@@ -71,16 +71,19 @@ final class TempoNativeRegistry {
     case "light", "dark": scheme = appearance
     default: scheme = UITraitCollection.current.userInterfaceStyle == .dark ? "dark" : "light"
     }
+    var capabilities = [
+      "feedback.selection", "feedback.taskToggle", "navigation.tools", "navigation.toolChromeProgress",
+      "sync.qrPairing", "calendar.festivals", "task.addPriority",
+      "ai.parseTask", "ai.brief", "rss.listSummary", "today.nativeCalendar", "rss.manage",
+    ]
+    // The running timer hangs above the tab bar, and pages leave room for it.
+    if #available(iOS 26.0, *) { capabilities.append("tabBar.timerAccessory") }
     var result: [String: Any] = [
       "route": "today",
       "locale": Locale.current.identifier,
       "colorScheme": scheme,
       "revision": revision,
-      "capabilities": [
-        "feedback.selection", "feedback.taskToggle", "navigation.tools", "navigation.toolChromeProgress",
-        "sync.qrPairing", "calendar.festivals", "task.addPriority",
-        "ai.parseTask", "ai.brief", "rss.listSummary", "today.nativeCalendar", "rss.manage",
-      ],
+      "capabilities": capabilities,
       "preferences": [
         "appearance": appearance,
         "haptics": defaults.object(forKey: TempoPreferenceKey.haptics) as? Bool ?? true,

@@ -100,6 +100,12 @@
 "现在无法打开文件" = "Can't open files right now";
 "文件太大，不像是订阅列表" = "The file is too large to be a feed list";
 
+/* Timer above the tab bar */
+"已暂停" = "Paused";
+"打开番茄钟" = "Opens the timer";
+"暂停" = "Pause";
+"继续" = "Resume";
+
 /* Pomodoro phase-end notification */
 "专注结束" = "Focus complete";
 "休息一下吧。" = "Time for a break.";
