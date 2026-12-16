@@ -18,12 +18,12 @@
 
 每台设备有自己的同步凭据，可以单独停用。
 
-- **凭据**：`HMAC-SHA256(SYNC_TOKEN, "tempo-device-v1" | 设备 id | 随机数)` 的十六进制，64 个字符，和原来的同步密钥格式相同，所以已发布的客户端能直接使用。服务端在 `devices.json`（默认放在 `store.json` 同目录，可用 `SYNC_DEVICES_FILE` 指定）里只记设备 id、随机数、名称、创建时间和停用时间，不保存凭据本身。设备名称取自设备同步时上报的 `deviceId`。
+- **凭据**：`HMAC-SHA256(SYNC_TOKEN, "tempo-device-v1" | 设备 id | 随机数)` 的十六进制，64 个字符，和原来的同步密钥格式相同，所以已发布的客户端能直接使用。服务端在 `devices.json`（放在 `store.json` 同目录；直接运行二进制时可用 `SYNC_DEVICES_FILE` 另指定）里只记设备 id、随机数、名称、创建时间和停用时间，不保存凭据本身。设备名称取自设备同步时上报的 `deviceId`。
 - **发放**：扫码配对时，`/v1/pairing/redeem` 为这台设备发一份新凭据，返回 `{"token":"…","deviceId":"…"}`（值都是字符串），不再返回 `SYNC_TOKEN`。
-- **从共享密钥迁移**：以前配对的设备持有的是 `SYNC_TOKEN` 本身。用它同步时，`/v1/sync` 返回 `"credential":"shared"`（用自己的凭据时是 `"device"`）。新版客户端随后调用 `POST /v1/devices/register`（用共享密钥鉴权，请求体 `{"name":"设备名"}`），拿到自己的凭据后存进 Keychain，同步状态不变。已经在用设备凭据时调用返回 `409 already_device_credential`。服务端会记下自本次启动以来还在用共享密钥的设备。
+- **从共享密钥迁移**：以前配对的设备持有的是 `SYNC_TOKEN` 本身。用它同步时，`/v1/sync` 返回 `"credential":"shared"`（用自己的凭据时是 `"device"`）。新版客户端随后调用 `POST /v1/devices/register`（用共享密钥鉴权，请求体 `{"name":"设备名"}`），拿到自己的凭据后存进 Keychain，同步状态不变。请求体可带 `key`：客户端为每次安装生成一次、一直不变的随机值，同一个 `key` 再注册会拿回同一台设备和同一份凭据，所以响应丢失后的重试、重启后的重试都不会多出凭据；这个 `key` 对应的设备已被停用时返回 `403 device_revoked`。已经在用设备凭据时调用返回 `409 already_device_credential`。服务端会记下自本次启动以来还在用共享密钥的设备。
 - **停用共享密钥**：所有设备都换成自己的凭据后，设置 `SYNC_DISABLE_SHARED_TOKEN=true`。之后 `SYNC_TOKEN` 只能在服务器本机回环上使用（配对、设备管理命令），应用用它会返回 `401 shared_token_disabled`。
-- **停用设备**：`GET /v1/devices` 列出设备，`POST /v1/devices/revoke {"id":"…"}` 停用一台。两者都只接受服务器本机回环上的 `SYNC_TOKEN`，由 `tempo-sync devices` 命令调用。停用立即生效，记录一直保留，被停用的凭据之后返回 `401 device_revoked`，其他设备不受影响。
-- **备份不会让停用的设备复活**：停用记录在 `devices.json`，同步数据在 `store.json`，两个文件分开。文档的备份只打包 `store.json`，恢复也只替换它，所以恢复数据不会改动任何凭据。整卷快照会把旧的 `devices.json` 一起带回来，这时可以再执行一次停用，也可以轮换 `SYNC_TOKEN`：所有设备凭据都由它派生，而它只在环境变量里、不在任何数据备份里，换掉后所有凭据一起失效，再让设备重新配对即可。
+- **停用设备**：`GET /v1/devices` 列出设备，`POST /v1/devices/revoke {"id":"…"}` 停用一台。两者都只接受服务器本机回环上的 `SYNC_TOKEN`，由 `tempo-sync devices` 命令调用。停用立即生效，被停用的凭据之后返回 `401 device_revoked`，其他设备不受影响。活跃设备最多 200 台；登记文件最多 1,000 条，满了就回收停用最久的记录，被回收的凭据没有登记，仍然无效（返回 `401 unauthorized`）。
+- **备份不会让停用的设备复活**：停用记录在 `devices.json`，同步数据在 `store.json`，两个文件分开。文档的备份只打包 `store.json`，恢复也只替换它，所以恢复数据不会改动任何凭据。整卷快照会把旧的 `devices.json` 一起带回来，要在对外开放同步之前处理：轮换 `SYNC_TOKEN`（所有设备凭据都由它派生，而它只在环境变量里、不在任何数据备份里，换掉后所有凭据一起失效，再让设备重新配对），或者先隔离外部流量、核对并重新停用后再开放，见[部署说明](DEPLOYMENT.md#整卷快照恢复)。
 
 
 本文描述当前服务端已经实现并由自动化测试覆盖的 HTTP/JSON 协议。示例基址为 `https://todo.darker.one`；自托管时替换为自己的 HTTPS 域名。

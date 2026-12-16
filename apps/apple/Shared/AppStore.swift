@@ -525,7 +525,8 @@ final class AppStore: ObservableObject {
     guard !credentialMigrationTried else { return }
     credentialMigrationTried = true
     let previous = syncSettings
-    guard let token = try? await client.registerDevice(settings: previous) else { return }
+    guard let key = deviceRegistrationKey(),
+          let token = try? await client.registerDevice(settings: previous, key: key) else { return }
     // Settings may have changed while the request was out.
     guard syncSettings == previous else { return }
     do {
@@ -534,6 +535,21 @@ final class AppStore: ObservableObject {
     } catch {
       try? SecureSyncToken.write(previous.token)
     }
+  }
+
+  /// A random value kept for this installation; it makes registration
+  /// idempotent on the server (see SyncClient.registerDevice).
+  private func deviceRegistrationKey() -> String? {
+    if let key = TempoFiles.load(String.self, name: "device-registration-key.json"), !key.isEmpty {
+      return key
+    }
+    let key = UUID().uuidString
+    do {
+      try TempoFiles.save(key, name: "device-registration-key.json")
+    } catch {
+      return nil // without a stable key a retry could leave a second credential
+    }
+    return key
   }
 
   /// Settles live local tasks that the server's full task list lacks and that

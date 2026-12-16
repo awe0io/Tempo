@@ -31,8 +31,13 @@ import (
 )
 
 const (
-	formatVersion  = 1
+	formatVersion = 1
+	// maxDevices bounds active credentials; maxEntries bounds the file, and
+	// beyond it the longest-revoked entries are recycled (their tokens stay
+	// invalid: a token without an entry is unknown).
 	maxDevices     = 200
+	maxEntries     = 1000
+	maxKeyLength   = 128
 	maxNameLength  = 128
 	maxFileSize    = 1 << 20
 	tokenDomain    = "tempo-device-v1"
@@ -42,8 +47,10 @@ const (
 )
 
 var (
-	ErrNotFound = errors.New("device not found")
-	ErrTooMany  = errors.New("too many devices")
+	ErrNotFound   = errors.New("device not found")
+	ErrTooMany    = errors.New("too many active devices")
+	ErrRevoked    = errors.New("device credential revoked")
+	ErrInvalidKey = errors.New("invalid registration key")
 )
 
 // Status is the outcome of checking a presented token.
@@ -70,6 +77,9 @@ type entry struct {
 	Nonce     string     `json:"nonce"`
 	CreatedAt time.Time  `json:"createdAt"`
 	RevokedAt *time.Time `json:"revokedAt,omitempty"`
+	// Key is the SHA-256 of the client's registration key, which makes a
+	// repeated registration (lost response, retry) return the same device.
+	Key string `json:"key,omitempty"`
 }
 
 type fileState struct {
@@ -183,18 +193,35 @@ func cleanName(name string) string {
 }
 
 // Register issues a credential for a new device and returns it with its id.
-func (r *Registry) Register(name string) (Device, string, error) {
+// A non-empty key makes the call idempotent: registering again with the same
+// key returns the same device and credential, or ErrRevoked once revoked.
+func (r *Registry) Register(name, key string) (Device, string, error) {
+	if len(key) > maxKeyLength {
+		return Device{}, "", ErrInvalidKey
+	}
+	var keyHash string
+	if key != "" {
+		sum := sha256.Sum256([]byte(key))
+		keyHash = hex.EncodeToString(sum[:])
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	active := 0
 	for _, item := range r.entries {
+		if keyHash != "" && item.Key == keyHash {
+			if item.RevokedAt != nil {
+				return Device{}, "", ErrRevoked
+			}
+			return r.deviceLocked(item), r.token(item), nil
+		}
 		if item.RevokedAt == nil {
 			active++
 		}
 	}
-	if active >= maxDevices || len(r.entries) >= maxDevices*5 {
+	if active >= maxDevices {
 		return Device{}, "", ErrTooMany
 	}
+	evicted := r.recycleRevokedLocked()
 	id, err := randomHex(idBytes)
 	if err != nil {
 		return Device{}, "", err
@@ -208,14 +235,49 @@ func (r *Registry) Register(name string) (Device, string, error) {
 	if name == "" {
 		name = fmt.Sprintf(defaultNameFmt, now.Format("2006-01-02 15:04"))
 	}
-	item := &entry{ID: id, Name: name, Nonce: nonce, CreatedAt: now}
+	item := &entry{ID: id, Name: name, Nonce: nonce, CreatedAt: now, Key: keyHash}
 	r.entries[id] = item
 	if err := r.persistLocked(); err != nil {
 		delete(r.entries, id)
+		for _, old := range evicted {
+			r.entries[old.ID] = old
+		}
 		return Device{}, "", err
+	}
+	for _, old := range evicted {
+		delete(r.byHash, r.tokenHash(old))
 	}
 	r.byHash[r.tokenHash(item)] = id
 	return r.deviceLocked(item), r.token(item), nil
+}
+
+// recycleRevokedLocked removes the longest-revoked entries until one more
+// fits, and returns them so a failed write can put them back. Active entries
+// are never removed; with at most maxDevices active there is always room.
+func (r *Registry) recycleRevokedLocked() []*entry {
+	excess := len(r.entries) - maxEntries + 1
+	if excess <= 0 {
+		return nil
+	}
+	revoked := make([]*entry, 0, len(r.entries))
+	for _, item := range r.entries {
+		if item.RevokedAt != nil {
+			revoked = append(revoked, item)
+		}
+	}
+	sort.Slice(revoked, func(i, j int) bool {
+		if !revoked[i].RevokedAt.Equal(*revoked[j].RevokedAt) {
+			return revoked[i].RevokedAt.Before(*revoked[j].RevokedAt)
+		}
+		return revoked[i].ID < revoked[j].ID
+	})
+	if excess > len(revoked) {
+		excess = len(revoked)
+	}
+	for _, item := range revoked[:excess] {
+		delete(r.entries, item.ID)
+	}
+	return revoked[:excess]
 }
 
 // Authenticate checks a presented bearer token.

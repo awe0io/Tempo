@@ -94,6 +94,12 @@ func TestSharedTokenDeviceMigratesToOwnCredential(t *testing.T) {
 	if got := d.syncAs(output["token"], "old-iphone").Credential; got != "device" {
 		t.Fatalf("credential after migration = %q", got)
 	}
+	// A retry with the same installation key returns the same credential.
+	first := d.do(http.MethodPost, "/v1/devices/register", testToken, "", `{"name":"iPad","key":"install-9"}`)
+	second := d.do(http.MethodPost, "/v1/devices/register", testToken, "", `{"name":"iPad","key":"install-9"}`)
+	if first.Code != http.StatusCreated || first.Body.String() != second.Body.String() {
+		t.Fatalf("keyed retry: %d %s / %s", first.Code, first.Body, second.Body)
+	}
 	if response, _ := d.register(output["token"]); response.Code != http.StatusConflict {
 		t.Fatalf("register with a device credential = %d", response.Code)
 	}

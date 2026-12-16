@@ -57,7 +57,7 @@ docker compose exec sync /tempo-sync devices revoke <device id>  # revoke one
 
 Revocation takes effect immediately and affects only that device; the others keep syncing. Devices paired earlier with the shared sync token switch to their own credential on their first sync after the app update; the list shows which devices still use the shared token. Once all have switched, set `SYNC_DISABLE_SHARED_TOKEN=true` in `.env` and run `docker compose up -d`; the shared token then no longer works for sync.
 
-Restoring a backup of the sync data cannot bring a revoked device back. After a whole-volume snapshot restore, devices revoked after the snapshot reappear in the list and need to be revoked again; when in doubt, rotate `SYNC_TOKEN`, which invalidates every device credential at once, then pair each device again.
+Restoring a backup of the sync data cannot bring a revoked device back. After a whole-volume snapshot restore, devices revoked after the snapshot become valid again; handle that before sync is reachable from outside, as described in the [deployment guide](DEPLOYMENT.md#whole-volume-snapshot-restore).
 
 ## Troubleshooting
 

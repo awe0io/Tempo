@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -17,11 +18,11 @@ func TestRegisterAuthenticateRevokePersist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	phone, phoneToken, err := registry.Register("iPhone")
+	phone, phoneToken, err := registry.Register("iPhone", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, padToken, err := registry.Register("")
+	_, padToken, err := registry.Register("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestRotatingAdminTokenInvalidatesDeviceTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, token, err := registry.Register("iPhone")
+	_, token, err := registry.Register("iPhone", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestRenameAndList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	device, token, err := registry.Register("")
+	device, token, err := registry.Register("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,5 +117,101 @@ func TestOpenRejectsCorruptRegistry(t *testing.T) {
 		if _, err := Open(path, adminToken, writeFile); err == nil {
 			t.Fatalf("accepted %s", content)
 		}
+	}
+}
+
+// Review: with 1,000 entries, revoked ones included, registration used to be
+// refused for good. Only active devices are capped; the longest-revoked
+// entries are recycled and their tokens stay rejected.
+func TestRevokedEntriesAreRecycledAtCapacity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.json")
+	registry, err := Open(path, adminToken, writeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var firstRevokedToken string
+	for index := 0; index < maxEntries; index++ {
+		device, token, err := registry.Register("old", "")
+		if err != nil {
+			t.Fatalf("register %d: %v", index, err)
+		}
+		if _, err := registry.Revoke(device.ID); err != nil {
+			t.Fatal(err)
+		}
+		if index == 0 {
+			firstRevokedToken = token
+		}
+	}
+	if len(registry.List()) != maxEntries {
+		t.Fatalf("entries = %d", len(registry.List()))
+	}
+	_, token, err := registry.Register("new phone", "")
+	if err != nil {
+		t.Fatalf("register with only revoked entries at capacity: %v", err)
+	}
+	if len(registry.List()) != maxEntries {
+		t.Fatalf("entries after recycling = %d, want %d", len(registry.List()), maxEntries)
+	}
+	if _, status := registry.Authenticate(firstRevokedToken); status == Active {
+		t.Fatal("recycled revoked token became valid")
+	}
+	if _, status := registry.Authenticate(token); status != Active {
+		t.Fatalf("new device status = %v", status)
+	}
+	reopened, err := Open(path, adminToken, writeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, status := reopened.Authenticate(firstRevokedToken); status == Active {
+		t.Fatal("recycled revoked token valid after reopen")
+	}
+}
+
+func TestActiveDeviceLimit(t *testing.T) {
+	registry := NewMemory(adminToken)
+	for index := 0; index < maxDevices; index++ {
+		if _, _, err := registry.Register("d", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := registry.Register("one too many", ""); err != ErrTooMany {
+		t.Fatalf("over the active limit: %v", err)
+	}
+	device := registry.List()[0]
+	if _, err := registry.Revoke(device.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := registry.Register("after revoke", ""); err != nil {
+		t.Fatalf("register after freeing a slot: %v", err)
+	}
+}
+
+// Review: a retried registration (lost response, relaunch) must not leave a
+// second credential behind.
+func TestRegistrationKeyIsIdempotent(t *testing.T) {
+	registry := NewMemory(adminToken)
+	first, firstToken, err := registry.Register("iPhone", "install-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, againToken, err := registry.Register("iPhone", "install-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID != first.ID || againToken != firstToken || len(registry.List()) != 1 {
+		t.Fatalf("retry created another device: %s vs %s, %d entries", first.ID, again.ID, len(registry.List()))
+	}
+	other, _, err := registry.Register("iPad", "install-2")
+	if err != nil || other.ID == first.ID {
+		t.Fatalf("different key shared a device: %v", err)
+	}
+	if _, err := registry.Revoke(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := registry.Register("iPhone", "install-1"); err != ErrRevoked {
+		t.Fatalf("re-register a revoked key = %v", err)
+	}
+	if _, _, err := registry.Register("x", strings.Repeat("k", maxKeyLength+1)); err != ErrInvalidKey {
+		t.Fatalf("overlong key = %v", err)
 	}
 }

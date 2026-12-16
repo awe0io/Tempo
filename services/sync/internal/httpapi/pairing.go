@@ -99,7 +99,7 @@ func (s *Server) redeemPairing(w http.ResponseWriter, r *http.Request) {
 	// revoked alone. It is exchanged only after explicit confirmation, over
 	// HTTPS; it never appears in the invitation, URL, QR code or logs. Its
 	// name comes from the device's first sync.
-	device, token, err := s.devices.Register("")
+	device, token, err := s.devices.Register("", "")
 	if err != nil {
 		log.Printf("register paired device: %v", err)
 		writeError(w, http.StatusServiceUnavailable, "pairing_unavailable", "could not issue a device credential")

@@ -127,14 +127,16 @@ struct SyncClient {
   }
 
   /// Exchanges the shared SYNC_TOKEN this device holds for a credential of
-  /// its own, which the server can revoke alone. Returns nil on servers
-  /// without per-device credentials.
-  func registerDevice(settings: SyncSettings) async throws -> String? {
+  /// its own, which the server can revoke alone. `key` stays the same for
+  /// this installation, so the retries below, or a retry after a relaunch,
+  /// get the same credential back instead of leaving extra ones on the
+  /// server. Returns nil on servers without per-device credentials.
+  func registerDevice(settings: SyncSettings, key: String) async throws -> String? {
     try requireConfigured(settings)
     var request = try makeRequest(path: "/v1/devices/register", settings: settings, authenticated: true)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONEncoder().encode(["name": settings.deviceName])
+    request.httpBody = try JSONEncoder().encode(["name": settings.deviceName, "key": key])
     let data: Data
     do {
       data = try await perform(request)

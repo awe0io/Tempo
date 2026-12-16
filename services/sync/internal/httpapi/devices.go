@@ -35,6 +35,9 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 	var input struct {
 		Name string `json:"name"`
+		// Key is a random value the app keeps per installation, so a retry
+		// after a lost response gets the same credential, not a second one.
+		Key string `json:"key"`
 	}
 	if err := decoder.Decode(&input); err != nil {
 		s.writeDecodeError(w, err)
@@ -44,11 +47,18 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) {
 		s.writeDecodeError(w, err)
 		return
 	}
-	device, token, err := s.devices.Register(input.Name)
+	device, token, err := s.devices.Register(input.Name, input.Key)
 	if err != nil {
 		log.Printf("register device: %v", err)
-		if errors.Is(err, devices.ErrTooMany) {
-			writeError(w, http.StatusInsufficientStorage, "too_many_devices", "device limit reached; revoke unused devices")
+		switch {
+		case errors.Is(err, devices.ErrTooMany):
+			writeError(w, http.StatusInsufficientStorage, "too_many_devices", "active device limit reached; revoke devices that are no longer used")
+			return
+		case errors.Is(err, devices.ErrRevoked):
+			writeError(w, http.StatusForbidden, "device_revoked", "this device credential was revoked; pair the device again")
+			return
+		case errors.Is(err, devices.ErrInvalidKey):
+			writeError(w, http.StatusBadRequest, "invalid_key", "key must be at most 128 characters")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "storage_error", "could not issue a device credential")
