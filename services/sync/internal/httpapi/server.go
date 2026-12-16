@@ -129,11 +129,15 @@ type syncResponse struct {
 	RSS        json.RawMessage   `json:"rss,omitempty"`
 	ServerTime string            `json:"serverTime"`
 	Revision   uint64            `json:"revision"`
+	// StoreID changes when the data file is restored or replaced. A client
+	// that sees a different ID uploads everything it has again.
+	StoreID string `json:"storeId"`
 }
 
 type changesResponse struct {
 	Revision uint64 `json:"revision"`
 	Changed  bool   `json:"changed"`
+	StoreID  string `json:"storeId"`
 }
 
 func (s *Server) sync(response http.ResponseWriter, request *http.Request) {
@@ -237,6 +241,7 @@ func (s *Server) sync(response http.ResponseWriter, request *http.Request) {
 		RSS:        mergedRSS,
 		ServerTime: time.Now().UTC().Format(time.RFC3339Nano),
 		Revision:   revision,
+		StoreID:    s.store.StoreID(),
 	})
 }
 
@@ -260,12 +265,26 @@ func (s *Server) changes(response http.ResponseWriter, request *http.Request) {
 		after = parsed
 	}
 
+	storeID := s.store.StoreID()
+	// A client that names another store ID is following a history this server
+	// no longer has; answer at once so it resynchronizes. Older clients do not
+	// send the parameter and keep the revision-only behavior.
+	if known := strings.TrimSpace(request.URL.Query().Get("store")); known != "" && known != storeID {
+		writeJSON(response, http.StatusOK, changesResponse{
+			Revision: s.store.Revision(),
+			Changed:  true,
+			StoreID:  storeID,
+		})
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(request.Context(), 25*time.Second)
 	defer cancel()
 	revision := s.store.WaitForChange(ctx, after)
 	writeJSON(response, http.StatusOK, changesResponse{
 		Revision: revision,
 		Changed:  revision != after,
+		StoreID:  storeID,
 	})
 }
 

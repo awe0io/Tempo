@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,6 +22,11 @@ const (
 	maxStoredTasks    = 20_000
 	maxStoredJSONSize = 8 << 20
 	maxDiskFileSize   = 10 << 20
+	// A write may exceed maxDiskFileSize by this much so header fields added
+	// by a newer server (storeId) never push a file an older server accepted
+	// over the limit; reads allow more, for fields added later still.
+	diskWriteHeadroom = 4 << 10
+	diskReadHeadroom  = 64 << 10
 	readinessCacheTTL = 10 * time.Second
 	// maxFocusHistory matches the cap every client applies locally.
 	maxFocusHistory = 730
@@ -149,14 +155,15 @@ func ParseTask(raw json.RawMessage) (Task, error) {
 }
 
 type diskState struct {
-	Version   int               `json:"version"`
-	Revision  uint64            `json:"revision,omitempty"`
-	Tasks     []json.RawMessage `json:"tasks"`
-	Pomodoro  json.RawMessage   `json:"pomodoro,omitempty"`
-	RSS       json.RawMessage   `json:"rss,omitempty"`
+	Version  int               `json:"version"`
+	StoreID  string            `json:"storeId,omitempty"`
+	Revision uint64            `json:"revision,omitempty"`
+	Tasks    []json.RawMessage `json:"tasks"`
+	Pomodoro json.RawMessage   `json:"pomodoro,omitempty"`
+	RSS      json.RawMessage   `json:"rss,omitempty"`
 	// Workspace held the removed Android client's document. Old data files may
 	// still carry it; it is read and dropped on the next write.
-	Workspace json.RawMessage   `json:"workspace,omitempty"`
+	Workspace json.RawMessage `json:"workspace,omitempty"`
 }
 
 // Store serializes merges so the file and the in-memory snapshot always move
@@ -172,6 +179,7 @@ type Store struct {
 	readinessCheckedAt time.Time
 	readinessErr       error
 	revision           uint64
+	storeID            string
 	changed            chan struct{}
 }
 
@@ -180,19 +188,48 @@ func Open(path string) (*Store, error) {
 		return nil, errors.New("data file path is required")
 	}
 	s := &Store{
-		path:     filepath.Clean(path),
-		tasks:    make(map[string]Task),
-		revision: uint64(time.Now().UnixMilli()),
-		changed:  make(chan struct{}),
+		path:    filepath.Clean(path),
+		tasks:   make(map[string]Task),
+		changed: make(chan struct{}),
 	}
 	if err := ensureWritableDirectory(filepath.Dir(s.path)); err != nil {
 		return nil, err
 	}
 	s.markReadiness(nil)
-	if err := s.load(); err != nil {
+	existed, digest, state, err := s.load()
+	if err != nil {
 		return nil, err
 	}
+	// A revision only moves forward within one store ID; a new ID starts from
+	// whatever revision the file carries, so a restored backup reports its own
+	// (lower) revision and older clients, which only compare revisions, notice.
+	s.revision = state.Revision
+	if existed && headMatches(s.path, digest, state.StoreID, state.Revision) {
+		s.storeID = state.StoreID
+		return s, nil
+	}
+	storeID, err := newStoreID()
+	if err != nil {
+		return nil, err
+	}
+	s.storeID = storeID
+	if _, err := writeStateAtomic(s.path, s.tasks, s.pomodoro, s.rss, s.revision, s.storeID); err != nil {
+		return nil, fmt.Errorf("persist store id: %w", err)
+	}
+	switch {
+	case !existed:
+		log.Printf("sync store created id=%s", storeID)
+	case state.StoreID == "":
+		log.Printf("sync store assigned id=%s revision=%d", storeID, s.revision)
+	default:
+		log.Printf("sync store data file does not match its head (restored or edited); store id rotated %s -> %s revision=%d; clients will upload their data again", state.StoreID, storeID, s.revision)
+	}
 	return s, nil
+}
+
+// StoreID names this data file's history; it never changes while running.
+func (s *Store) StoreID() string {
+	return s.storeID
 }
 
 func ensureWritableDirectory(directory string) error {
@@ -260,27 +297,38 @@ func (s *Store) markReadiness(err error) {
 	s.readinessMu.Unlock()
 }
 
-func (s *Store) load() error {
+// load reads the data file into the store and returns the file's SHA-256 and
+// header fields (the document bodies are dropped so a large file is not kept
+// in memory twice); existed is false when there is no data file yet.
+func (s *Store) load() (existed bool, digest string, header diskState, err error) {
 	file, err := os.Open(s.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return false, "", diskState{}, nil
 	}
 	if err != nil {
-		return fmt.Errorf("open data file: %w", err)
+		return false, "", diskState{}, fmt.Errorf("open data file: %w", err)
 	}
 	defer file.Close()
-	info, err := file.Stat()
+	const limit = maxDiskFileSize + diskReadHeadroom
+	payload, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
-		return fmt.Errorf("stat data file: %w", err)
+		return false, "", diskState{}, fmt.Errorf("read data file: %w", err)
 	}
-	if info.Size() > maxDiskFileSize {
-		return fmt.Errorf("data file exceeds %d bytes", maxDiskFileSize)
+	if len(payload) > limit {
+		return false, "", diskState{}, fmt.Errorf("data file exceeds %d bytes", limit)
 	}
-
-	decoder := json.NewDecoder(file)
-	decoder.DisallowUnknownFields()
+	digest = payloadDigest(payload)
 	var state diskState
-	if err := decoder.Decode(&state); err != nil {
+	if err := s.decode(payload, &state); err != nil {
+		return false, "", diskState{}, err
+	}
+	return true, digest, diskState{Version: state.Version, StoreID: state.StoreID, Revision: state.Revision}, nil
+}
+
+func (s *Store) decode(payload []byte, state *diskState) error {
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(state); err != nil {
 		return fmt.Errorf("decode data file: %w", err)
 	}
 	if err := requireEOF(decoder); err != nil {
@@ -288,9 +336,6 @@ func (s *Store) load() error {
 	}
 	if state.Version < oldestDiskVersion || state.Version > diskFormatVersion {
 		return fmt.Errorf("unsupported data format version %d", state.Version)
-	}
-	if state.Revision > s.revision {
-		s.revision = state.Revision
 	}
 
 	for index, raw := range state.Tasks {
@@ -391,7 +436,7 @@ func (s *Store) MergeAll(incoming []Task, incomingPomodoro *Pomodoro, incomingRS
 			return nil, nil, nil, s.revision, err
 		}
 		nextRevision := s.revision + 1
-		replaced, err := writeStateAtomic(s.path, next, nextPomodoro, nextRSS, nextRevision)
+		replaced, err := writeStateAtomic(s.path, next, nextPomodoro, nextRSS, nextRevision, s.storeID)
 		if replaced {
 			s.tasks = next
 			s.pomodoro = nextPomodoro
@@ -595,6 +640,16 @@ func cloneTasks(source map[string]Task) map[string]Task {
 }
 
 func snapshot(tasks map[string]Task) []json.RawMessage {
+	shared := sortedTaskJSON(tasks)
+	for index, raw := range shared {
+		shared[index] = append(json.RawMessage(nil), raw...)
+	}
+	return shared
+}
+
+// sortedTaskJSON lists the stored documents by id without copying them; the
+// caller must not modify them.
+func sortedTaskJSON(tasks map[string]Task) []json.RawMessage {
 	ids := make([]string, 0, len(tasks))
 	for id := range tasks {
 		ids = append(ids, id)
@@ -603,12 +658,12 @@ func snapshot(tasks map[string]Task) []json.RawMessage {
 
 	result := make([]json.RawMessage, 0, len(ids))
 	for _, id := range ids {
-		result = append(result, append(json.RawMessage(nil), tasks[id].JSON...))
+		result = append(result, tasks[id].JSON)
 	}
 	return result
 }
 
-func writeStateAtomic(path string, tasks map[string]Task, pomodoro *Pomodoro, rss *RSS, revision uint64) (bool, error) {
+func writeStateAtomic(path string, tasks map[string]Task, pomodoro *Pomodoro, rss *RSS, revision uint64, storeID string) (bool, error) {
 	directory := filepath.Dir(path)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return false, fmt.Errorf("create data directory: %w", err)
@@ -624,8 +679,9 @@ func writeStateAtomic(path string, tasks map[string]Task, pomodoro *Pomodoro, rs
 	}
 	payload, err := json.Marshal(diskState{
 		Version:  diskFormatVersion,
+		StoreID:  storeID,
 		Revision: revision,
-		Tasks:    snapshot(tasks),
+		Tasks:    sortedTaskJSON(tasks),
 		Pomodoro: pomodoroJSON,
 		RSS:      rssJSON,
 	})
@@ -633,7 +689,7 @@ func writeStateAtomic(path string, tasks map[string]Task, pomodoro *Pomodoro, rs
 		return false, fmt.Errorf("encode data file: %w", err)
 	}
 	payload = append(payload, '\n')
-	if len(payload) > maxDiskFileSize {
+	if len(payload) > maxDiskFileSize+diskWriteHeadroom {
 		return false, fmt.Errorf("%w: encoded data file exceeds %d bytes", ErrCapacityExceeded, maxDiskFileSize)
 	}
 
@@ -664,6 +720,11 @@ func writeStateAtomic(path string, tasks map[string]Task, pomodoro *Pomodoro, rs
 	}
 	if err := syncDirectory(directory); err != nil {
 		return true, fmt.Errorf("sync data directory: %w", err)
+	}
+	// A head that fails to update only costs one store ID rotation (and one
+	// full upload from each client) at the next start; the data is safe.
+	if err := writeHead(path, payloadDigest(payload), storeID, revision); err != nil {
+		log.Printf("update sync store head: %v", err)
 	}
 	return true, nil
 }

@@ -13,11 +13,15 @@ struct SyncResponse: Decodable {
   let rss: RSSSyncState?
   let serverTime: Date
   let revision: UInt64?
+  /// Names the server's data history; a different ID means it was restored or
+  /// replaced. Missing on servers older than the store ID.
+  let storeId: String?
 }
 
 struct SyncChange: Decodable {
   let revision: UInt64
   let changed: Bool
+  let storeId: String?
 }
 
 enum SyncClientError: LocalizedError {
@@ -94,14 +98,20 @@ struct SyncClient {
 
   func waitForChanges(
     settings: SyncSettings,
-    since: UInt64
+    since: UInt64,
+    storeID: String?
   ) async throws -> SyncChange {
     try requireConfigured(settings)
+    var queryItems = [URLQueryItem(name: "since", value: String(since))]
+    if let storeID {
+      // The server answers at once when this is not its current store.
+      queryItems.append(URLQueryItem(name: "store", value: storeID))
+    }
     let request = try makeRequest(
       path: "/v1/changes",
       settings: settings,
       authenticated: true,
-      queryItems: [URLQueryItem(name: "since", value: String(since))]
+      queryItems: queryItems
     )
     // One attempt only: the caller's change feed owns retry and backoff, and a
     // long poll must not stack the short-request retries on top of it.
