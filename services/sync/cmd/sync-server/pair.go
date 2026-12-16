@@ -43,6 +43,38 @@ func pairingPayload(server, code string) (string, error) {
 	return string(payload), err
 }
 
+// localAdminRequest calls the running service on its loopback listener with
+// SYNC_TOKEN, as the pairing and device commands inside the container do.
+func localAdminRequest(method, path, body string) (*http.Response, error) {
+	token := strings.TrimSpace(os.Getenv("SYNC_TOKEN"))
+	if token == "" {
+		return nil, errors.New("run this inside the sync container with its existing SYNC_TOKEN environment")
+	}
+	endpoint, err := url.Parse(envOrDefault("SYNC_HEALTH_URL", "http://127.0.0.1:8080/health"))
+	if err != nil || endpoint.Scheme != "http" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || net.ParseIP(endpoint.Hostname()) == nil || !net.ParseIP(endpoint.Hostname()).IsLoopback() {
+		return nil, errors.New("SYNC_HEALTH_URL must use the local loopback listener")
+	}
+	endpoint.Path = path
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	request, err := http.NewRequest(method, endpoint.String(), reader)
+	if err != nil {
+		return nil, errors.New("invalid local endpoint")
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, errors.New("cannot reach the running local sync service; start it first")
+	}
+	return response, nil
+}
+
 func runPair(arguments []string, output io.Writer) error {
 	flags := flag.NewFlagSet("pair", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -56,25 +88,10 @@ func runPair(arguments []string, output io.Writer) error {
 	if _, err := pairingPayload(*server, strings.Repeat("0", 64)); err != nil {
 		return err
 	}
-	token := strings.TrimSpace(os.Getenv("SYNC_TOKEN"))
-	if token == "" {
-		return errors.New("run pair inside the sync container with its existing SYNC_TOKEN environment")
-	}
 	// Never send the administrator credential to the QR's public URL.
-	endpoint, err := url.Parse(envOrDefault("SYNC_HEALTH_URL", "http://127.0.0.1:8080/health"))
-	if err != nil || endpoint.Scheme != "http" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || net.ParseIP(endpoint.Hostname()) == nil || !net.ParseIP(endpoint.Hostname()).IsLoopback() {
-		return errors.New("SYNC_HEALTH_URL must use the local loopback listener for pairing")
-	}
-	endpoint.Path = "/v1/pairing/create"
-	request, err := http.NewRequest(http.MethodPost, endpoint.String(), nil)
+	response, err := localAdminRequest(http.MethodPost, "/v1/pairing/create", "")
 	if err != nil {
-		return errors.New("invalid local pairing endpoint")
-	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Do(request)
-	if err != nil {
-		return errors.New("cannot reach the running local sync service; start it before generating a code")
+		return err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusCreated {

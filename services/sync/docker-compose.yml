@@ -9,6 +9,7 @@ services:
       SYNC_CORS_ORIGINS: ${SYNC_CORS_ORIGINS:-https://todo.darker.one}
       SYNC_MAX_BODY_BYTES: ${SYNC_MAX_BODY_BYTES:-2097152}
       SYNC_TOMBSTONE_RETENTION_DAYS: ${SYNC_TOMBSTONE_RETENTION_DAYS:-180}
+      SYNC_DISABLE_SHARED_TOKEN: ${SYNC_DISABLE_SHARED_TOKEN:-false}
       AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1/chat/completions}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-gpt-5.6-terra}

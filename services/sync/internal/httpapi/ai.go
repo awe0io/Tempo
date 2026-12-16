@@ -87,7 +87,7 @@ func (s *Server) aiRequest(response http.ResponseWriter, request *http.Request) 
 		writeError(response, http.StatusMethodNotAllowed, "method_not_allowed", "only POST is allowed")
 		return
 	}
-	if !s.requireAuthorization(response, request) {
+	if _, ok := s.requireAuthorization(response, request); !ok {
 		return
 	}
 	if s.ai == nil {
