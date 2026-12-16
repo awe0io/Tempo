@@ -43,7 +43,7 @@ Swift 数据层是唯一事实来源：
 - 没有服务器发布信号连接，也没有周期性 OTA 轮询。
 - 可用更新自动下载，下次自然启动时应用；不在 React 根节点强制重启应用。
 - 下载失败继续使用已有内容，由 `expo-updates` 管理已下载更新及恢复路径。
-- 更新不做代码签名：EAS 只在付费的 Production / Enterprise 套餐里签名更新。v1.2.5 和 v1.2.6 曾内置签名证书，这类安装包会拒绝所有未签名的更新，装上之后的新 IPA（不带证书）才恢复接收 OTA。以后要开签名，先升级 EAS 套餐，再把证书放回 `app.config.js` 的 `updates.codeSigningCertificate`、在 `ios-ota.yml` 发布时加 `--private-key-path`（私钥仍在仓库 Secret `EXPO_UPDATES_PRIVATE_KEY`）。
+- 更新不做代码签名，也不打算再开。v1.2.5 和 v1.2.6 曾内置签名证书，这类安装包会拒绝所有未签名的更新，装上之后的新 IPA（不带证书）才恢复接收 OTA。
 - 页面启动 8 秒没连上时，加载页提供“重新加载”和“改用内置界面”。后者在下次启动时删除已下载的更新（`Application Support/.expo-internal`），改用安装包自带的页面；根治坏更新要用 `ios-ota.yml` 的 recovery 模式发布已知可用的版本。
 
 纯 TypeScript、样式和资源变更保持兼容版本不变。原生依赖、必需桥接协议或系统能力不兼容时，调整兼容版本并发布 IPA；可选桥接扩展也需要新 IPA，但旧包应通过能力判断继续工作。
