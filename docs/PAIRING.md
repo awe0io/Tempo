@@ -55,7 +55,7 @@ docker compose exec sync /tempo-sync devices                    # 列出设备
 docker compose exec sync /tempo-sync devices revoke <设备 id>    # 停用一台
 ~~~
 
-停用立即生效，只影响这一台，其他设备照常同步。以前用共享同步密钥配对的设备，更新 App 后第一次同步时会自动换成自己的凭据；列表下方会显示本次启动以来还在用共享密钥的设备（按设备名称记），设备用自己的凭据同步一次就从这里消失。全部换完后，在 `.env` 里设置 `SYNC_DISABLE_SHARED_TOKEN=true`，再执行 `docker compose up -d`，共享密钥就不能再用于同步了。
+停用立即生效，只影响这一台，其他设备照常同步。以前用共享同步密钥配对的设备，更新 App 后第一次同步时会自动换成自己的凭据；列表下方会显示本次启动以来还在用共享密钥的设备（按设备名称记），设备用自己的凭据同步一次就从这里消失。名单按名称记，几台设备同名（比如都叫 iPhone）时，名单清空前请确认每台都已更新 App 并同步过。全部换完后，在 `.env` 里设置 `SYNC_DISABLE_SHARED_TOKEN=true`，再执行 `docker compose up -d`，共享密钥就不能再用于同步了。
 
 恢复同步数据的备份不会让停用的设备复活。用整卷快照恢复时，快照之后停用的设备会重新变成有效，要在对外开放同步之前处理，步骤见[部署说明](DEPLOYMENT.md#整卷快照恢复)。
 

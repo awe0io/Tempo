@@ -227,7 +227,7 @@ func OpenWithOptions(path string, options Options) (*Store, error) {
 		now:       now,
 		changed:   make(chan struct{}),
 	}
-	if err := ensureWritableDirectory(filepath.Dir(s.path)); err != nil {
+	if err := EnsureWritableDirectory(filepath.Dir(s.path)); err != nil {
 		return nil, err
 	}
 	s.markReadiness(nil)
@@ -338,7 +338,7 @@ func (s *Store) StoreID() string {
 	return s.storeID
 }
 
-func ensureWritableDirectory(directory string) error {
+func EnsureWritableDirectory(directory string) error {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return fmt.Errorf("create data directory: %w", err)
 	}
@@ -391,7 +391,7 @@ func (s *Store) Ready() error {
 			return s.readinessErr
 		}
 	}
-	s.readinessErr = ensureWritableDirectory(filepath.Dir(s.path))
+	s.readinessErr = EnsureWritableDirectory(filepath.Dir(s.path))
 	s.readinessCheckedAt = time.Now()
 	return s.readinessErr
 }

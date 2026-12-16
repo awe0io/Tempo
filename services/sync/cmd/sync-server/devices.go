@@ -48,7 +48,7 @@ func listDevices(output io.Writer) error {
 		return fmt.Errorf("local sync service returned HTTP %d", response.StatusCode)
 	}
 	var listing deviceListing
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&listing); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&listing); err != nil {
 		return errors.New("invalid device list")
 	}
 	format := func(t *time.Time) string {

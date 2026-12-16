@@ -73,6 +73,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("open sync store: %w", err)
 	}
+	if err := store.EnsureWritableDirectory(filepath.Dir(config.devicesFile)); err != nil {
+		return fmt.Errorf("devices file directory: %w", err)
+	}
 	registry, err := devices.Open(config.devicesFile, config.token, store.WriteFileAtomic)
 	if err != nil {
 		return fmt.Errorf("open device registry: %w", err)

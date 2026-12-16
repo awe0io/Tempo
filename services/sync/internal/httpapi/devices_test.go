@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/awe0io/Tempo/services/sync/internal/devices"
 	"github.com/awe0io/Tempo/services/sync/internal/store"
@@ -134,6 +135,28 @@ func TestSharedTokenDeviceMigratesToOwnCredential(t *testing.T) {
 	list := d.do(http.MethodGet, "/v1/devices", testToken, "127.0.0.1:5000", "")
 	if list.Code != http.StatusOK || !bytes.Contains(list.Body.Bytes(), []byte(`"old-iphone"`)) {
 		t.Fatalf("device list: %d %s", list.Code, list.Body)
+	}
+}
+
+// Devices often share a default name such as "iPhone". A migrated device must
+// not hide another one that still uses SYNC_TOKEN under the same name.
+func TestSharedTokenListKeepsSameNamedDeviceOnSharedToken(t *testing.T) {
+	d := newDeviceTestServer(t, t.TempDir(), false)
+	d.syncAs(testToken, "iPhone") // device A before updating
+	migrated := d.do(http.MethodPost, "/v1/devices/register", testToken, "", `{"name":"iPhone","key":"install-a"}`)
+	var output map[string]string
+	if migrated.Code != http.StatusCreated || json.Unmarshal(migrated.Body.Bytes(), &output) != nil {
+		t.Fatalf("register: %d %s", migrated.Code, migrated.Body)
+	}
+	d.syncAs(output["token"], "iPhone")
+	if users := d.sharedTokenUsers(); len(users) != 0 {
+		t.Fatalf("after A migrated = %v", users)
+	}
+	time.Sleep(2 * time.Millisecond)
+	d.syncAs(testToken, "iPhone\\u001b[2J") // device B, not updated yet
+	d.syncAs(output["token"], "iPhone")     // A keeps syncing
+	if users := d.sharedTokenUsers(); len(users) != 1 || users[0] != "iPhone[2J" {
+		t.Fatalf("B on the shared token = %q", users)
 	}
 }
 

@@ -39,7 +39,7 @@ const (
 	maxEntries     = 1000
 	maxKeyLength   = 128
 	maxNameLength  = 128
-	maxFileSize    = 1 << 20
+	maxFileSize    = 2 << 20
 	tokenDomain    = "tempo-device-v1"
 	idBytes        = 8
 	nonceBytes     = 16
@@ -179,7 +179,8 @@ func randomHex(size int) (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-func cleanName(name string) string {
+// CleanName strips control characters and limits a device name's length.
+func CleanName(name string) string {
 	name = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f {
 			return -1
@@ -221,7 +222,6 @@ func (r *Registry) Register(name, key string) (Device, string, error) {
 	if active >= maxDevices {
 		return Device{}, "", ErrTooMany
 	}
-	evicted := r.recycleRevokedLocked()
 	id, err := randomHex(idBytes)
 	if err != nil {
 		return Device{}, "", err
@@ -230,8 +230,9 @@ func (r *Registry) Register(name, key string) (Device, string, error) {
 	if err != nil {
 		return Device{}, "", err
 	}
+	evicted := r.recycleRevokedLocked()
 	now := r.now().UTC()
-	name = cleanName(name)
+	name = CleanName(name)
 	if name == "" {
 		name = fmt.Sprintf(defaultNameFmt, now.Format("2006-01-02 15:04"))
 	}
@@ -246,6 +247,7 @@ func (r *Registry) Register(name, key string) (Device, string, error) {
 	}
 	for _, old := range evicted {
 		delete(r.byHash, r.tokenHash(old))
+		delete(r.lastSeen, old.ID)
 	}
 	r.byHash[r.tokenHash(item)] = id
 	return r.deviceLocked(item), r.token(item), nil
@@ -280,6 +282,17 @@ func (r *Registry) recycleRevokedLocked() []*entry {
 	return revoked[:excess]
 }
 
+// CreatedAt returns when a device's credential was issued.
+func (r *Registry) CreatedAt(id string) (time.Time, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item := r.entries[id]
+	if item == nil {
+		return time.Time{}, false
+	}
+	return item.CreatedAt, true
+}
+
 // Authenticate checks a presented bearer token.
 func (r *Registry) Authenticate(token string) (string, Status) {
 	hash := sha256.Sum256([]byte(token))
@@ -303,7 +316,7 @@ func (r *Registry) Authenticate(token string) (string, Status) {
 // Rename records the name a device reports for itself (its sync deviceId),
 // so pairing-issued entries get a readable name after their first sync.
 func (r *Registry) Rename(id, name string) {
-	name = cleanName(name)
+	name = CleanName(name)
 	if name == "" {
 		return
 	}

@@ -23,7 +23,9 @@ import (
 
 const (
 	maxTasksPerRequest = 10_000
-	maxFutureClockSkew = 5 * time.Minute
+	// maxSharedTokenUsers caps the names kept for the shared-token list.
+	maxSharedTokenUsers = 200
+	maxFutureClockSkew  = 5 * time.Minute
 )
 
 var tokenPattern = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
@@ -209,7 +211,9 @@ func (s *Server) sync(response http.ResponseWriter, request *http.Request) {
 		s.noteSharedUse(input.DeviceID)
 	} else {
 		s.devices.Rename(caller.deviceID, input.DeviceID)
-		s.forgetSharedUse(input.DeviceID)
+		if issued, ok := s.devices.CreatedAt(caller.deviceID); ok {
+			s.forgetSharedUse(input.DeviceID, issued)
+		}
 	}
 
 	tasks := make([]store.Task, 0, len(input.Tasks))
@@ -452,31 +456,42 @@ func localServerRequest(request *http.Request) bool {
 	return err == nil && ip != nil && ip.IsLoopback() &&
 		request.Header.Get("Forwarded") == "" &&
 		request.Header.Get("X-Forwarded-For") == "" &&
-		request.Header.Get("X-Real-IP") == ""
+		request.Header.Get("X-Real-IP") == "" &&
+		request.Header.Get("X-Forwarded-Host") == "" &&
+		request.Header.Get("X-Forwarded-Proto") == "" &&
+		request.Header.Get("Via") == ""
 }
 
 // noteSharedUse remembers which devices still sync with SYNC_TOKEN, so the
 // administrator can see when it is safe to turn shared access off. Devices
-// are keyed by the name they report; forgetSharedUse drops a name once a sync
-// under it uses a device credential.
+// are keyed by the name they report, which several devices may share.
 func (s *Server) noteSharedUse(deviceName string) {
+	deviceName = devices.CleanName(deviceName)
+	if deviceName == "" {
+		return
+	}
 	s.sharedMu.Lock()
 	defer s.sharedMu.Unlock()
 	if _, seen := s.sharedUsers[deviceName]; !seen {
+		if len(s.sharedUsers) >= maxSharedTokenUsers {
+			return
+		}
 		log.Printf("shared sync token used by device=%q; it switches to its own credential once updated", deviceName)
 	}
-	if len(s.sharedUsers) < 200 {
-		s.sharedUsers[deviceName] = time.Now().UTC()
-	}
+	s.sharedUsers[deviceName] = time.Now().UTC()
 }
 
-// forgetSharedUse removes a device from the shared-token list after it syncs
-// with its own credential. If another device still uses SYNC_TOKEN under the
-// same name, its next sync adds the name back.
-func (s *Server) forgetSharedUse(deviceName string) {
+// forgetSharedUse takes a name off the shared-token list when a device
+// credential issued after the name's last shared-token sync reports it: that
+// sync was this device before it migrated. A device still on SYNC_TOKEN under
+// the same name syncs again after the credential was issued and stays listed.
+func (s *Server) forgetSharedUse(deviceName string, issued time.Time) {
+	deviceName = devices.CleanName(deviceName)
 	s.sharedMu.Lock()
 	defer s.sharedMu.Unlock()
-	delete(s.sharedUsers, deviceName)
+	if last, seen := s.sharedUsers[deviceName]; seen && !last.After(issued) {
+		delete(s.sharedUsers, deviceName)
+	}
 }
 
 func (s *Server) writeDecodeError(response http.ResponseWriter, err error) {
