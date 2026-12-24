@@ -76,9 +76,12 @@ private struct TempoPairingView: View {
               Button(TempoL10n.string("重新扫码")) { self.invitation = nil; problem = nil; scanning = true }
                 .buttonStyle(.borderedProminent).tint(TempoPalette.accentFill)
             } else {
-              Button(TempoL10n.string("确认配对")) { pair(invitation) }
-                .buttonStyle(.borderedProminent).tint(TempoPalette.accentFill)
-              Button(TempoL10n.string("重新扫码")) { self.invitation = nil; scanning = true }.tint(TempoPalette.accent)
+              VStack(spacing: 12) {
+                Button { pair(invitation) } label: { Text(TempoL10n.string("确认配对")).tempoChoiceLabel() }
+                  .buttonStyle(.borderedProminent).tint(TempoPalette.accentFill)
+                Button { self.invitation = nil; scanning = true } label: { Text(TempoL10n.string("重新扫码")).tempoChoiceLabel() }
+                  .buttonStyle(.bordered).tint(TempoPalette.accent)
+              }.buttonBorderShape(.capsule)
             }
           }.padding(28)
         } else if scanning {
@@ -100,11 +103,15 @@ private struct TempoPairingView: View {
             Image(systemName: "qrcode.viewfinder").font(.system(size: 44)).foregroundStyle(TempoPalette.accent)
             if permissionDenied {
               Text(TempoL10n.string("请允许相机访问以扫描配对二维码")).multilineTextAlignment(.center)
-              Button(TempoL10n.string("打开系统设置")) {
-                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-                UIApplication.shared.open(url)
-              }.buttonStyle(.borderedProminent).tint(TempoPalette.accentFill)
-              Button(TempoL10n.string("重新检查权限")) { Task { await prepareCamera() } }.tint(TempoPalette.accent)
+              VStack(spacing: 12) {
+                Button {
+                  guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                  UIApplication.shared.open(url)
+                } label: { Text(TempoL10n.string("打开系统设置")).tempoChoiceLabel() }
+                  .buttonStyle(.borderedProminent).tint(TempoPalette.accentFill)
+                Button { Task { await prepareCamera() } } label: { Text(TempoL10n.string("重新检查权限")).tempoChoiceLabel() }
+                  .buttonStyle(.bordered).tint(TempoPalette.accent)
+              }.buttonBorderShape(.capsule)
             } else if unavailable {
               Text(TempoL10n.string("当前设备无法使用扫码，请检查相机权限")).multilineTextAlignment(.center)
             } else { ProgressView() }

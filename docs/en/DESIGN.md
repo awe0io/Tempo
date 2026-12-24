@@ -145,6 +145,7 @@ Content-layer components live in `apps/ios-runtime/src/components`:
 **Avoid:**
 - Segmented controls for single choices in Settings; use a menu. The one place a system segmented control stays is the mode switch at the top of a page (Pomodoro / Stopwatch).
 - Text buttons with no boundary. A button has a capsule background, or the whole row is tappable.
+- Two stacked choices of different sizes, or both equally heavy. The main one is filled (or glass), the other tinted with the accent, and both are the same size (`tempoChoiceLabel()` in the native shell).
 - Two large side-by-side buttons for "Save" and "Save & Test". Save as values change, and add a "Test Connection" row.
 
 ## Screens

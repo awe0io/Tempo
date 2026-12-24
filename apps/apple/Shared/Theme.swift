@@ -44,6 +44,12 @@ private extension UIColor {
 }
 
 extension View {
+  /// The label of two stacked choices: the main one filled, the other tinted,
+  /// both the same size so only the color says which comes first.
+  func tempoChoiceLabel() -> some View {
+    font(.body.weight(.semibold)).frame(minWidth: 188, minHeight: 30)
+  }
+
   @ViewBuilder
   func tempoFloatingSurface() -> some View {
     if #available(iOS 26.0, *) {
