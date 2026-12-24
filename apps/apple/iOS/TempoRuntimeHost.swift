@@ -80,10 +80,13 @@ struct TempoRuntimeScreen: View {
         Text("已保留原生导航，可重新加载当前页面。")
           .font(.system(size: 14))
           .foregroundStyle(TempoPalette.quiet)
-        Button("重新加载") {
+        Button {
           runtimeGeneration = UUID()
+        } label: {
+          Text("重新加载").tempoChoiceLabel()
         }
         .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
         .tint(TempoPalette.accentFill)
         // A downloaded update that never finishes starting can't be fixed by
         // reloading it. Fall back to the pages built into this install.
@@ -93,12 +96,15 @@ struct TempoRuntimeScreen: View {
             .foregroundStyle(TempoPalette.quiet)
             .multilineTextAlignment(.center)
         } else {
-          Button("改用内置界面") {
+          Button {
             TempoRuntimeRecovery.requestReset()
             embeddedFallbackRequested = true
+          } label: {
+            Text("改用内置界面").tempoChoiceLabel()
           }
           .buttonStyle(.bordered)
-          .controlSize(.small)
+          .buttonBorderShape(.capsule)
+          .tint(TempoPalette.accent)
         }
       } else {
         ProgressView()
